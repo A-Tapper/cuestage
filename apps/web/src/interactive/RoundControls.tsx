@@ -6,6 +6,7 @@ import { getSocket } from "../app/socketClient";
 import { DirectorDialog } from "./DirectorDialog";
 
 export function RoundControls({state,seconds}: {state: PollState | QuizState; seconds?:number}) {
+  const deckId = usePresentationStore(s=>s.deck?.id);
   const [confirm, setConfirm] = useState(false);
   const {phase, id} = state;
   const quiz = "totalAnswers" in state;
@@ -42,6 +43,9 @@ export function RoundControls({state,seconds}: {state: PollState | QuizState; se
     </div>
     {confirm && <DirectorDialog title="Сбросить ответы?" close={()=>setConfirm(false)}>
       <p>Ответы на этот вопрос удалятся{quiz ? " вместе с баллами за раунд" : ""}. После сброса можно запустить новый раунд.</p>
+      {deckId && <a className="dc-btn" target="_blank" rel="noreferrer" href={"/results/"+encodeURIComponent(deckId)}>
+        Открыть результаты перед сбросом
+      </a>}
       <footer><button className="dc-btn" onClick={()=>setConfirm(false)}>Отмена</button>
         <button className="dc-btn dc-danger" onClick={()=>{change("idle"); setConfirm(false);}}>Сбросить ответы</button>
       </footer>

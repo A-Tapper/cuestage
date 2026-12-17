@@ -12,20 +12,26 @@ function feature(question:QaQuestion) {
 }
 
 export function QaDirectorControls({ questions, products }: {questions: QaQuestion[]; products: Product[]}) {
-  const [showHidden,setShowHidden] = useState(false);
-  const hiddenCount = questions.filter(q=>q.hidden).length;
-  const visible = questions.filter(q=>!q.hidden || showHidden)
-    .sort((a,b)=>Number(b.featured)-Number(a.featured) || Number(a.hidden)-Number(b.hidden)
-      || Number(a.answered)-Number(b.answered) || b.upvotes-a.upvotes || b.createdAt-a.createdAt);
+  const [filter,setFilter] = useState<"queue"|"answered"|"hidden">("queue");
+  const groups = {
+    queue:questions.filter(q=>!q.hidden && !q.answered),
+    answered:questions.filter(q=>!q.hidden && q.answered),
+    hidden:questions.filter(q=>q.hidden),
+  };
+  const visible = groups[filter].sort((a,b)=>Number(b.featured)-Number(a.featured)
+    || b.upvotes-a.upvotes || b.createdAt-a.createdAt);
 
   return <div className="dc-qa">
-    <div className="dc-row"><h2>Вопросы из зала</h2>
-      {hiddenCount > 0 && <button className="dc-btn" aria-pressed={showHidden} onClick={()=>setShowHidden(!showHidden)}>
-        <EyeOff/>{hiddenCount}
-      </button>}
+    <h2>Вопросы из зала</h2>
+    <div className="dc-queue" role="group" aria-label="Фильтр вопросов">
+      {(["queue","answered","hidden"] as const).map(key=><button key={key}
+        className="dc-btn" aria-pressed={filter===key} onClick={()=>setFilter(key)}>
+        {key==="queue"?"В очереди":key==="answered"?"Отвечено":"Скрыто"} {groups[key].length}
+      </button>)}
     </div>
     {visible.length === 0 && <div className="dc-empty"><img src={artworkUrl("spot/question")} alt=""/>
-      <p>Здесь появятся вопросы участников. Любой из них можно вывести на экран.</p></div>}
+      <p>{filter==="hidden"?"Скрытых вопросов нет.":filter==="answered"?"Здесь будут вопросы, которые вы отметили как отвеченные.":
+        questions.length?"Все вопросы разобраны.":"Здесь появятся вопросы участников. Любой из них можно вывести на экран."}</p></div>}
     {visible.map(q => {
       const prod = products.find(p => p.id === q.productId);
       return <article key={q.id} data-featured={q.featured}>
@@ -48,9 +54,9 @@ export function QaDirectorControls({ questions, products }: {questions: QaQuesti
         </footer>
       </article>;
     })}
-    {hiddenCount > 0 && showHidden && <button className="dc-btn" onClick={()=>{
+    {groups.hidden.length > 1 && filter==="hidden" && <button className="dc-btn" onClick={()=>{
       const socket = getSocket();
-      if (socket?.connected) questions.filter(q=>q.hidden).forEach(q=>socket.emit("qa:hide",{questionId:q.id,hidden:false}));
-    }}>Вернуть все скрытые ({hiddenCount})</button>}
+      if (socket?.connected) groups.hidden.forEach(q=>socket.emit("qa:hide",{questionId:q.id,hidden:false}));
+    }}>Вернуть все скрытые ({groups.hidden.length})</button>}
   </div>;
 }
