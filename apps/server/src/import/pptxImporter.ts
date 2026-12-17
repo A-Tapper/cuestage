@@ -6,16 +6,19 @@ import path from "node:path";
 import { promisify } from "node:util";
 import JSZip from "jszip";
 import { XMLParser } from "fast-xml-parser";
-import type {
-  AiProviderType,
-  CanvasElement,
-  CanvasSlideData,
-  ChartPoint,
-  PptxImportMode,
-  PptxPreviewSlide,
-  Slide
+import {
+  MOOD_THEMES,
+  buildTransformDeckSystemPrompt,
+  type AiProviderType,
+  type CanvasElement,
+  type CanvasSlideData,
+  type ChartPoint,
+  type PptxImportMode,
+  type PptxPreviewSlide,
+  type Slide,
+  type ThemeId
 } from "@annual/shared";
-import { requestAiJson } from "../ai/aiClient.js";
+import { requestAiJson, sanitizeCueStageSlide, type AiVisionImage } from "../ai/aiClient.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -179,6 +182,59 @@ async function renderPptxBufferExactToPngUploads(
   });
 }
 
+async function extractPdfPageTexts(pdfBuffer: Buffer): Promise<string[]> {
+  return runSerialized(async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "annual-pdf-txt-"));
+    try {
+      const pdfPath = path.join(tmpDir, "deck.pdf");
+      fs.writeFileSync(pdfPath, pdfBuffer);
+      const { stdout } = await execFileAsync("pdftotext", ["-layout", pdfPath, "-"], {
+        timeout: 45_000,
+        maxBuffer: 10 * 1024 * 1024
+      });
+      return String(stdout || "")
+        .split("\f")
+        .map((page) => page.trim());
+    } catch {
+      return [];
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+}
+
+function loadUploadAsDataUrl(
+  uploadUrl: string | undefined,
+  uploadsDir: string,
+  maxBytes = 1_500_000
+): AiVisionImage | null {
+  if (!uploadUrl || !uploadUrl.startsWith("/uploads/")) return null;
+  const fileName = path.basename(uploadUrl.slice("/uploads/".length));
+  if (!fileName || fileName.includes("..")) return null;
+  const fullPath = path.join(uploadsDir, fileName);
+  try {
+    if (!fs.existsSync(fullPath)) return null;
+    const stat = fs.statSync(fullPath);
+    if (!stat.isFile() || stat.size === 0 || stat.size > maxBytes) return null;
+    const ext = path.extname(fileName).toLowerCase();
+    const mimeType =
+      ext === ".jpg" || ext === ".jpeg"
+        ? "image/jpeg"
+        : ext === ".webp"
+          ? "image/webp"
+          : ext === ".gif"
+            ? "image/gif"
+            : "image/png";
+    const b64 = fs.readFileSync(fullPath).toString("base64");
+    return {
+      dataUrl: `data:${mimeType};base64,${b64}`,
+      mimeType,
+      label: fileName
+    };
+  } catch {
+    return null;
+  }
+}
 function normalizePosixPath(baseFile: string, target: string): string {
   const dir = path.posix.dirname(baseFile);
   return path.posix.normalize(path.posix.join(dir, target));
@@ -667,213 +723,193 @@ function buildHeuristicTransformSlide(art: RawSlideArtifact): {
   };
 }
 
-async function enhanceSlidesWithAi(
+interface AiDeckTransformResult {
+  suggestedProductName?: string;
+  recommendedThemeId?: ThemeId;
+  deckStyleNotes?: string;
+  aiApplied: boolean;
+  aiTransformedCount: number;
+  aiWarning?: string;
+}
+
+async function transformDeckWithAi(
   artifacts: RawSlideArtifact[],
   previews: PptxPreviewSlide[],
+  uploadsDir: string,
   aiOpts: {
     provider: AiProviderType;
     apiKey: string;
     baseUrl?: string;
     model: string;
+    customPrompt?: string;
+    useVision?: boolean;
+    sourceFileName?: string;
   }
-): Promise<string | undefined> {
-  const compact = artifacts.map((a) => ({
-    index: a.index,
-    title: a.title,
-    paragraphs: a.paragraphs.slice(0, 8),
-    hasImages: a.images.length,
-    hasTable: a.tables.length > 0,
-    hasChart: a.charts.length > 0,
-    existingNotes: a.speakerNotes ? a.speakerNotes.slice(0, 200) : ""
-  }));
+): Promise<AiDeckTransformResult> {
+  const maxSlides = Math.min(artifacts.length, 30);
+  const useVision = aiOpts.useVision !== false;
+  const systemPrompt = buildTransformDeckSystemPrompt(aiOpts.customPrompt);
 
-  const systemPrompt = `Ты дизайнер бизнес-презентаций. Преобразуй массив сырых слайдов из PowerPoint в лаконичные нативные слайды формата JSON на русском языке.
-Для каждого index выбери лучший layout из ["anchor","hero","bento","kpi","timeline","summary","quote","columns"].
-Если на слайде уже есть картинки/график/таблица (hasImages > 0 || hasTable || hasChart), верни только {"index":..., "speakerNotes":"..."} чтобы не потерять визуал.
-Верни ТОЛЬКО JSON-массив:
-- "bento": {"index":0,"layout":"bento","headline":"...","subtitle":"...","items":[{"tag":"01","title":"...","detail":"..."}],"speakerNotes":"..."}
-- "hero": {"index":...,"layout":"hero","headline":"...","lead":"...","highlights":["..."],"speakerNotes":"..."}
-- "anchor": {"index":...,"layout":"anchor","bigValue":"...","headline":"...","subtext":"...","speakerNotes":"..."}
-- "kpi": {"index":...,"layout":"kpi","headline":"...","metrics":[{"value":"...","label":"...","delta":"..."}],"summaryText":"...","speakerNotes":"..."}
-- "timeline": {"index":...,"layout":"timeline","headline":"...","items":[{"quarter":"...","title":"...","detail":"...","done":true}],"speakerNotes":"..."}
-- "summary": {"index":...,"layout":"summary","headline":"...","subtitle":"...","goals":[{"quarter":"...","title":"...","detail":"..."}],"closingNote":"...","speakerNotes":"..."}
-- "quote": {"index":...,"layout":"quote","quote":"...","author":"...","role":"...","speakerNotes":"..."}
-- "columns": {"index":...,"layout":"columns","headline":"...","columns":[{"title":"...","points":["..."]}],"speakerNotes":"..."}`;
+  let suggestedProductName: string | undefined;
+  let recommendedThemeId: ThemeId | undefined;
+  let deckStyleNotes: string | undefined;
+  let aiTransformedCount = 0;
 
-  const userPrompt = `Слайды:\n${JSON.stringify(compact)}`;
+  // Use smaller batches when sending page images so requests stay fast & within limits
+  const hasAnyRender =
+    useVision && previews.slice(0, maxSlides).some((p) => Boolean(p.exactSlide?.data.backgroundImageUrl));
+  const batchSize = hasAnyRender ? 4 : 8;
 
   try {
-    const rawJsonText = await requestAiJson({
-      provider: aiOpts.provider,
-      apiKey: aiOpts.apiKey,
-      baseUrl: aiOpts.baseUrl,
-      model: aiOpts.model,
-      systemPrompt,
-      userPrompt,
-      timeoutMs: 60_000
-    });
+    for (let offset = 0; offset < maxSlides; offset += batchSize) {
+      const sliceArts = artifacts.slice(offset, offset + batchSize);
+      const batchImages: AiVisionImage[] = [];
 
-    const parsed = JSON.parse(rawJsonText);
-    const arr = Array.isArray(parsed)
-      ? parsed
-      : parsed && typeof parsed === "object" && Array.isArray((parsed as { slides?: unknown[] }).slides)
-        ? (parsed as { slides: unknown[] }).slides
-        : null;
-    if (!Array.isArray(arr)) {
-      return "ИИ вернул неожиданный формат ответа — применена базовая эвристика.";
-    }
+      const dossier = sliceArts.map((a) => {
+        const preview = previews.find((p) => p.index === a.index);
+        const renderUrl = preview?.exactSlide?.data.backgroundImageUrl;
+        let attachedImageTag: string | undefined;
+        if (useVision && renderUrl) {
+          const img = loadUploadAsDataUrl(renderUrl, uploadsDir);
+          if (img) {
+            batchImages.push(img);
+            attachedImageTag = `Приложено изображение #${batchImages.length} (визуал слайда ${a.index})`;
+          }
+        }
+        return {
+          index: a.index,
+          title: a.title,
+          subtitle: a.subtitle,
+          paragraphs: a.paragraphs.slice(0, 20),
+          tables: a.tables.slice(0, 2).map((t) => t.slice(0, 8)),
+          charts: a.charts.slice(0, 2),
+          imageUrls: a.images.slice(0, 4),
+          speakerNotes: a.speakerNotes ? a.speakerNotes.slice(0, 400) : "",
+          visionAttachment: attachedImageTag
+        };
+      });
 
-    for (const item of arr) {
-      if (!item || typeof item !== "object") continue;
-      const preview = previews.find((p) => p.index === item.index);
-      const art = artifacts.find((a) => a.index === item.index);
-      if (!preview || !art) continue;
+      const userPrompt = `Файл презентации: ${aiOpts.sourceFileName || "presentation"}
+Всего слайдов в документе: ${artifacts.length}. Сейчас обрабатывается пакет ${offset}..${offset + sliceArts.length - 1}.
+При наличии приложенных изображений (Vision) используй их как главный источник визуальной структуры, графиков, таблиц и текста.
+Исходные слайды:
+${JSON.stringify(dossier)}`;
 
-      const notes =
-        typeof item.speakerNotes === "string" && item.speakerNotes.trim()
-          ? item.speakerNotes.trim()
-          : preview.speakerNotes;
+      const rawJsonText = await requestAiJson({
+        provider: aiOpts.provider,
+        apiKey: aiOpts.apiKey,
+        baseUrl: aiOpts.baseUrl,
+        model: aiOpts.model,
+        systemPrompt,
+        userPrompt,
+        images: batchImages.length > 0 ? batchImages : undefined,
+        timeoutMs: 90_000
+      });
 
-      if (art.images.length > 0 || art.charts.length > 0 || art.tables.length > 0) {
-        preview.speakerNotes = notes;
-        preview.transformSlide.speakerNotes = notes;
-        preview.canvasSlide.speakerNotes = notes;
-        if (preview.exactSlide) preview.exactSlide.speakerNotes = notes;
-        continue;
+      const parsed = JSON.parse(rawJsonText) as
+        | {
+            suggestedProductName?: unknown;
+            recommendedThemeId?: unknown;
+            deckStyleNotes?: unknown;
+            slides?: unknown[];
+          }
+        | unknown[];
+
+      let slidesArr: unknown[] | null = null;
+      if (Array.isArray(parsed)) {
+        slidesArr = parsed;
+      } else if (parsed && typeof parsed === "object") {
+        if (!suggestedProductName && typeof parsed.suggestedProductName === "string" && parsed.suggestedProductName.trim()) {
+          suggestedProductName = parsed.suggestedProductName.trim().slice(0, 50);
+        }
+        if (
+          !recommendedThemeId &&
+          typeof parsed.recommendedThemeId === "string" &&
+          parsed.recommendedThemeId in MOOD_THEMES
+        ) {
+          recommendedThemeId = parsed.recommendedThemeId as ThemeId;
+        }
+        if (!deckStyleNotes && typeof parsed.deckStyleNotes === "string" && parsed.deckStyleNotes.trim()) {
+          deckStyleNotes = parsed.deckStyleNotes.trim().slice(0, 240);
+        }
+        if (Array.isArray(parsed.slides)) {
+          slidesArr = parsed.slides;
+        }
       }
 
-      const baseId = preview.transformSlide.id;
-      preview.speakerNotes = notes;
-
-      if (item.layout === "bento" && Array.isArray(item.items) && item.items.length >= 2) {
-        preview.transformSlide = {
-          id: baseId,
-          productId: null,
-          layout: "bento",
-          speakerNotes: notes,
-          data: {
-            headline: String(item.headline || art.title),
-            subtitle: item.subtitle ? String(item.subtitle) : undefined,
-            spotlightSteps: true,
-            items: item.items.slice(0, 6).map((c: any, idx: number) => ({
-              tag: String(c.tag || `0${idx + 1}`),
-              title: String(c.title || ""),
-              value: c.value ? String(c.value) : undefined,
-              detail: String(c.detail || "")
-            }))
-          }
-        };
-      } else if (item.layout === "hero" && Array.isArray(item.highlights)) {
-        preview.transformSlide = {
-          id: baseId,
-          productId: null,
-          layout: "hero",
-          speakerNotes: notes,
-          data: {
-            badge: "СЛАЙД",
-            headline: String(item.headline || art.title),
-            lead: String(item.lead || ""),
-            highlights: item.highlights.slice(0, 5).map(String),
-            progressiveSteps: true
-          }
-        };
-      } else if (item.layout === "anchor" && item.bigValue) {
-        preview.transformSlide = {
-          id: baseId,
-          productId: null,
-          layout: "anchor",
-          speakerNotes: notes,
-          data: {
-            bigValue: String(item.bigValue),
-            headline: String(item.headline || art.title),
-            subtext: item.subtext ? String(item.subtext) : undefined
-          }
-        };
-      } else if (item.layout === "kpi" && Array.isArray(item.metrics) && item.metrics.length > 0) {
-        preview.transformSlide = {
-          id: baseId,
-          productId: null,
-          layout: "kpi",
-          speakerNotes: notes,
-          data: {
-            headline: String(item.headline || art.title),
-            metrics: item.metrics.slice(0, 6).map((m: any, idx: number) => ({
-              value: String(m?.value || "—"),
-              label: String(m?.label || `Показатель ${idx + 1}`),
-              delta: String(m?.delta || "")
-            })),
-            summaryText: item.summaryText ? String(item.summaryText) : undefined
-          }
-        };
-      } else if (item.layout === "timeline" && Array.isArray(item.items) && item.items.length > 0) {
-        preview.transformSlide = {
-          id: baseId,
-          productId: null,
-          layout: "timeline",
-          speakerNotes: notes,
-          data: {
-            headline: String(item.headline || art.title),
-            progressiveSteps: true,
-            items: item.items.slice(0, 6).map((t: any, idx: number) => ({
-              quarter: String(t?.quarter || `0${idx + 1}`),
-              title: String(t?.title || ""),
-              detail: String(t?.detail || ""),
-              done: typeof t?.done === "boolean" ? t.done : true
-            }))
-          }
-        };
-      } else if (item.layout === "summary" && Array.isArray(item.goals) && item.goals.length > 0) {
-        preview.transformSlide = {
-          id: baseId,
-          productId: null,
-          layout: "summary",
-          speakerNotes: notes,
-          data: {
-            badge: "ИТОГИ",
-            headline: String(item.headline || art.title),
-            subtitle: String(item.subtitle || ""),
-            goals: item.goals.slice(0, 6).map((g: any, idx: number) => ({
-              quarter: String(g?.quarter || `0${idx + 1}`),
-              title: String(g?.title || ""),
-              detail: String(g?.detail || "")
-            })),
-            closingNote: String(item.closingNote || "Дальнейшие шаги")
-          }
-        };
-      } else if (item.layout === "quote" && item.quote) {
-        preview.transformSlide = {
-          id: baseId,
-          productId: null,
-          layout: "quote",
-          speakerNotes: notes,
-          data: {
-            quote: String(item.quote),
-            author: String(item.author || "Команда"),
-            role: item.role ? String(item.role) : undefined
-          }
-        };
-      } else if (item.layout === "columns" && Array.isArray(item.columns) && item.columns.length > 0) {
-        preview.transformSlide = {
-          id: baseId,
-          productId: null,
-          layout: "columns",
-          speakerNotes: notes,
-          data: {
-            headline: String(item.headline || art.title),
-            spotlightSteps: true,
-            columns: item.columns.slice(0, 4).map((col: any, idx: number) => ({
-              title: String(col?.title || `Блок ${idx + 1}`),
-              points: Array.isArray(col?.points) ? col.points.slice(0, 6).map(String) : []
-            }))
-          }
+      if (!Array.isArray(slidesArr)) {
+        return {
+          suggestedProductName,
+          recommendedThemeId,
+          deckStyleNotes,
+          aiApplied: aiTransformedCount > 0,
+          aiTransformedCount,
+          aiWarning: "ИИ вернул неожиданный формат ответа — для оставшихся слайдов применена базовая эвристика."
         };
       }
+
+      for (let i = 0; i < slidesArr.length; i++) {
+        const item = slidesArr[i];
+        if (!item || typeof item !== "object") continue;
+        const obj = item as Record<string, unknown>;
+        const targetIndex =
+          typeof obj.index === "number" && Number.isFinite(obj.index)
+            ? obj.index
+            : sliceArts[i]?.index;
+        if (targetIndex === undefined) continue;
+
+        const preview = previews.find((p) => p.index === targetIndex);
+        const art = artifacts.find((a) => a.index === targetIndex);
+        if (!preview || !art) continue;
+
+        const allowedImageUrls = new Set(art.images);
+        const sanitized = sanitizeCueStageSlide(obj, art.index, {
+          id: preview.transformSlide.id,
+          productId: null,
+          allowedImageUrls,
+          fallbackImageUrls: art.images
+        });
+
+        if (!sanitized.speakerNotes && preview.speakerNotes) {
+          sanitized.speakerNotes = preview.speakerNotes;
+        }
+
+        preview.transformSlide = sanitized;
+        preview.speakerNotes = sanitized.speakerNotes;
+        preview.recommendedMode = "transform";
+        if (sanitized.speakerNotes) {
+          preview.canvasSlide.speakerNotes = sanitized.speakerNotes;
+          if (preview.exactSlide) preview.exactSlide.speakerNotes = sanitized.speakerNotes;
+        }
+        aiTransformedCount++;
+      }
     }
-    return undefined;
+
+    const truncationWarning =
+      artifacts.length > maxSlides
+        ? `ИИ переработал первые ${maxSlides} из ${artifacts.length} слайдов; остальные разобраны эвристикой.`
+        : undefined;
+
+    return {
+      suggestedProductName,
+      recommendedThemeId,
+      deckStyleNotes,
+      aiApplied: aiTransformedCount > 0,
+      aiTransformedCount,
+      aiWarning: truncationWarning
+    };
   } catch (err) {
-    return err instanceof Error
-      ? `ИИ-обработка не применена (${err.message}). Использована базовая эвристика.`
-      : "ИИ-обработка не применена — использована базовая эвристика.";
+    return {
+      suggestedProductName,
+      recommendedThemeId,
+      deckStyleNotes,
+      aiApplied: aiTransformedCount > 0,
+      aiTransformedCount,
+      aiWarning:
+        err instanceof Error
+          ? `ИИ-обработка не применена (${err.message}). Использована базовая эвристика.`
+          : "ИИ-обработка не применена — использована базовая эвристика."
+    };
   }
 }
 
@@ -886,8 +922,14 @@ export async function parseUploadedPresentation(opts: {
   aiProvider?: AiProviderType;
   aiBaseUrl?: string;
   aiModel?: string;
+  aiCustomPrompt?: string;
+  aiUseVision?: boolean;
 }): Promise<{
   suggestedProductName: string;
+  recommendedThemeId?: ThemeId;
+  deckStyleNotes?: string;
+  aiApplied: boolean;
+  aiTransformedCount: number;
   capabilities: Awaited<ReturnType<typeof detectExactCapabilities>>;
   slides: PptxPreviewSlide[];
   aiWarning?: string;
@@ -905,42 +947,96 @@ export async function parseUploadedPresentation(opts: {
     if (pageUrls.length === 0) {
       throw new Error("Не удалось извлечь страницы из PDF");
     }
-    const slides: PptxPreviewSlide[] = pageUrls.map((url, idx) => {
-      const exactCanvasData: CanvasSlideData = {
-        headline: `${baseName} · ${idx + 1}`,
-        backgroundImageUrl: url,
-        imageFit: "contain",
-        fullBleed: true,
-        elements: []
+    const pageTexts = await extractPdfPageTexts(opts.buffer);
+
+    const pdfArtifacts: RawSlideArtifact[] = pageUrls.map((url, idx) => {
+      const rawText = pageTexts[idx] || "";
+      const lines = rawText
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter(Boolean);
+      const title = lines[0]?.slice(0, 120) || `Страница ${idx + 1}`;
+      return {
+        index: idx,
+        title,
+        subtitle: lines[1],
+        paragraphs: lines.slice(0, 20),
+        images: [],
+        tables: [],
+        charts: [],
+        speakerNotes: "",
+        canvasData: {
+          headline: `${baseName} · ${idx + 1}`,
+          backgroundImageUrl: url,
+          imageFit: "contain",
+          fullBleed: true,
+          elements: []
+        }
       };
+    });
+
+    const slides: PptxPreviewSlide[] = pdfArtifacts.map((art, idx) => {
+      const url = pageUrls[idx];
       const exactSlide = {
         id: `slide-pdf-${uid()}`,
         productId: null,
         layout: "canvas" as const,
         speakerNotes: "",
-        data: exactCanvasData
+        data: art.canvasData
       };
+      const heuristic = buildHeuristicTransformSlide(art);
       return {
         index: idx,
-        sourceTitle: `Страница ${idx + 1}`,
+        sourceTitle: art.title || `Страница ${idx + 1}`,
         speakerNotes: "",
         recommendedMode: "exact",
-        transformSlide: {
-          id: `slide-pdf-tr-${uid()}`,
-          productId: null,
-          layout: "media",
-          speakerNotes: "",
-          data: {
-            headline: `Слайд ${idx + 1}`,
-            imageUrl: url,
-            imageFit: "contain"
-          }
-        },
+        transformSlide:
+          art.paragraphs.length > 0
+            ? heuristic.slide
+            : {
+                id: `slide-pdf-tr-${uid()}`,
+                productId: null,
+                layout: "media",
+                speakerNotes: "",
+                data: {
+                  headline: art.title || `Слайд ${idx + 1}`,
+                  imageUrl: url,
+                  imageFit: "contain"
+                }
+              },
         canvasSlide: exactSlide,
         exactSlide
       };
     });
-    return { suggestedProductName: baseName, capabilities: caps, slides };
+
+    let aiResult: AiDeckTransformResult = { aiApplied: false, aiTransformedCount: 0 };
+    if (opts.aiApiKey?.trim()) {
+      const model = opts.aiModel?.trim();
+      if (!model) {
+        aiResult.aiWarning = "Выберите модель ИИ перед импортом — применена базовая эвристика.";
+      } else {
+        aiResult = await transformDeckWithAi(pdfArtifacts, slides, opts.uploadsDir, {
+          provider: opts.aiProvider || "llm-router",
+          apiKey: opts.aiApiKey.trim(),
+          baseUrl: opts.aiBaseUrl,
+          model,
+          customPrompt: opts.aiCustomPrompt,
+          useVision: opts.aiUseVision,
+          sourceFileName: opts.filename
+        });
+      }
+    }
+
+    return {
+      suggestedProductName: aiResult.suggestedProductName || baseName,
+      recommendedThemeId: aiResult.recommendedThemeId,
+      deckStyleNotes: aiResult.deckStyleNotes,
+      aiApplied: aiResult.aiApplied,
+      aiTransformedCount: aiResult.aiTransformedCount,
+      capabilities: caps,
+      slides,
+      aiWarning: aiResult.aiWarning
+    };
   }
 
   if (ext !== ".pptx") {
@@ -1256,25 +1352,32 @@ export async function parseUploadedPresentation(opts: {
     };
   });
 
-  let aiWarning: string | undefined;
+  let aiResult: AiDeckTransformResult = { aiApplied: false, aiTransformedCount: 0 };
   if (opts.aiApiKey?.trim()) {
     const model = opts.aiModel?.trim();
     if (!model) {
-      aiWarning = "Выберите модель ИИ перед импортом — применена базовая эвристика.";
+      aiResult.aiWarning = "Выберите модель ИИ перед импортом — применена базовая эвристика.";
     } else {
-      aiWarning = await enhanceSlidesWithAi(artifacts, previews, {
+      aiResult = await transformDeckWithAi(artifacts, previews, opts.uploadsDir, {
         provider: opts.aiProvider || "llm-router",
         apiKey: opts.aiApiKey.trim(),
         baseUrl: opts.aiBaseUrl,
-        model
+        model,
+        customPrompt: opts.aiCustomPrompt,
+        useVision: opts.aiUseVision,
+        sourceFileName: opts.filename
       });
     }
   }
 
   return {
-    suggestedProductName: baseName,
+    suggestedProductName: aiResult.suggestedProductName || baseName,
+    recommendedThemeId: aiResult.recommendedThemeId,
+    deckStyleNotes: aiResult.deckStyleNotes,
+    aiApplied: aiResult.aiApplied,
+    aiTransformedCount: aiResult.aiTransformedCount,
     capabilities: caps,
     slides: previews,
-    aiWarning
+    aiWarning: aiResult.aiWarning
   };
 }

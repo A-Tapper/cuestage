@@ -31,3 +31,6 @@ jobs:
 
       - name: Run AI router integration tests (mock router)
         run: node scripts/verify-ai-router.mjs
+
+      - name: Run CueStage MCP server integration tests
+        run: node scripts/verify-mcp.mjs

@@ -81,6 +81,9 @@ export function PptxImportModal({
   const [generateExactToo, setGenerateExactToo] = useState(true);
   const [showAi, setShowAi] = useState(false);
   const [aiConfig, setAiConfig] = useState<AiStoredConfig>(() => loadStoredAiConfig());
+  const [aiCustomPrompt, setAiCustomPrompt] = useState("");
+  const [aiUseVision, setAiUseVision] = useState(true);
+  const [aiAppliedInfo, setAiAppliedInfo] = useState<{ count: number; notes?: string } | null>(null);
   const [aiWarning, setAiWarning] = useState<string | null>(null);
 
   const [targetSection, setTargetSection] = useState<string>("__new__");
@@ -110,6 +113,7 @@ export function PptxImportModal({
     setPreviewSlides(null);
     setSelectedIds({});
     setPerSlideMode({});
+    setAiAppliedInfo(null);
     setAiWarning(null);
     setError(null);
   };
@@ -128,10 +132,15 @@ export function PptxImportModal({
 
     setLoading(true);
     setAiWarning(null);
+    setAiAppliedInfo(null);
     try {
       const dataBase64 = await fileToBase64(file);
-      const wantExact = defaultMode === "exact" || generateExactToo || lower.endsWith(".pdf");
       const useAi = showAi && Boolean(aiConfig.apiKey.trim());
+      const wantExact =
+        defaultMode === "exact" ||
+        generateExactToo ||
+        lower.endsWith(".pdf") ||
+        (useAi && aiUseVision);
       const res = await fetch("/api/studio/import-pptx/preview", {
         method: "POST",
         headers: { "Content-Type": "application/json", ...authHeaders },
@@ -142,12 +151,18 @@ export function PptxImportModal({
           aiApiKey: useAi ? aiConfig.apiKey.trim() : undefined,
           aiProvider: useAi ? aiConfig.provider : undefined,
           aiBaseUrl: useAi ? aiConfig.baseUrl.trim() || undefined : undefined,
-          aiModel: useAi ? aiConfig.model.trim() || undefined : undefined
+          aiModel: useAi ? aiConfig.model.trim() || undefined : undefined,
+          aiCustomPrompt: useAi && aiCustomPrompt.trim() ? aiCustomPrompt.trim() : undefined,
+          aiUseVision: useAi ? aiUseVision : undefined
         })
       });
       const json = (await res.json()) as {
         ok?: boolean;
         suggestedProductName?: string;
+        recommendedThemeId?: ThemeId;
+        deckStyleNotes?: string;
+        aiApplied?: boolean;
+        aiTransformedCount?: number;
         capabilities?: CapabilitiesInfo;
         slides?: PptxPreviewSlide[];
         aiWarning?: string;
@@ -158,6 +173,15 @@ export function PptxImportModal({
       }
 
       if (json.aiWarning) setAiWarning(json.aiWarning);
+      if (json.aiApplied) {
+        setAiAppliedInfo({
+          count: json.aiTransformedCount ?? json.slides.length,
+          notes: json.deckStyleNotes
+        });
+      }
+      if (json.recommendedThemeId && json.recommendedThemeId in MOOD_THEMES) {
+        setNewSectionTheme(json.recommendedThemeId);
+      }
       if (json.capabilities) setCaps(json.capabilities);
       if (!newSectionName.trim() && json.suggestedProductName) {
         setNewSectionName(json.suggestedProductName.slice(0, 50));
@@ -167,7 +191,9 @@ export function PptxImportModal({
       const modes: Record<number, PptxImportMode> = {};
       for (const s of json.slides) {
         sel[s.index] = true;
-        if (lower.endsWith(".pdf")) {
+        if (json.aiApplied) {
+          modes[s.index] = "transform";
+        } else if (lower.endsWith(".pdf")) {
           modes[s.index] = "exact";
         } else if (defaultMode === "exact" && !s.exactSlide) {
           modes[s.index] = "canvas";
@@ -332,12 +358,38 @@ export function PptxImportModal({
             </div>
 
             {showAi && (
-              <AiModelPicker
-                value={aiConfig}
-                onChange={setAiConfig}
-                authHeaders={authHeaders}
-                compact
-              />
+              <div className="space-y-2.5">
+                <AiModelPicker
+                  value={aiConfig}
+                  onChange={setAiConfig}
+                  authHeaders={authHeaders}
+                  compact
+                />
+                <div className="p-3 rounded-xl bg-white/[0.03] border border-white/10 space-y-2">
+                  <div>
+                    <label className="text-[11px] text-slate-400">
+                      Пожелания для ИИ при трансформации в стиль CueStage (опционально)
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={aiCustomPrompt}
+                      onChange={(e) => setAiCustomPrompt(e.target.value)}
+                      placeholder="Например: стиль executive-отчёта, максимум 3 тезиса на слайд, подробный суфлёр для ведущего"
+                      className="w-full mt-1 rounded-lg bg-white/5 border border-white/15 px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-amber-400"
+                    />
+                  </div>
+                  <label className="inline-flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={aiUseVision}
+                      onChange={(e) => setAiUseVision(e.target.checked)}
+                    />
+                    <span>
+                      Передавать изображения слайдов в ИИ (Vision — помогает точно перенести PDF, схемы и графики)
+                    </span>
+                  </label>
+                </div>
+              </div>
             )}
 
             {/* Target Section Picker */}
@@ -554,6 +606,17 @@ export function PptxImportModal({
                 Импортировать {selectedCount} сл.
               </button>
             </div>
+          </div>
+        )}
+
+        {aiAppliedInfo && (
+          <div className="p-3 rounded-xl bg-emerald-500/15 border border-emerald-400/40 text-xs text-emerald-200 space-y-1">
+            <div className="font-semibold">
+              ИИ пересобрал {aiAppliedInfo.count} сл. в нативный стиль CueStage
+            </div>
+            {aiAppliedInfo.notes && (
+              <div className="text-[11px] text-emerald-100/90">{aiAppliedInfo.notes}</div>
+            )}
           </div>
         )}
 

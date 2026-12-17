@@ -11,6 +11,7 @@ const BAD_KEY = "bad-wrong-key-999";
 
 let upstreamModelsHits = 0;
 let upstreamChatHits = 0;
+let sawVisionPayload = false;
 const seenChatModels = [];
 
 function startMockRouter() {
@@ -62,10 +63,51 @@ function startMockRouter() {
         seenChatModels.push(body.model);
 
         const sysText = String(body.messages?.[0]?.content || "");
-        const userText = String(body.messages?.[1]?.content || "");
+        const rawUserContent = body.messages?.[1]?.content;
+        const userText = Array.isArray(rawUserContent)
+          ? rawUserContent.map((p) => (p?.type === "text" ? p.text : "")).join("\n")
+          : String(rawUserContent || "");
+        if (
+          Array.isArray(rawUserContent) &&
+          rawUserContent.some((p) => p?.type === "image_url" && String(p.image_url?.url || "").startsWith("data:image/"))
+        ) {
+          sawVisionPayload = true;
+        }
 
         let replyJson;
-        if (sysText.includes("Создай") || sysText.includes("создай от 1 до 6")) {
+        if (sysText.includes("арт-директор") && userText.includes("Исходные слайды")) {
+          // Full CueStage AI PPTX/PDF deck transformation
+          const imgMatch = userText.match(/\/uploads\/[^"\\]+/);
+          const realImgUrl = imgMatch ? imgMatch[0] : undefined;
+          replyJson = {
+            suggestedProductName: "Облачный релиз CueStage",
+            recommendedThemeId: "ocean-teal",
+            deckStyleNotes: "Пересобрано по стандарту CueStage с выделением KPI и суфлёра.",
+            slides: [
+              {
+                index: 0,
+                layout: "comparison",
+                speakerNotes: "Сравнение до и после внедрения.",
+                data: {
+                  headline: "Облачный релиз 2026",
+                  beforeTitle: "Было",
+                  afterTitle: "Стало",
+                  rows: [{ metric: "Доставка", before: "3 дня", after: "1 день", delta: "3x" }]
+                }
+              },
+              {
+                index: 1,
+                layout: "showcase",
+                speakerNotes: "Демо экрана нового модуля.",
+                data: {
+                  headline: "Интерфейс модуля",
+                  features: ["Удобная навигация", "Живая аналитика"],
+                  imageUrl: realImgUrl || "https://evil.example/fake.png"
+                }
+              }
+            ]
+          };
+        } else if (sysText.includes("Создай") || sysText.includes("создай от 1 до 6")) {
           replyJson = {
             summary: "Создано 2 слайда про платформу",
             slides: [
@@ -170,7 +212,10 @@ async function createMinimalPptxBase64() {
     "ppt/presentation.xml",
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <p:presentation xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
-  <p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst>
+  <p:sldIdLst>
+    <p:sldId id="256" r:id="rId1"/>
+    <p:sldId id="257" r:id="rId2"/>
+  </p:sldIdLst>
   <p:sldSz cx="12192000" cy="6858000"/>
 </p:presentation>`
   );
@@ -179,6 +224,7 @@ async function createMinimalPptxBase64() {
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide1.xml"/>
+  <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide2.xml"/>
 </Relationships>`
   );
   zip.file(
@@ -194,6 +240,36 @@ async function createMinimalPptxBase64() {
         <a:p><a:r><a:t>Ускорили доставку в 3 раза</a:t></a:r></a:p>
       </p:txBody>
     </p:sp>
+  </p:spTree></p:cSld>
+</p:sld>`
+  );
+  const png1x1 = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "base64"
+  );
+  zip.file("ppt/media/image1.png", png1x1);
+  zip.file(
+    "ppt/slides/_rels/slide2.xml.rels",
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rIdImg1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image1.png"/>
+</Relationships>`
+  );
+  zip.file(
+    "ppt/slides/slide2.xml",
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <p:cSld><p:spTree>
+    <p:sp>
+      <p:nvSpPr><p:cNvPr id="3" name="Title 2"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>
+      <p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="12192000" cy="1000000"/></a:xfrm></p:spPr>
+      <p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:t>Слайд с картинкой</a:t></a:r></a:p></p:txBody>
+    </p:sp>
+    <p:pic>
+      <p:nvPicPr><p:cNvPr id="4" name="Pic 1"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr>
+      <p:blipFill><a:blip r:embed="rIdImg1"/></p:blipFill>
+      <p:spPr><a:xfrm><a:off x="100000" y="1500000"/><a:ext cx="4000000" cy="3000000"/></a:xfrm></p:spPr>
+    </p:pic>
   </p:spTree></p:cSld>
 </p:sld>`
   );
@@ -309,7 +385,7 @@ try {
   assert.equal(impJson.slide.data.headline, "Улучшенный заголовок слайда");
   assert.equal(seenChatModels.at(-1), "codex/gpt-6-luna");
 
-  // 6. PPTX preview import with selected aiModel
+  // 6. PPTX preview import with selected aiModel (all slides transformed, real image preserved, theme recommended)
   const pptxBase64 = await createMinimalPptxBase64();
   const rPptx = await fetch(`${apiBase}/api/studio/import-pptx/preview`, {
     method: "POST",
@@ -321,20 +397,41 @@ try {
       aiProvider: "llm-router",
       aiBaseUrl: mockBaseUrl,
       aiModel: "codex/gpt-6.2-sol",
-      aiApiKey: VALID_KEY
+      aiApiKey: VALID_KEY,
+      aiCustomPrompt: "Стиль executive-отчёта"
     })
   });
   assert.equal(rPptx.status, 200);
   const pptxJson = await rPptx.json();
   assert.equal(pptxJson.ok, true);
   assert.equal(pptxJson.aiWarning, undefined);
-  assert.equal(pptxJson.slides[0].transformSlide.data.headline, "ИИ-улучшенный заголовок");
-  assert.equal(pptxJson.slides[0].speakerNotes, "Суфлёр от выбранной модели");
+  assert.equal(pptxJson.aiApplied, true);
+  assert.equal(pptxJson.aiTransformedCount, 2);
+  assert.equal(pptxJson.recommendedThemeId, "ocean-teal");
+  assert.equal(pptxJson.slides[0].transformSlide.layout, "comparison");
+  assert.equal(pptxJson.slides[0].transformSlide.data.headline, "Облачный релиз 2026");
+  assert.equal(pptxJson.slides[0].speakerNotes, "Сравнение до и после внедрения.");
+  assert.equal(pptxJson.slides[1].transformSlide.layout, "showcase");
+  assert.ok(String(pptxJson.slides[1].transformSlide.data.imageUrl || "").startsWith("/uploads/"));
   assert.equal(seenChatModels.at(-1), "codex/gpt-6.2-sol");
+
+  // 7. Direct Vision requestAiJson check
+  const { requestAiJson } = await import("../apps/server/dist/ai/aiClient.js");
+  await requestAiJson({
+    provider: "llm-router",
+    apiKey: VALID_KEY,
+    baseUrl: mockBaseUrl,
+    model: "codex/gpt-6.2-sol",
+    systemPrompt: "Создай слайды",
+    userPrompt: "Проверь картинку",
+    images: [{ dataUrl: "data:image/png;base64,iVBORw0KGgo=", mimeType: "image/png" }]
+  });
+  assert.equal(sawVisionPayload, true, "Vision image_url payload must reach router");
 
   console.log("AI_ROUTER_VERIFY_OK", {
     upstreamModelsHits,
     upstreamChatHits,
+    sawVisionPayload,
     seenChatModels,
     filteredModelIds: ids
   });

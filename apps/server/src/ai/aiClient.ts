@@ -1,20 +1,31 @@
 import crypto from "node:crypto";
-import type {
-  AiModelInfo,
-  AiProviderType,
-  AnchorData,
-  BentoData,
-  ChartData,
-  ColumnsData,
-  ComparisonData,
-  FunnelData,
-  HeroOverviewData,
-  KpiGridData,
-  QuoteData,
-  Slide,
-  SummaryNextYearData,
-  TimelineData
+import {
+  CUESTAGE_AI_DESIGN_GUIDE,
+  type AiModelInfo,
+  type AiProviderType,
+  type AnchorData,
+  type BentoData,
+  type ChapterDividerData,
+  type ChartData,
+  type ColumnsData,
+  type ComparisonData,
+  type FeatureShowcaseData,
+  type FunnelData,
+  type GalleryData,
+  type HeroOverviewData,
+  type KpiGridData,
+  type MediaSlideData,
+  type QuoteData,
+  type Slide,
+  type SummaryNextYearData,
+  type TimelineData
 } from "@annual/shared";
+
+export interface AiVisionImage {
+  dataUrl: string;
+  mimeType: string;
+  label?: string;
+}
 
 export function getDefaultLlmRouterUrl(): string {
   return (process.env.DEFAULT_LLM_ROUTER_URL || "").trim().replace(/\/+$/, "");
@@ -306,6 +317,7 @@ export async function requestAiJson(opts: {
   model: string;
   systemPrompt: string;
   userPrompt: string;
+  images?: AiVisionImage[];
   timeoutMs?: number;
 }): Promise<string> {
   const key = (opts.apiKey || "").trim();
@@ -319,8 +331,20 @@ export async function requestAiJson(opts: {
 
   const baseUrl = resolveAiBaseUrl(opts.provider, opts.baseUrl);
   const timeoutMs = opts.timeoutMs ?? 60_000;
+  const images = (opts.images || []).filter((img) => img && img.dataUrl);
 
   if (opts.provider === "gemini") {
+    const parts: Record<string, unknown>[] = [{ text: opts.userPrompt }];
+    for (const img of images) {
+      const b64 = img.dataUrl.replace(/^data:[^;]+;base64,/, "");
+      parts.push({
+        inlineData: {
+          mimeType: img.mimeType || "image/png",
+          data: b64
+        }
+      });
+    }
+
     let resp: Response;
     try {
       resp = await fetch(
@@ -330,7 +354,7 @@ export async function requestAiJson(opts: {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             systemInstruction: { parts: [{ text: opts.systemPrompt }] },
-            contents: [{ role: "user", parts: [{ text: opts.userPrompt }] }],
+            contents: [{ role: "user", parts }],
             generationConfig: {
               temperature: 0.3,
               responseMimeType: "application/json"
@@ -359,6 +383,17 @@ export async function requestAiJson(opts: {
   }
 
   // OpenAI-compatible chat/completions: intentionally omit reasoning_effort for cross-model compatibility
+  const userContent: unknown =
+    images.length > 0
+      ? [
+          { type: "text", text: opts.userPrompt },
+          ...images.map((img) => ({
+            type: "image_url",
+            image_url: { url: img.dataUrl }
+          }))
+        ]
+      : opts.userPrompt;
+
   let resp: Response;
   try {
     resp = await fetch(`${baseUrl}/chat/completions`, {
@@ -372,7 +407,7 @@ export async function requestAiJson(opts: {
         temperature: 0.3,
         messages: [
           { role: "system", content: opts.systemPrompt },
-          { role: "user", content: opts.userPrompt }
+          { role: "user", content: userContent }
         ]
       }),
       signal: AbortSignal.timeout(timeoutMs)
@@ -411,15 +446,37 @@ function clampNum(v: unknown, fallback: number, min = 0, max = 1_000_000_000): n
   return Math.max(min, Math.min(max, n));
 }
 
-function sanitizeGeneratedSlide(raw: Record<string, unknown>, index: number): Slide {
-  const id = `slide-ai-${uid8()}`;
+function pickSafeImageUrl(
+  candidate: unknown,
+  opts?: { allowedImageUrls?: Set<string>; fallbackImageUrls?: string[] }
+): string | undefined {
+  const url = clampStr(candidate, "", 500);
+  if (url) {
+    if (!opts?.allowedImageUrls) return url;
+    if (opts.allowedImageUrls.has(url)) return url;
+  }
+  return opts?.fallbackImageUrls?.[0];
+}
+
+export function sanitizeCueStageSlide(
+  raw: Record<string, unknown>,
+  index: number,
+  opts?: {
+    id?: string;
+    productId?: string | null;
+    allowedImageUrls?: Set<string>;
+    fallbackImageUrls?: string[];
+  }
+): Slide {
+  const id = opts?.id || (clampStr(raw.id, "", 80) || `slide-ai-${uid8()}`);
+  const productId = opts?.productId ?? null;
   const layout = clampStr(raw.layout, "hero", 30);
   const rawData =
     raw.data && typeof raw.data === "object" && !Array.isArray(raw.data)
       ? (raw.data as Record<string, unknown>)
       : raw;
   const speakerNotes = clampStr(raw.speakerNotes, "", 1600);
-  const headline = clampStr(rawData.headline, `Слайд ${index + 1}`, 160);
+  const headline = clampStr(rawData.headline || rawData.title, `Слайд ${index + 1}`, 160);
 
   if (layout === "anchor") {
     const data: AnchorData = {
@@ -428,7 +485,20 @@ function sanitizeGeneratedSlide(raw: Record<string, unknown>, index: number): Sl
       headline,
       subtext: clampStr(rawData.subtext, "", 240) || undefined
     };
-    return { id, productId: null, layout: "anchor", speakerNotes, data };
+    return { id, productId, layout: "anchor", speakerNotes, data };
+  }
+
+  if (layout === "chapter") {
+    const imgUrl = rawData.imageUrl
+      ? pickSafeImageUrl(rawData.imageUrl, { allowedImageUrls: opts?.allowedImageUrls })
+      : undefined;
+    const data: ChapterDividerData = {
+      milestone: clampStr(rawData.milestone || headline, `Раздел ${index + 1}`, 160),
+      statusLabel: clampStr(rawData.statusLabel, "", 40) || undefined,
+      imageUrl: imgUrl,
+      imageFit: imgUrl ? "contain" : undefined
+    };
+    return { id, productId, layout: "chapter", speakerNotes, data };
   }
 
   if (layout === "bento" && Array.isArray(rawData.items) && rawData.items.length > 0) {
@@ -444,7 +514,7 @@ function sanitizeGeneratedSlide(raw: Record<string, unknown>, index: number): Sl
       spotlightSteps: true,
       items
     };
-    return { id, productId: null, layout: "bento", speakerNotes, data };
+    return { id, productId, layout: "bento", speakerNotes, data };
   }
 
   if (layout === "kpi" && Array.isArray(rawData.metrics) && rawData.metrics.length > 0) {
@@ -465,7 +535,80 @@ function sanitizeGeneratedSlide(raw: Record<string, unknown>, index: number): Sl
       summaryText: clampStr(rawData.summaryText, "", 220) || undefined,
       quarters: quarters && quarters.length > 0 ? quarters : undefined
     };
-    return { id, productId: null, layout: "kpi", speakerNotes, data };
+    return { id, productId, layout: "kpi", speakerNotes, data };
+  }
+
+  if (layout === "media") {
+    const imageUrl = pickSafeImageUrl(rawData.imageUrl, opts);
+    if (imageUrl) {
+      const data: MediaSlideData = {
+        headline,
+        caption: clampStr(rawData.caption || rawData.subtitle, "", 220) || undefined,
+        tag: clampStr(rawData.tag, "", 32) || undefined,
+        imageUrl,
+        imageFit: "contain"
+      };
+      return { id, productId, layout: "media", speakerNotes, data };
+    }
+  }
+
+  if (layout === "showcase") {
+    const features = Array.isArray(rawData.features)
+      ? rawData.features.slice(0, 5).map((f: unknown) => clampStr(f, "", 160)).filter(Boolean)
+      : [];
+    const imageUrl = pickSafeImageUrl(rawData.imageUrl, opts);
+    if (imageUrl || features.length > 0) {
+      const data: FeatureShowcaseData = {
+        headline,
+        features: features.length > 0 ? features : [headline],
+        impact: clampStr(rawData.impact, "", 140) || undefined,
+        imageUrl,
+        imageFit: "contain",
+        progressiveSteps: true
+      };
+      return { id, productId, layout: "showcase", speakerNotes, data };
+    }
+  }
+
+  if (layout === "gallery") {
+    const rawItems = Array.isArray(rawData.items) ? rawData.items : [];
+    const mappedItems = rawItems
+      .slice(0, 4)
+      .map((it: any, i: number) => {
+        const candidateUrl = clampStr(it?.url, "", 500);
+        const url = opts?.allowedImageUrls
+          ? opts.allowedImageUrls.has(candidateUrl)
+            ? candidateUrl
+            : opts.fallbackImageUrls?.[i]
+          : candidateUrl || opts?.fallbackImageUrls?.[i];
+        if (!url) return null;
+        return {
+          url,
+          tag: clampStr(it?.tag, `0${i + 1}`, 24),
+          caption: clampStr(it?.caption, "", 140) || undefined,
+          fit: "contain" as const
+        };
+      })
+      .filter((x): x is NonNullable<typeof x> => Boolean(x));
+
+    const fallbackItems =
+      mappedItems.length === 0 && opts?.fallbackImageUrls && opts.fallbackImageUrls.length > 0
+        ? opts.fallbackImageUrls.slice(0, 4).map((url, i) => ({
+            url,
+            tag: `0${i + 1}`,
+            fit: "contain" as const
+          }))
+        : mappedItems;
+
+    if (fallbackItems.length > 0) {
+      const data: GalleryData = {
+        headline,
+        subtitle: clampStr(rawData.subtitle, "", 180) || undefined,
+        spotlightSteps: false,
+        items: fallbackItems
+      };
+      return { id, productId, layout: "gallery", speakerNotes, data };
+    }
   }
 
   if (layout === "timeline" && Array.isArray(rawData.items) && rawData.items.length > 0) {
@@ -480,7 +623,7 @@ function sanitizeGeneratedSlide(raw: Record<string, unknown>, index: number): Sl
       progressiveSteps: true,
       items
     };
-    return { id, productId: null, layout: "timeline", speakerNotes, data };
+    return { id, productId, layout: "timeline", speakerNotes, data };
   }
 
   if (layout === "comparison" && Array.isArray(rawData.rows) && rawData.rows.length > 0) {
@@ -497,7 +640,7 @@ function sanitizeGeneratedSlide(raw: Record<string, unknown>, index: number): Sl
       displayMode: "table",
       rows
     };
-    return { id, productId: null, layout: "comparison", speakerNotes, data };
+    return { id, productId, layout: "comparison", speakerNotes, data };
   }
 
   if (layout === "summary" && Array.isArray(rawData.goals) && rawData.goals.length > 0) {
@@ -513,7 +656,7 @@ function sanitizeGeneratedSlide(raw: Record<string, unknown>, index: number): Sl
       goals,
       closingNote: clampStr(rawData.closingNote, "Двигаемся дальше", 160)
     };
-    return { id, productId: null, layout: "summary", speakerNotes, data };
+    return { id, productId, layout: "summary", speakerNotes, data };
   }
 
   if (layout === "quote" && clampStr(rawData.quote, "", 400)) {
@@ -524,7 +667,7 @@ function sanitizeGeneratedSlide(raw: Record<string, unknown>, index: number): Sl
       role: clampStr(rawData.role, "", 80) || undefined,
       company: clampStr(rawData.company, "", 80) || undefined
     };
-    return { id, productId: null, layout: "quote", speakerNotes, data };
+    return { id, productId, layout: "quote", speakerNotes, data };
   }
 
   if (layout === "columns" && Array.isArray(rawData.columns) && rawData.columns.length > 0) {
@@ -543,7 +686,7 @@ function sanitizeGeneratedSlide(raw: Record<string, unknown>, index: number): Sl
       spotlightSteps: true,
       columns
     };
-    return { id, productId: null, layout: "columns", speakerNotes, data };
+    return { id, productId, layout: "columns", speakerNotes, data };
   }
 
   if (layout === "funnel" && Array.isArray(rawData.stages) && rawData.stages.length > 0) {
@@ -560,7 +703,7 @@ function sanitizeGeneratedSlide(raw: Record<string, unknown>, index: number): Sl
       progressiveSteps: true,
       stages
     };
-    return { id, productId: null, layout: "funnel", speakerNotes, data };
+    return { id, productId, layout: "funnel", speakerNotes, data };
   }
 
   if (layout === "chart" && Array.isArray(rawData.points) && rawData.points.length > 0) {
@@ -584,7 +727,7 @@ function sanitizeGeneratedSlide(raw: Record<string, unknown>, index: number): Sl
       points,
       callout: clampStr(rawData.callout, "", 160) || undefined
     };
-    return { id, productId: null, layout: "chart", speakerNotes, data };
+    return { id, productId, layout: "chart", speakerNotes, data };
   }
 
   // Fallback / "hero"
@@ -597,15 +740,20 @@ function sanitizeGeneratedSlide(raw: Record<string, unknown>, index: number): Sl
     .slice(0, 5)
     .map((h: unknown) => clampStr(h, "", 180))
     .filter(Boolean);
+  const heroImageUrl = rawData.imageUrl
+    ? pickSafeImageUrl(rawData.imageUrl, { allowedImageUrls: opts?.allowedImageUrls })
+    : undefined;
 
   const heroData: HeroOverviewData = {
     badge: clampStr(rawData.badge, "КЛЮЧЕВОЕ", 40) || "КЛЮЧЕВОЕ",
     headline,
     lead: clampStr(rawData.lead || rawData.subtitle || rawData.subtext, "", 240),
     highlights: highlights.length > 0 ? highlights : [headline],
+    imageUrl: heroImageUrl,
+    imageFit: heroImageUrl ? "contain" : undefined,
     progressiveSteps: true
   };
-  return { id, productId: null, layout: "hero", speakerNotes, data: heroData };
+  return { id, productId, layout: "hero", speakerNotes, data: heroData };
 }
 
 function mergeImprovedSlideData(currentSlide: Slide, nextData: Record<string, unknown>): Slide["data"] {
@@ -732,20 +880,9 @@ ${JSON.stringify({
   }
 
   // action === "generate-slides"
-  const systemPrompt = `Ты — опытный архитектор презентаций. По тексту, плану или тезисам пользователя создай от 1 до 6 нативных слайдов на русском языке.
-Для каждого слайда выбери наиболее подходящий layout и заполни data строго по схеме:
-- "anchor": { "eyebrow"?: string, "bigValue": string, "headline": string, "subtext"?: string }
-- "hero": { "badge": string, "headline": string, "lead": string, "highlights": string[] }
-- "bento": { "headline": string, "subtitle"?: string, "items": [{ "tag"?: string, "title": string, "value"?: string, "detail": string }] }
-- "kpi": { "headline": string, "metrics": [{ "value": string, "label": string, "delta": string }], "summaryText"?: string }
-- "timeline": { "headline": string, "items": [{ "quarter": string, "title": string, "detail": string, "done": boolean }] }
-- "comparison": { "headline": string, "beforeTitle": string, "afterTitle": string, "rows": [{ "metric": string, "before": string, "after": string, "delta": string }] }
-- "summary": { "badge"?: string, "headline": string, "subtitle": string, "goals": [{ "quarter": string, "title": string, "detail": string }], "closingNote": string }
-- "quote": { "eyebrow"?: string, "quote": string, "author": string, "role"?: string }
-- "columns": { "headline": string, "subtitle"?: string, "columns": [{ "badge"?: string, "title": string, "metric"?: string, "points": string[] }] }
-- "funnel": { "headline": string, "subtitle"?: string, "stages": [{ "label": string, "value": string, "percent": number, "conversion"?: string }] }
-- "chart": { "headline": string, "subtitle"?: string, "chartType": "bar"|"line"|"donut", "unit"?: string, "points": [{ "label": string, "value": number }] }
+  const systemPrompt = `${CUESTAGE_AI_DESIGN_GUIDE}
 
+По тексту, плану или тезисам пользователя создай от 1 до 6 нативных слайдов на русском языке.
 Для каждого слайда обязательно напиши живой текст выступления для ведущего в поле "speakerNotes" (2-4 предложения).
 Верни ТОЛЬКО JSON-объект без markdown:
 {
@@ -790,7 +927,7 @@ ${userInstruction}`;
   const slides = rawList
     .slice(0, 6)
     .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === "object"))
-    .map((item, idx) => sanitizeGeneratedSlide(item, idx));
+    .map((item, idx) => sanitizeCueStageSlide(item, idx));
 
   const summary =
     parsed && typeof parsed === "object" && typeof (parsed as { summary?: unknown }).summary === "string"

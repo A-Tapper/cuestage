@@ -1,0 +1,487 @@
+#!/usr/bin/env node
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import {
+  CUESTAGE_NATIVE_LAYOUTS,
+  MOOD_THEME_LIST,
+  SLIDE_ARCHETYPES,
+  buildDesignGuideMarkdown
+} from "@annual/shared";
+import { z } from "zod";
+import { CueStageApiClient, loadClientConfigFromEnv } from "./apiClient.js";
+
+const clientConfig = loadClientConfigFromEnv();
+const api = new CueStageApiClient(clientConfig);
+
+const server = new McpServer({
+  name: "cuestage-mcp",
+  version: "1.0.0"
+});
+
+function okJson(data: unknown) {
+  return {
+    content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }]
+  };
+}
+
+function okText(text: string) {
+  return {
+    content: [{ type: "text" as const, text }]
+  };
+}
+
+function errResult(err: unknown) {
+  const message = err instanceof Error ? err.message : String(err);
+  return {
+    isError: true as const,
+    content: [{ type: "text" as const, text: `Ошибка: ${message}` }]
+  };
+}
+
+// ---------------- RESOURCES ----------------
+
+server.registerResource(
+  "design-guide",
+  "cuestage://design-guide",
+  {
+    title: "CueStage AI Design Guide",
+    description:
+      "Полное руководство по дизайну, правилам плотности слайдов, суфлёру и JSON-схемам 15 нативных шаблонов CueStage",
+    mimeType: "text/markdown"
+  },
+  async (uri) => ({
+    contents: [
+      {
+        uri: uri.href,
+        mimeType: "text/markdown",
+        text: buildDesignGuideMarkdown()
+      }
+    ]
+  })
+);
+
+server.registerResource(
+  "themes",
+  "cuestage://themes",
+  {
+    title: "CueStage Mood Themes",
+    description: "Список 12 доступных тем настроения (MOOD_THEMES)",
+    mimeType: "application/json"
+  },
+  async (uri) => ({
+    contents: [
+      {
+        uri: uri.href,
+        mimeType: "application/json",
+        text: JSON.stringify(
+          MOOD_THEME_LIST.map((t) => ({
+            id: t.id,
+            name: t.name,
+            polarity: t.polarity,
+            accent: t.accent
+          })),
+          null,
+          2
+        )
+      }
+    ]
+  })
+);
+
+server.registerResource(
+  "archetypes",
+  "cuestage://archetypes",
+  {
+    title: "CueStage Slide Archetypes",
+    description: "Справочник 18 шаблонов слайдов CueStage",
+    mimeType: "application/json"
+  },
+  async (uri) => ({
+    contents: [
+      {
+        uri: uri.href,
+        mimeType: "application/json",
+        text: JSON.stringify(SLIDE_ARCHETYPES, null, 2)
+      }
+    ]
+  })
+);
+
+// ---------------- PROMPTS ----------------
+
+server.registerPrompt(
+  "transform_presentation_to_cuestage",
+  {
+    title: "Пересобрать презентацию в стиле CueStage",
+    description:
+      "Инструкция для модели прочитать презентацию и переделать её слайды в нативный стиль CueStage через MCP-инструменты",
+    argsSchema: {
+      deckId: z.string().optional().describe("ID презентации в CueStage (если уже загружена)"),
+      instructions: z.string().optional().describe("Дополнительные пожелания по тону и акцентам")
+    }
+  },
+  async ({ deckId, instructions }) => ({
+    messages: [
+      {
+        role: "user" as const,
+        content: {
+          type: "text" as const,
+          text: `${buildDesignGuideMarkdown()}
+
+## Твоя задача прямо сейчас
+${
+  deckId
+    ? `1. Вызови \`cuestage_get_deck\` для \`deckId="${deckId}"\` и изучи все разделы, слайды и заметки.\n`
+    : "1. Вызови `cuestage_list_decks`, выбери нужную презентацию и прочитай её через `cuestage_get_deck`.\n"
+}2. Приведи слайды к стандарту CueStage: короткие заголовки, без стен текста, подходящие layout из [${CUESTAGE_NATIVE_LAYOUTS.join(", ")}], живые заметки суфлёра (\`speakerNotes\`).
+3. Обновляй существующие слайды через \`cuestage_update_slide\` или добавляй новые через \`cuestage_add_slides\`.${
+            instructions ? `\n\nПожелания пользователя: ${instructions}` : ""
+          }`
+        }
+      }
+    ]
+  })
+);
+
+server.registerPrompt(
+  "create_cuestage_presentation",
+  {
+    title: "Создать новую презентацию CueStage с нуля",
+    description:
+      "Пошаговая инструкция для создания новой презентации с разделами, слайдами и суфлёром через CueStage MCP",
+    argsSchema: {
+      topic: z.string().describe("Тема или бриф презентации"),
+      audience: z.string().optional().describe("Целевая аудитория (например: топ-менеджмент, команда, клиенты)"),
+      slidesCount: z.string().optional().describe("Желаемое количество слайдов (например: 6-10)")
+    }
+  },
+  async ({ topic, audience, slidesCount }) => ({
+    messages: [
+      {
+        role: "user" as const,
+        content: {
+          type: "text" as const,
+          text: `${buildDesignGuideMarkdown()}
+
+## Задача: создать презентацию в CueStage
+- **Тема:** ${topic}
+- **Аудитория:** ${audience || "широкая бизнес-аудитория"}
+- **Целевой объём:** ${slidesCount || "6–10"} слайдов
+
+План действий:
+1. Создай новую презентацию через \`cuestage_create_deck\`.
+2. При необходимости добавь тематические разделы через \`cuestage_add_product\` с подходящей \`themeId\`.
+3. Добавь слайды через \`cuestage_add_slides\`, чередуя форматы (\`anchor\`, \`hero\`, \`kpi\`, \`bento\`, \`chart\`, \`timeline\`, \`summary\`) и заполняя \`speakerNotes\` для суфлёра.`
+        }
+      }
+    ]
+  })
+);
+
+// ---------------- TOOLS ----------------
+
+server.registerTool(
+  "cuestage_health",
+  {
+    title: "Проверка доступности CueStage",
+    description: "Проверяет подключение к серверу CueStage и возвращает статус активного эфира"
+  },
+  async () => {
+    try {
+      const res = await api.request("GET", "/api/health");
+      return okJson({ serverUrl: clientConfig.baseUrl, login: clientConfig.login, health: res });
+    } catch (err) {
+      return errResult(err);
+    }
+  }
+);
+
+server.registerTool(
+  "cuestage_get_design_guide",
+  {
+    title: "Получить гайд по дизайну CueStage",
+    description:
+      "Возвращает правила стиля CueStage, список тем и JSON-схемы всех 15 нативных шаблонов слайдов"
+  },
+  async () => {
+    try {
+      const res = await api.request<{ guide?: string }>("GET", "/api/studio/design-guide");
+      return okText(res.guide || buildDesignGuideMarkdown());
+    } catch {
+      return okText(buildDesignGuideMarkdown());
+    }
+  }
+);
+
+server.registerTool(
+  "cuestage_list_decks",
+  {
+    title: "Список презентаций",
+    description: "Возвращает все презентации, доступные текущему логину в CueStage"
+  },
+  async () => {
+    try {
+      const res = await api.request("GET", "/api/studio/decks");
+      return okJson(res);
+    } catch (err) {
+      return errResult(err);
+    }
+  }
+);
+
+server.registerTool(
+  "cuestage_get_deck",
+  {
+    title: "Открыть презентацию",
+    description: "Загружает полную структуру презентации (метаданные, разделы, слайды, опросы и квизы) по deckId",
+    inputSchema: {
+      deckId: z.string().min(2).describe("Идентификатор презентации (например, deck-2f22684a)")
+    }
+  },
+  async ({ deckId }) => {
+    try {
+      const res = await api.request("GET", `/api/studio/decks/${encodeURIComponent(deckId)}`);
+      return okJson(res);
+    } catch (err) {
+      return errResult(err);
+    }
+  }
+);
+
+server.registerTool(
+  "cuestage_create_deck",
+  {
+    title: "Создать презентацию",
+    description: "Создаёт новую презентацию (с нуля или клонированием существующей) и возвращает её DeckSummary",
+    inputSchema: {
+      title: z.string().min(1).describe("Название презентации"),
+      subtitle: z.string().optional().describe("Подзаголовок"),
+      cloneFromId: z.string().optional().describe("Опционально: deckId презентации-источника для клонирования"),
+      isPublic: z.boolean().optional().describe("Сделать презентацию открытой для всех пользователей Студии")
+    }
+  },
+  async ({ title, subtitle, cloneFromId, isPublic }) => {
+    try {
+      const res = await api.request("POST", "/api/studio/decks", {
+        title,
+        subtitle,
+        cloneFromId,
+        isPublic
+      });
+      return okJson(res);
+    } catch (err) {
+      return errResult(err);
+    }
+  }
+);
+
+server.registerTool(
+  "cuestage_add_product",
+  {
+    title: "Добавить раздел / продукт",
+    description: "Добавляет новый тематический раздел (с темой оформления) и стартовым слайдом в презентацию",
+    inputSchema: {
+      deckId: z.string().min(2).describe("ID презентации"),
+      name: z.string().min(1).describe("Название раздела / продукта"),
+      tagline: z.string().optional().describe("Короткое описание раздела"),
+      themeId: z.string().optional().describe("ID темы из MOOD_THEMES (например, aurora-gold, ocean-teal, daylight-emerald)"),
+      slotDurationSec: z.number().int().min(60).max(3600).optional().describe("Длительность слота в секундах (по умолчанию 480)")
+    }
+  },
+  async ({ deckId, name, tagline, themeId, slotDurationSec }) => {
+    try {
+      const res = await api.request(
+        "POST",
+        `/api/studio/decks/${encodeURIComponent(deckId)}/products`,
+        { name, tagline, themeId, slotDurationSec }
+      );
+      return okJson(res);
+    } catch (err) {
+      return errResult(err);
+    }
+  }
+);
+
+server.registerTool(
+  "cuestage_add_slides",
+  {
+    title: "Добавить слайды",
+    description:
+      "Добавляет один или несколько нативных слайдов CueStage в выбранный раздел (или в общие слайды). Перед вызовом изучите cuestage_get_design_guide.",
+    inputSchema: {
+      deckId: z.string().min(2).describe("ID презентации"),
+      productId: z.string().nullable().optional().describe("ID раздела (null или не задано — в общие слайды)"),
+      slides: z
+        .array(
+          z.object({
+            layout: z.string().describe("Один из нативных layout: anchor, chapter, hero, bento, kpi, media, showcase, timeline, comparison, quote, gallery, funnel, chart, columns, summary"),
+            speakerNotes: z.string().optional().describe("Текст для суфлёра спикера"),
+            data: z.record(z.any()).describe("Поля data согласно схеме выбранного layout")
+          })
+        )
+        .min(1)
+        .max(40)
+        .describe("Массив новых слайдов")
+    }
+  },
+  async ({ deckId, productId, slides }) => {
+    try {
+      const res = await api.request(
+        "POST",
+        `/api/studio/decks/${encodeURIComponent(deckId)}/slides`,
+        { productId: productId ?? null, slides }
+      );
+      return okJson(res);
+    } catch (err) {
+      return errResult(err);
+    }
+  }
+);
+
+server.registerTool(
+  "cuestage_update_slide",
+  {
+    title: "Обновить слайд",
+    description: "Обновляет layout, поля data, заметки суфлёра (speakerNotes) или переопределение темы у существующего слайда",
+    inputSchema: {
+      deckId: z.string().min(2).describe("ID презентации"),
+      slideId: z.string().min(2).describe("ID слайда"),
+      layout: z.string().optional().describe("Новый layout (если требуется сменить шаблон слайда)"),
+      speakerNotes: z.string().optional().describe("Обновлённый текст для суфлёра"),
+      data: z.record(z.any()).optional().describe("Частичное или полное обновление объекта data слайда"),
+      themeOverride: z.string().optional().describe("ID темы настроения для этого слайда"),
+      accentOverride: z.string().optional().describe("Hex-акцент (например #F59E0B)"),
+      bgStyle: z.enum(["glow", "mesh", "grid", "clean"]).optional().describe("Режим фона слайда"),
+      productId: z.string().nullable().optional().describe("Переместить слайд в другой раздел или в общие (null)")
+    }
+  },
+  async ({ deckId, slideId, ...patch }) => {
+    try {
+      const res = await api.request(
+        "PATCH",
+        `/api/studio/decks/${encodeURIComponent(deckId)}/slides/${encodeURIComponent(slideId)}`,
+        patch
+      );
+      return okJson(res);
+    } catch (err) {
+      return errResult(err);
+    }
+  }
+);
+
+server.registerTool(
+  "cuestage_delete_slide",
+  {
+    title: "Удалить слайд",
+    description: "Удаляет слайд по slideId из презентации (если в презентации останется хотя бы 1 слайд)",
+    inputSchema: {
+      deckId: z.string().min(2).describe("ID презентации"),
+      slideId: z.string().min(2).describe("ID слайда для удаления")
+    }
+  },
+  async ({ deckId, slideId }) => {
+    try {
+      const res = await api.request(
+        "DELETE",
+        `/api/studio/decks/${encodeURIComponent(deckId)}/slides/${encodeURIComponent(slideId)}`
+      );
+      return okJson(res);
+    } catch (err) {
+      return errResult(err);
+    }
+  }
+);
+
+server.registerTool(
+  "cuestage_update_deck_meta",
+  {
+    title: "Обновить настройки презентации",
+    description: "Обновляет заголовок, подзаголовок, год, фон по умолчанию, режим Zoom или настройки театральных шторок",
+    inputSchema: {
+      deckId: z.string().min(2).describe("ID презентации"),
+      title: z.string().optional().describe("Заголовок презентации"),
+      subtitle: z.string().optional().describe("Подзаголовок презентации"),
+      year: z.number().int().optional().describe("Год"),
+      bgStyle: z.enum(["glow", "mesh", "grid", "clean"]).optional().describe("Фон презентации по умолчанию"),
+      zoomCleanMode: z.boolean().optional().describe("Чистый режим для Zoom"),
+      curtain: z
+        .object({
+          badge: z.string().optional(),
+          title: z.string().optional(),
+          subtitle: z.string().optional(),
+          effect: z.enum(["spotlights", "aurora", "starlight", "prism"]).optional()
+        })
+        .optional()
+        .describe("Параметры стартовых шторок")
+    }
+  },
+  async ({ deckId, ...patch }) => {
+    try {
+      const res = await api.request(
+        "PATCH",
+        `/api/studio/decks/${encodeURIComponent(deckId)}/meta`,
+        patch
+      );
+      return okJson(res);
+    } catch (err) {
+      return errResult(err);
+    }
+  }
+);
+
+server.registerTool(
+  "cuestage_share_deck",
+  {
+    title: "Настроить доступ к презентации",
+    description: "Выдаёт доступ другим пользователям по логинам или делает презентацию публичной (только для владельца/режиссёра)",
+    inputSchema: {
+      deckId: z.string().min(2).describe("ID презентации"),
+      sharedWith: z.array(z.string()).optional().describe("Список логинов редакторов"),
+      isPublic: z.boolean().optional().describe("Открыть доступ всем пользователям Студии")
+    }
+  },
+  async ({ deckId, sharedWith, isPublic }) => {
+    try {
+      const res = await api.request(
+        "PUT",
+        `/api/studio/decks/${encodeURIComponent(deckId)}/share`,
+        { sharedWith, isPublic }
+      );
+      return okJson(res);
+    } catch (err) {
+      return errResult(err);
+    }
+  }
+);
+
+server.registerTool(
+  "cuestage_activate_deck",
+  {
+    title: "Вывести презентацию в эфир",
+    description: "Активирует презентацию на экране трансляции (/stage) и пульте режиссёра (/director)",
+    inputSchema: {
+      deckId: z.string().min(2).describe("ID презентации")
+    }
+  },
+  async ({ deckId }) => {
+    try {
+      const res = await api.request(
+        "POST",
+        `/api/studio/decks/${encodeURIComponent(deckId)}/activate`
+      );
+      return okJson(res);
+    } catch (err) {
+      return errResult(err);
+    }
+  }
+);
+
+async function main() {
+  const transport = new StdioServerTransport();
+  await server.connect(transport);
+}
+
+main().catch((err) => {
+  console.error("[cuestage-mcp] fatal error:", err);
+  process.exit(1);
+});

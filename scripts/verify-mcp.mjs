@@ -1,0 +1,198 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { startPresentationServer } from "../apps/server/dist/index.js";
+
+const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "cuestage-mcp-test-"));
+const dbPath = path.join(tmpDir, "test.sqlite");
+const uploadsDir = path.join(tmpDir, "uploads");
+
+let appSrv;
+let mcpClient;
+
+try {
+  appSrv = await startPresentationServer({
+    port: 0,
+    host: "127.0.0.1",
+    dbPath,
+    uploadsDir
+  });
+  const addr = appSrv.app.server.address();
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+  const transport = new StdioClientTransport({
+    command: process.execPath,
+    args: [path.resolve("apps/mcp/dist/index.js")],
+    env: {
+      ...process.env,
+      CUESTAGE_URL: baseUrl,
+      CUESTAGE_LOGIN: "mcp_tester"
+    }
+  });
+
+  mcpClient = new Client({ name: "cuestage-verify-client", version: "1.0.0" });
+  await mcpClient.connect(transport);
+
+  // 1. Resources
+  const resList = await mcpClient.listResources();
+  const uris = resList.resources.map((r) => r.uri);
+  assert.ok(uris.includes("cuestage://design-guide"));
+  assert.ok(uris.includes("cuestage://themes"));
+  assert.ok(uris.includes("cuestage://archetypes"));
+
+  const guideRead = await mcpClient.readResource({ uri: "cuestage://design-guide" });
+  assert.ok(guideRead.contents[0].text.includes("CueStage"));
+
+  // 2. Prompts
+  const promptList = await mcpClient.listPrompts();
+  const promptNames = promptList.prompts.map((p) => p.name);
+  assert.ok(promptNames.includes("transform_presentation_to_cuestage"));
+  assert.ok(promptNames.includes("create_cuestage_presentation"));
+
+  const promptData = await mcpClient.getPrompt({
+    name: "transform_presentation_to_cuestage",
+    arguments: { deckId: "deck-test", instructions: "Короткие заголовки" }
+  });
+  assert.ok(promptData.messages[0].content.text.includes("deck-test"));
+
+  // 3. Tools inventory
+  const toolList = await mcpClient.listTools();
+  const toolNames = toolList.tools.map((t) => t.name);
+  assert.equal(toolNames.length, 12);
+  for (const expected of [
+    "cuestage_health",
+    "cuestage_get_design_guide",
+    "cuestage_list_decks",
+    "cuestage_get_deck",
+    "cuestage_create_deck",
+    "cuestage_add_product",
+    "cuestage_add_slides",
+    "cuestage_update_slide",
+    "cuestage_delete_slide",
+    "cuestage_update_deck_meta",
+    "cuestage_share_deck",
+    "cuestage_activate_deck"
+  ]) {
+    assert.ok(toolNames.includes(expected), `Missing tool ${expected}`);
+  }
+
+  const parseToolJson = (res) => {
+    assert.notEqual(res.isError, true, res.content?.[0]?.text);
+    return JSON.parse(res.content[0].text);
+  };
+
+  // 4. Health & design guide tool
+  const health = parseToolJson(await mcpClient.callTool({ name: "cuestage_health", arguments: {} }));
+  assert.equal(health.health.ok, true);
+
+  const guideTool = await mcpClient.callTool({ name: "cuestage_get_design_guide", arguments: {} });
+  assert.ok(guideTool.content[0].text.includes("MOOD_THEMES"));
+
+  // 5. Create deck -> add product -> add slides -> update slide -> share -> delete slide
+  const created = parseToolJson(
+    await mcpClient.callTool({
+      name: "cuestage_create_deck",
+      arguments: { title: "MCP Test Deck", subtitle: "Создано агентом" }
+    })
+  );
+  const deckId = created.deck.id;
+  assert.ok(deckId);
+
+  const addedProd = parseToolJson(
+    await mcpClient.callTool({
+      name: "cuestage_add_product",
+      arguments: {
+        deckId,
+        name: "AI Platform",
+        tagline: "Новый движок",
+        themeId: "ocean-teal"
+      }
+    })
+  );
+  const productId = addedProd.product.id;
+  assert.equal(addedProd.product.themeId, "ocean-teal");
+
+  const addedSlides = parseToolJson(
+    await mcpClient.callTool({
+      name: "cuestage_add_slides",
+      arguments: {
+        deckId,
+        productId,
+        slides: [
+          {
+            layout: "kpi",
+            speakerNotes: "Показатели AI Platform за год.",
+            data: {
+              headline: "Результаты AI Platform",
+              metrics: [{ value: "+65%", label: "Скорость", delta: "+20%" }]
+            }
+          },
+          {
+            layout: "bento",
+            speakerNotes: "Удаляемый тестовый слайд.",
+            data: {
+              headline: "Функции",
+              items: [{ tag: "01", title: "Поиск", detail: "Семантика" }]
+            }
+          }
+        ]
+      }
+    })
+  );
+  assert.equal(addedSlides.slides.length, 2);
+  const kpiSlideId = addedSlides.slides[0].id;
+  const bentoSlideId = addedSlides.slides[1].id;
+
+  const updated = parseToolJson(
+    await mcpClient.callTool({
+      name: "cuestage_update_slide",
+      arguments: {
+        deckId,
+        slideId: kpiSlideId,
+        speakerNotes: "Обновлённый суфлёр через MCP",
+        data: { headline: "Ключевые KPI AI Platform" }
+      }
+    })
+  );
+  assert.equal(updated.slide.data.headline, "Ключевые KPI AI Platform");
+  assert.equal(updated.slide.speakerNotes, "Обновлённый суфлёр через MCP");
+
+  const shared = parseToolJson(
+    await mcpClient.callTool({
+      name: "cuestage_share_deck",
+      arguments: { deckId, sharedWith: ["alex", "maria"], isPublic: false }
+    })
+  );
+  assert.deepEqual(shared.meta.sharedWith, ["alex", "maria"]);
+
+  parseToolJson(
+    await mcpClient.callTool({
+      name: "cuestage_delete_slide",
+      arguments: { deckId, slideId: bentoSlideId }
+    })
+  );
+
+  const fetched = parseToolJson(
+    await mcpClient.callTool({ name: "cuestage_get_deck", arguments: { deckId } })
+  );
+  assert.equal(fetched.deck.slides.some((s) => s.id === bentoSlideId), false);
+  assert.equal(
+    fetched.deck.slides.find((s) => s.id === kpiSlideId).data.headline,
+    "Ключевые KPI AI Platform"
+  );
+
+  console.log("CUESTAGE_MCP_VERIFY_OK", {
+    toolsCount: toolNames.length,
+    resourcesCount: uris.length,
+    promptsCount: promptNames.length,
+    deckId,
+    finalSlidesCount: fetched.deck.slides.length
+  });
+} finally {
+  if (mcpClient) await mcpClient.close();
+  if (appSrv) await appSrv.close();
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+}

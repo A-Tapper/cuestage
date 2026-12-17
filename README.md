@@ -87,6 +87,9 @@ node scripts/verify-collab-pptx.mjs
 
 # Нагрузочный тест (200 зрителей + 15 режиссёров)
 node scripts/stress-test.mjs
+
+# Тест CueStage MCP-сервера
+node scripts/verify-mcp.mjs
 ```
 
 Для автоматического деплоя на Ubuntu/Debian VPS через SSH (`plink`/`pscp`) предусмотрен [scripts/deploy.ps1](scripts/deploy.ps1), использующий переменные `DEPLOY_*` из локального `.env`.
@@ -97,12 +100,17 @@ node scripts/stress-test.mjs
 
 ```text
 cuestage/
-├── packages/shared/       # Общие TypeScript-типы, темы, архетипы слайдов, Socket.IO-протокол
+├── packages/shared/       # Общие TypeScript-типы, темы, архетипы слайдов, AI Design Guide, Socket.IO-протокол
 ├── apps/server/           # Fastify + Socket.IO + node:sqlite + PPTX/PDF импорт + AI-клиент
 ├── apps/web/              # React + Vite + Tailwind CSS UI (Studio, Stage, Director, Join)
+├── apps/mcp/              # CueStage MCP-сервер (stdio) для подключения внешних ИИ-моделей и агентов
 ├── scripts/               # Скрипты проверки, стресс-теста и деплоя
 └── .github/workflows/     # GitHub Actions CI
 ```
+
+## Подключение через MCP
+
+Внешние ИИ-агенты (Cursor, Claude Desktop, Codex CLI, Antigravity) могут подключаться к проектам CueStage через MCP-сервер [`apps/mcp`](apps/mcp/README.md) (`cuestage://design-guide`, инструменты чтения/создания/редактирования слайдов, настройки доступа и вывода в эфир).
 
 ## Лицензия
 

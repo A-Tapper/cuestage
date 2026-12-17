@@ -7,21 +7,29 @@ import cors from "@fastify/cors";
 import fastifyStatic from "@fastify/static";
 import { Server } from "socket.io";
 import {
+  MOOD_THEMES,
+  MOOD_THEME_LIST,
   PRESENTATION_CONFIG,
+  SLIDE_ARCHETYPES,
+  buildDesignGuideMarkdown,
   type AiProviderType,
+  type BgStyle,
   type ClientToServerEvents,
   type CurtainConfig,
   type PresentationConfig,
+  type Product,
   type ProductUpdatePayload,
   type PublicPresentationConfig,
   type ServerToClientEvents,
-  type Slide
+  type Slide,
+  type ThemeId
 } from "@annual/shared";
 import {
   AiRequestError,
   assistSlidesWithAi,
   getDefaultLlmRouterUrl,
-  listAvailableModels
+  listAvailableModels,
+  sanitizeCueStageSlide
 } from "./ai/aiClient.js";
 import { createDatabase } from "./db/database.js";
 import { detectExactCapabilities, parseUploadedPresentation } from "./import/pptxImporter.js";
@@ -264,6 +272,20 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     return { ...caps, defaultAiRouterUrl };
   });
 
+  app.get("/api/studio/design-guide", async () => {
+    return {
+      ok: true,
+      guide: buildDesignGuideMarkdown(),
+      themes: MOOD_THEME_LIST.map((t) => ({
+        id: t.id,
+        name: t.name,
+        polarity: t.polarity,
+        accent: t.accent
+      })),
+      archetypes: SLIDE_ARCHETYPES
+    };
+  });
+
   app.get("/api/studio/decks", async (req, reply) => {
     const login = getStudioLogin(req.headers["x-user-login"]);
     const isDirector = isDirectorHeader(req.headers["x-director-pin"]);
@@ -393,6 +415,300 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     return exported;
   });
 
+  function buildStudioProduct(opts: {
+    name: string;
+    tagline?: string;
+    themeId?: ThemeId;
+    slotDurationSec?: number;
+    indexNum: number;
+  }): Product {
+    const tid: ThemeId = opts.themeId && opts.themeId in MOOD_THEMES ? opts.themeId : "aurora-gold";
+    const t = MOOD_THEMES[tid];
+    return {
+      id: `prod-${crypto.randomUUID().slice(0, 6)}`,
+      index: opts.indexNum,
+      code: String(opts.indexNum).padStart(2, "0"),
+      name: (opts.name || "Новый раздел").trim().slice(0, 60),
+      tagline: (opts.tagline || "Раздел презентации").trim().slice(0, 120),
+      themeId: tid,
+      slotDurationSec: Math.max(60, Math.min(3600, Number(opts.slotDurationSec) || 480)),
+      theme: {
+        accent: t.accent,
+        accentText: t.accentText,
+        accentSoft: t.accentSoft,
+        accentBorder: t.accentBorder,
+        accentGlow: t.accentGlow,
+        accentGlowStrong: t.accentGlowStrong
+      },
+      speakerIds: ["spk-01"]
+    };
+  }
+
+  function syncActiveDeckIfMatched(deckId: string) {
+    if (deckId === deckStore.getActiveDeckId()) {
+      interactive.syncConfig(deckStore.getConfig());
+      store.clampCurrentSlide();
+      broadcastDeckAndSnapshot();
+    }
+  }
+
+  app.post<{ Params: { deckId: string } }>("/api/studio/decks/:deckId/products", async (req, reply) => {
+    const login = getStudioLogin(req.headers["x-user-login"]);
+    const isDirector = isDirectorHeader(req.headers["x-director-pin"]);
+    if (login.length < 2 && !isDirector) {
+      return reply.code(401).send({ error: "Введите логин" });
+    }
+    if (!deckStore.canAccessDeck(req.params.deckId, login, isDirector)) {
+      return reply.code(403).send({ error: "Нет доступа к презентации" });
+    }
+    const existing = deckStore.getDeckForStudio(req.params.deckId, login, isDirector, process.env.PUBLIC_URL);
+    if (!existing.ok) {
+      return reply.code(existing.status).send({ error: existing.message });
+    }
+    const body = (req.body ?? {}) as {
+      name?: string;
+      tagline?: string;
+      themeId?: ThemeId;
+      slotDurationSec?: number;
+      initialSlide?: Record<string, unknown>;
+    };
+    const product = buildStudioProduct({
+      name: body.name || "Новый раздел",
+      tagline: body.tagline,
+      themeId: body.themeId,
+      slotDurationSec: body.slotDurationSec,
+      indexNum: existing.payload.deck.products.length + 1
+    });
+    const initialSlide: Slide = body.initialSlide
+      ? sanitizeCueStageSlide(body.initialSlide, 0, {
+          id: `slide-ch-${crypto.randomUUID().slice(0, 6)}`,
+          productId: product.id
+        })
+      : {
+          id: `slide-ch-${crypto.randomUUID().slice(0, 6)}`,
+          productId: product.id,
+          layout: "chapter",
+          speakerNotes: `Вводный слайд раздела «${product.name}».`,
+          data: {
+            milestone: product.name,
+            statusLabel: `Раздел ${product.code}`
+          }
+        };
+
+    const res = deckStore.applyStructureOp(req.params.deckId, {
+      type: "addProduct",
+      product,
+      initialSlide
+    });
+    if (!res.ok) {
+      return reply.code(400).send({ error: res.message });
+    }
+    syncActiveDeckIfMatched(req.params.deckId);
+    io.to(`studio:${req.params.deckId}`).emit("studio:deckSynced", {
+      deckId: req.params.deckId,
+      deck: res.deck,
+      byLogin: login || "director",
+      version: res.version
+    });
+    const savedProd = res.deck.products.find((p) => p.id === product.id) || product;
+    return { ok: true, product: savedProd, version: res.version, deck: res.deck };
+  });
+
+  app.post<{ Params: { deckId: string } }>("/api/studio/decks/:deckId/slides", async (req, reply) => {
+    const login = getStudioLogin(req.headers["x-user-login"]);
+    const isDirector = isDirectorHeader(req.headers["x-director-pin"]);
+    if (login.length < 2 && !isDirector) {
+      return reply.code(401).send({ error: "Введите логин" });
+    }
+    if (!deckStore.canAccessDeck(req.params.deckId, login, isDirector)) {
+      return reply.code(403).send({ error: "Нет доступа к презентации" });
+    }
+    const existing = deckStore.getDeckForStudio(req.params.deckId, login, isDirector, process.env.PUBLIC_URL);
+    if (!existing.ok) {
+      return reply.code(existing.status).send({ error: existing.message });
+    }
+    const body = (req.body ?? {}) as {
+      productId?: string | null;
+      slides?: Record<string, unknown>[];
+      newProduct?: { name: string; tagline?: string; themeId?: ThemeId; slotDurationSec?: number };
+    };
+    if (!Array.isArray(body.slides) || body.slides.length === 0) {
+      return reply.code(400).send({ error: "Передайте непустой массив slides" });
+    }
+    const newProduct = body.newProduct
+      ? buildStudioProduct({
+          name: body.newProduct.name,
+          tagline: body.newProduct.tagline,
+          themeId: body.newProduct.themeId,
+          slotDurationSec: body.newProduct.slotDurationSec,
+          indexNum: existing.payload.deck.products.length + 1
+        })
+      : undefined;
+    const targetProductId = newProduct ? newProduct.id : (body.productId ?? null);
+    const sanitizedSlides = body.slides.slice(0, 40).map((raw, idx) =>
+      sanitizeCueStageSlide(raw, idx, {
+        id: typeof raw.id === "string" && raw.id.trim() ? raw.id.trim() : `slide-mcp-${crypto.randomUUID().slice(0, 8)}`,
+        productId: targetProductId
+      })
+    );
+
+    const res = deckStore.applyStructureOp(req.params.deckId, {
+      type: "importSlides",
+      productId: targetProductId,
+      newProduct,
+      slides: sanitizedSlides
+    });
+    if (!res.ok) {
+      return reply.code(400).send({ error: res.message });
+    }
+    syncActiveDeckIfMatched(req.params.deckId);
+    io.to(`studio:${req.params.deckId}`).emit("studio:deckSynced", {
+      deckId: req.params.deckId,
+      deck: res.deck,
+      byLogin: login || "director",
+      version: res.version
+    });
+    return { ok: true, slides: sanitizedSlides, newProduct, version: res.version, deck: res.deck };
+  });
+
+  app.patch<{ Params: { deckId: string; slideId: string } }>(
+    "/api/studio/decks/:deckId/slides/:slideId",
+    async (req, reply) => {
+      const login = getStudioLogin(req.headers["x-user-login"]);
+      const isDirector = isDirectorHeader(req.headers["x-director-pin"]);
+      if (login.length < 2 && !isDirector) {
+        return reply.code(401).send({ error: "Введите логин" });
+      }
+      if (!deckStore.canAccessDeck(req.params.deckId, login, isDirector)) {
+        return reply.code(403).send({ error: "Нет доступа к презентации" });
+      }
+      const existing = deckStore.getDeckForStudio(req.params.deckId, login, isDirector, process.env.PUBLIC_URL);
+      if (!existing.ok) {
+        return reply.code(existing.status).send({ error: existing.message });
+      }
+      const current = existing.payload.deck.slides.find((s) => s.id === req.params.slideId);
+      if (!current) {
+        return reply.code(404).send({ error: "Слайд не найден" });
+      }
+      const body = (req.body ?? {}) as {
+        layout?: Slide["layout"];
+        data?: Record<string, unknown>;
+        speakerNotes?: string;
+        themeOverride?: ThemeId;
+        accentOverride?: string;
+        bgStyle?: BgStyle;
+        productId?: string | null;
+      };
+
+      const targetLayout = body.layout || current.layout;
+      const mergedData =
+        body.data && typeof body.data === "object"
+          ? { ...(current.data as unknown as Record<string, unknown>), ...body.data }
+          : (current.data as unknown as Record<string, unknown>);
+
+      const keepSpecialLayout =
+        (targetLayout === "canvas" || targetLayout === "sandbox" || targetLayout === "interactive") &&
+        targetLayout === current.layout;
+
+      const candidate: Slide = keepSpecialLayout
+        ? ({
+            ...current,
+            productId: body.productId !== undefined ? body.productId : current.productId,
+            speakerNotes:
+              body.speakerNotes !== undefined ? String(body.speakerNotes) : current.speakerNotes,
+            data: mergedData
+          } as unknown as Slide)
+        : sanitizeCueStageSlide(
+            {
+              layout: targetLayout,
+              speakerNotes: body.speakerNotes !== undefined ? body.speakerNotes : current.speakerNotes,
+              data: mergedData
+            },
+            0,
+            {
+              id: current.id,
+              productId: body.productId !== undefined ? body.productId : current.productId
+            }
+          );
+
+      if (body.themeOverride !== undefined) candidate.themeOverride = body.themeOverride;
+      else if (current.themeOverride) candidate.themeOverride = current.themeOverride;
+      if (body.accentOverride !== undefined) candidate.accentOverride = body.accentOverride;
+      else if (current.accentOverride) candidate.accentOverride = current.accentOverride;
+      if (body.bgStyle !== undefined) candidate.bgStyle = body.bgStyle;
+      else if (current.bgStyle) candidate.bgStyle = current.bgStyle;
+
+      const res = deckStore.patchSlide(req.params.deckId, req.params.slideId, candidate);
+      if (!res.ok) {
+        return reply.code(400).send({ error: res.message });
+      }
+      syncActiveDeckIfMatched(req.params.deckId);
+      io.to(`studio:${req.params.deckId}`).emit("studio:slidePatched", {
+        deckId: req.params.deckId,
+        slideId: req.params.slideId,
+        slide: res.slide,
+        byLogin: login || "director",
+        version: res.version
+      });
+      return { ok: true, slide: res.slide, version: res.version };
+    }
+  );
+
+  app.delete<{ Params: { deckId: string; slideId: string } }>(
+    "/api/studio/decks/:deckId/slides/:slideId",
+    async (req, reply) => {
+      const login = getStudioLogin(req.headers["x-user-login"]);
+      const isDirector = isDirectorHeader(req.headers["x-director-pin"]);
+      if (login.length < 2 && !isDirector) {
+        return reply.code(401).send({ error: "Введите логин" });
+      }
+      if (!deckStore.canAccessDeck(req.params.deckId, login, isDirector)) {
+        return reply.code(403).send({ error: "Нет доступа к презентации" });
+      }
+      const res = deckStore.applyStructureOp(req.params.deckId, {
+        type: "deleteSlide",
+        slideId: req.params.slideId
+      });
+      if (!res.ok) {
+        return reply.code(400).send({ error: res.message });
+      }
+      syncActiveDeckIfMatched(req.params.deckId);
+      io.to(`studio:${req.params.deckId}`).emit("studio:deckSynced", {
+        deckId: req.params.deckId,
+        deck: res.deck,
+        byLogin: login || "director",
+        version: res.version
+      });
+      return { ok: true, version: res.version, deck: res.deck };
+    }
+  );
+
+  app.patch<{ Params: { deckId: string } }>("/api/studio/decks/:deckId/meta", async (req, reply) => {
+    const login = getStudioLogin(req.headers["x-user-login"]);
+    const isDirector = isDirectorHeader(req.headers["x-director-pin"]);
+    if (login.length < 2 && !isDirector) {
+      return reply.code(401).send({ error: "Введите логин" });
+    }
+    if (!deckStore.canAccessDeck(req.params.deckId, login, isDirector)) {
+      return reply.code(403).send({ error: "Нет доступа к презентации" });
+    }
+    const patch = (req.body ?? {}) as Partial<
+      Pick<PublicPresentationConfig, "title" | "subtitle" | "year" | "bgStyle" | "zoomCleanMode" | "curtain">
+    >;
+    const res = deckStore.patchMeta(req.params.deckId, patch);
+    if (!res.ok) {
+      return reply.code(404).send({ error: res.message });
+    }
+    syncActiveDeckIfMatched(req.params.deckId);
+    io.to(`studio:${req.params.deckId}`).emit("studio:metaPatched", {
+      deckId: req.params.deckId,
+      patch,
+      byLogin: login || "director",
+      version: res.version
+    });
+    return { ok: true, version: res.version };
+  });
+
   app.post("/api/studio/ai/models", async (req, reply) => {
     const login = getStudioLogin(req.headers["x-user-login"]);
     const isDirector = isDirectorHeader(req.headers["x-director-pin"]);
@@ -478,6 +794,8 @@ export async function startPresentationServer(options: ServerOptions = {}) {
       aiProvider?: AiProviderType;
       aiBaseUrl?: string;
       aiModel?: string;
+      aiCustomPrompt?: string;
+      aiUseVision?: boolean;
     };
     const rawBase64 = (body.dataBase64 || "").replace(/^data:[^;]+;base64,/, "").trim();
     if (!rawBase64) {
@@ -497,7 +815,9 @@ export async function startPresentationServer(options: ServerOptions = {}) {
         aiApiKey: body.aiApiKey,
         aiProvider: body.aiProvider,
         aiBaseUrl: body.aiBaseUrl,
-        aiModel: body.aiModel
+        aiModel: body.aiModel,
+        aiCustomPrompt: body.aiCustomPrompt,
+        aiUseVision: body.aiUseVision
       });
       return { ok: true, ...preview };
     } catch (err) {
