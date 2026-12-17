@@ -127,6 +127,30 @@ def check_team(browser, base, entry):
     product.context.add_cookies(member.context.cookies())
     product.goto(base + "/local?design=juicy", wait_until="networkidle")
     product.locator(".le-name").fill("Итоги регистрации")
+    product.set_viewport_size({"width": 354, "height": 740})
+    click(product, "Изменить текст слайда")
+    title = product.locator(".le-field textarea").first
+    original = title.input_value()
+    product.keyboard.type("Growth")
+    assert title.input_value() == "Growth"
+    product.get_by_title("Отменить", exact=True).click()
+    assert title.input_value() == original
+    product.get_by_title("Повторить", exact=True).click()
+    assert title.input_value() == "Growth"
+    product.get_by_title("Отменить", exact=True).click()
+    click(product, "Стиль")
+    assert product.locator(".le-layouts .le-sample").count() >= 2
+    capture(product, "03-layouts-mobile")
+    product.set_viewport_size({"width": 1440, "height": 900})
+    capture(product, "03-editor")
+    product.locator(".le-thumbs button").nth(1).click()
+    click(product, "Показ")
+    if product.get_by_role("button", name="Со слайда 2").count():
+        click(product, "Со слайда 2")
+    product.locator(".le-show").wait_for()
+    assert "2 / 6" in product.locator(".le-controls").inner_text()
+    click(product, "Выйти из показа")
+    product.locator(".le-thumbs button").first.click()
     click(product, "Стиль")
     product.locator(".le-panel button").filter(has_text="Big Bets").first.click()
     product.locator(".le-send").click()

@@ -1,3 +1,4 @@
+import { flushSync } from "react-dom";
 import { useEffect, useRef, useState } from "react";
 import {
   CheckCheck,
@@ -98,6 +99,8 @@ export default function LocalEditor() {
   const [notice, setNotice] = useState("");
   const file = useRef<HTMLInputElement>(null);
   const active = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const editGroup = useRef<{ field: EventTarget; at: number } | undefined>(undefined);
   const undo = useRef<Revision[]>([]);
   const redo = useRef<Revision[]>([]);
   const saved = useRef<Project>(demo);
@@ -208,12 +211,21 @@ export default function LocalEditor() {
       return;
     }
     if (next === project) return;
-    undo.current = [...undo.current.slice(-39), rev];
+    // Group consecutive keystrokes in one field, keeping structural edits independent.
+    const field = document.activeElement;
+    const typing = field instanceof HTMLTextAreaElement ||
+      (field instanceof HTMLInputElement && ["text", "number"].includes(field.type));
+    const previous = editGroup.current;
+    const at = performance.now();
+    if (!typing || previous?.field !== field || at - previous.at > 900)
+      undo.current = [...undo.current.slice(-39), rev];
+    editGroup.current = typing ? { field, at } : undefined;
     redo.current = [];
     setRev({ project: next, selected: id });
     setMenu("");
   }
   function history(back: boolean) {
+    editGroup.current = undefined;
     const val = (back ? undo : redo).current.pop();
     if (!val) return;
     (back ? redo : undo).current.push(rev);
@@ -290,6 +302,11 @@ export default function LocalEditor() {
         else setMenu("");
         return;
       }
+      if (e.key === "F5" && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+        e.preventDefault();
+        if (ready && !playing && !incoming && !e.repeat) check();
+        return;
+      }
       if (
         incoming ||
         (e.target as HTMLElement).closest("input,textarea,select,[contenteditable=true],[role=dialog]") ||
@@ -359,7 +376,8 @@ export default function LocalEditor() {
           <Preview project={project} index={index} step={step} />
         </div>
         <div className="le-controls">
-          <button aria-label="Назад" onClick={() => advance(-1)}>
+          <span>{index + 1} / {slides.length}</span>
+          <button aria-label="Назад" disabled={!index && !step} onClick={() => advance(-1)}>
             <ChevronLeft />
           </button>
           <button onClick={() => (index === slides.length - 1 && step === steps(page) ? exit() : advance(1))}>
@@ -396,7 +414,8 @@ export default function LocalEditor() {
   if (page.kind === "question" && page.choices.some((c) => !c.trim()))
     warnings.push("Заполните пустые варианты.");
   return (
-    <main className="le">
+    <main className="le" onBlur={() => { editGroup.current = undefined; }}
+      onPointerDownCapture={() => { editGroup.current = undefined; }}>
       <header className="le-head">
         {team.teamMode ? (
           <Link className="le-brand" to="/" title="На главную" aria-label="На главную">
@@ -517,7 +536,7 @@ export default function LocalEditor() {
           </button>
           <ExportButton getDeck={() => toStudioDeck(project, true, false)} />
           {team.teamMode && <SendButton project={project} />}
-          <button className="le-button le-play" onClick={() => check()}>
+          <button className="le-button le-play" aria-keyshortcuts="F5" title={"Показ со слайда " + (index + 1) + " · F5"} onClick={() => check()}>
             <Play size={15} fill="currentColor" />
             Показ
           </button>
@@ -577,7 +596,10 @@ export default function LocalEditor() {
               <button
                 className="le-style-link"
                 title="Оформление презентации"
-                onClick={() => setTab("Стиль")}
+                onClick={() => {
+                  setTab("Стиль");
+                  requestAnimationFrame(() => panel.current?.scrollIntoView({ block: "nearest" }));
+                }}
               >
                 <Palette size={16} />
                 <span>{styleName}</span>
@@ -626,6 +648,13 @@ export default function LocalEditor() {
             </div>
             <div className="le-stage">
               <Preview project={project} index={index} small={Boolean(project.design)} />
+              <button className="le-edit-slide" aria-label="Изменить текст слайда" title="Изменить текст слайда"
+                onClick={() => {
+                  flushSync(() => setTab("Слайд"));
+                  const input = panel.current?.querySelector<HTMLTextAreaElement>(".le-field textarea");
+                  input?.focus();
+                  input?.select();
+                }} />
             </div>
           </div>
         </div>
@@ -646,7 +675,7 @@ export default function LocalEditor() {
             </button>
           ))}
         </div>
-        <div className="le-panel" key={selected + tab}>
+        <div ref={panel} className="le-panel" key={selected + tab}>
           {notice && (
             <button role="alert" onClick={() => setNotice("")}>
               {notice} <X size={15} />
@@ -669,6 +698,8 @@ export default function LocalEditor() {
               slide={slide}
               scope="local"
               update={({ design, theme, layout }) => {
+                if (design === project.design && (!theme || theme === project.theme) &&
+                  (!layout || layout === (page.kind === "story" && page.designLayout || "auto"))) return;
                 commit({
                   ...project,
                   design,

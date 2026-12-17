@@ -280,7 +280,10 @@
 .le-bar > span {
   margin-right: 5px;
 }
+.le .le-edit-slide {position:absolute; inset:0; width:100%; height:100%; z-index:1; cursor:text}
+.le .le-edit-slide:focus-visible {outline-offset:-3px}
 .le-stage {
+  position:relative;
   border-radius: 9px;
   overflow: hidden;
   box-shadow:
@@ -490,8 +493,12 @@
 .le-sample {position:relative; width:44%; flex:none; overflow:hidden; border-radius:6px; aspect-ratio:16/9; pointer-events:none}
 .le-presets button {display:grid; gap:2px; padding:10px; overflow-wrap:anywhere}
 .le-presets small {color:#686376; font-weight:400}
-.le-layouts {display:flex; flex-wrap:wrap; gap:7px}
-.le-layouts button {font-size:13px; padding:8px 10px; border-radius:9px}
+.le-auto-layout {display:flex; align-items:center; gap:5px; color:#5537bd; font-weight:500; min-height:38px}
+.le-layouts {display:grid; grid-template-columns:repeat(auto-fit,minmax(105px,1fr)); gap:8px}
+.le-layouts button {font-size:13px; flex-direction:column; padding:6px; gap:6px; text-align:center}
+.le-layouts .le-sample {width:100%}
+.le-controls span {padding:8px; font-size:13px; color:white; border-radius:8px; background:#181822de}
+.le-controls button:disabled {opacity:.4}
 .le-dialog {
   width:min(456px,94vw); height:auto; max-width:none; max-height:90dvh; margin:auto;
   padding:0; border:0; border-radius:22px; box-shadow:0 24px 80px #20183833;
@@ -538,6 +545,7 @@ body:has(.le-dialog[open]) {overflow:hidden}
 .le-compare img {max-height:130px}
 @media (max-width:1150px) {
   .le-status {display:none}
+  .le-status:not([data-error=true]) {display:flex; font-size:0}
   .le-head {padding:0 12px; gap:9px}
   .le-name {flex:1}
 }
@@ -560,7 +568,10 @@ body:has(.le-dialog[open]) {overflow:hidden}
   }
   .le-head {display:grid; grid-template-columns:auto auto 1fr; gap:2px 6px; padding:7px 12px}
   .le-brand {padding-right:5px; border:0}
-  .le-name {width:100%; min-width:0}
+  .le-name {width:100%; min-width:0; grid-column:3; grid-row:1; align-self:start; padding-block:0}
+  .le-status:not([data-error=true]) {grid-column:3; grid-row:1; align-self:end; margin:23px 0 0 5px; font-size:11px; gap:4px}
+  .le-status svg {width:13px; height:13px}
+  .le-panel :is(textarea,input) {scroll-margin-top:60px}
   .le-tools {grid-column:1/-1; width:100%; gap:4px}
   .le-tools .le-export {margin-left:auto}
   .le-tools .le-export span {display:inline}
