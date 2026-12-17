@@ -1,0 +1,345 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import http from "node:http";
+import os from "node:os";
+import path from "node:path";
+import JSZip from "jszip";
+import { startPresentationServer } from "../apps/server/dist/index.js";
+
+const VALID_KEY = "test-valid-key-123";
+const BAD_KEY = "bad-wrong-key-999";
+
+let upstreamModelsHits = 0;
+let upstreamChatHits = 0;
+const seenChatModels = [];
+
+function startMockRouter() {
+  const server = http.createServer((req, res) => {
+    const auth = req.headers.authorization || "";
+    const url = req.url || "";
+
+    if (req.method === "GET" && url === "/v1/models") {
+      upstreamModelsHits++;
+      if (auth !== `Bearer ${VALID_KEY}`) {
+        res.writeHead(401, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: { message: "Invalid API key" } }));
+        return;
+      }
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(
+        JSON.stringify({
+          object: "list",
+          data: [
+            { id: "codex/gpt-image-2.6", owned_by: "codex" },
+            { id: "minimax/h3-image", owned_by: "minimax" },
+            { id: "minimax/m3.1-flash", owned_by: "minimax" },
+            { id: "codex/gpt-6-luna", owned_by: "codex" },
+            { id: "codex/gpt-6.2-sol", owned_by: "codex" },
+            { id: "codex/dall-e-test", owned_by: "codex" }
+          ]
+        })
+      );
+      return;
+    }
+
+    if (req.method === "POST" && url === "/v1/chat/completions") {
+      upstreamChatHits++;
+      if (auth !== `Bearer ${VALID_KEY}`) {
+        res.writeHead(401, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: { message: "Unauthorized" } }));
+        return;
+      }
+
+      const chunks = [];
+      req.on("data", (c) => chunks.push(c));
+      req.on("end", () => {
+        const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+        assert.equal(
+          "reasoning_effort" in body,
+          false,
+          "reasoning_effort must be omitted by default"
+        );
+        seenChatModels.push(body.model);
+
+        const sysText = String(body.messages?.[0]?.content || "");
+        const userText = String(body.messages?.[1]?.content || "");
+
+        let replyJson;
+        if (sysText.includes("Создай") || sysText.includes("создай от 1 до 6")) {
+          replyJson = {
+            summary: "Создано 2 слайда про платформу",
+            slides: [
+              {
+                layout: "kpi",
+                speakerNotes: "Ключевые показатели роста за год.",
+                data: {
+                  headline: "Итоги платформы",
+                  metrics: [
+                    { value: "+42%", label: "Рост SLA", delta: "+12%" },
+                    { value: "99.98%", label: "Аптайм", delta: "+0.2%" }
+                  ]
+                }
+              },
+              {
+                layout: "bento",
+                speakerNotes: "Главные преимущества для клиентов.",
+                data: {
+                  headline: "Преимущества",
+                  items: [
+                    { tag: "01", title: "Скорость", detail: "Запуск за 5 минут" },
+                    { tag: "02", title: "Надёжность", detail: "Геораспределённый кластер" }
+                  ]
+                }
+              }
+            ]
+          };
+        } else if (userText.includes("Текущий слайд")) {
+          replyJson = {
+            data: {
+              headline: "Улучшенный заголовок слайда",
+              caption: "Сжатая и чёткая подпись"
+            },
+            speakerNotes: "Обновлённый текст для суфлёра.",
+            summary: "Сокращены формулировки и добавлен суфлёр"
+          };
+        } else {
+          // PPTX enhanceSlidesWithAi
+          replyJson = [
+            {
+              index: 0,
+              layout: "hero",
+              headline: "ИИ-улучшенный заголовок",
+              lead: "Ключевой вывод из PPTX",
+              highlights: ["Пункт 1", "Пункт 2"],
+              speakerNotes: "Суфлёр от выбранной модели"
+            }
+          ];
+        }
+
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            id: "chatcmpl-mock",
+            choices: [
+              {
+                index: 0,
+                message: {
+                  role: "assistant",
+                  content: JSON.stringify(replyJson)
+                }
+              }
+            ]
+          })
+        );
+      });
+      return;
+    }
+
+    res.writeHead(404);
+    res.end("Not Found");
+  });
+
+  return new Promise((resolve) => {
+    server.listen(0, "127.0.0.1", () => {
+      const addr = server.address();
+      resolve({ server, port: addr.port });
+    });
+  });
+}
+
+async function createMinimalPptxBase64() {
+  const zip = new JSZip();
+  zip.file(
+    "[Content_Types].xml",
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/>
+  <Override PartName="/ppt/slides/slide1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/>
+</Types>`
+  );
+  zip.file(
+    "_rels/.rels",
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="ppt/presentation.xml"/>
+</Relationships>`
+  );
+  zip.file(
+    "ppt/presentation.xml",
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<p:presentation xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst>
+  <p:sldSz cx="12192000" cy="6858000"/>
+</p:presentation>`
+  );
+  zip.file(
+    "ppt/_rels/presentation.xml.rels",
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide1.xml"/>
+</Relationships>`
+  );
+  zip.file(
+    "ppt/slides/slide1.xml",
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+  <p:cSld><p:spTree>
+    <p:sp>
+      <p:nvSpPr><p:cNvPr id="2" name="Title 1"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>
+      <p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="12192000" cy="1000000"/></a:xfrm></p:spPr>
+      <p:txBody><a:bodyPr/><a:lstStyle/>
+        <a:p><a:r><a:t>Облачный релиз 2026</a:t></a:r></a:p>
+        <a:p><a:r><a:t>Ускорили доставку в 3 раза</a:t></a:r></a:p>
+      </p:txBody>
+    </p:sp>
+  </p:spTree></p:cSld>
+</p:sld>`
+  );
+  const buf = await zip.generateAsync({ type: "nodebuffer" });
+  return buf.toString("base64");
+}
+
+const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "annual-ai-test-"));
+const dbPath = path.join(tmpDir, "test.sqlite");
+const uploadsDir = path.join(tmpDir, "uploads");
+
+let mock;
+let appSrv;
+
+try {
+  mock = await startMockRouter();
+  const mockBaseUrl = `http://127.0.0.1:${mock.port}/v1`;
+
+  appSrv = await startPresentationServer({
+    port: 0,
+    host: "127.0.0.1",
+    dbPath,
+    uploadsDir
+  });
+  const addr = appSrv.app.server.address();
+  const apiBase = `http://127.0.0.1:${addr.port}`;
+  const headers = {
+    "Content-Type": "application/json",
+    "x-user-login": "verify_user"
+  };
+
+  // 1. Empty key -> 400 and 0 upstream requests
+  const rEmpty = await fetch(`${apiBase}/api/studio/ai/models`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ provider: "llm-router", apiKey: "", baseUrl: mockBaseUrl })
+  });
+  assert.equal(rEmpty.status, 400, "Empty key must return 400");
+  assert.equal(upstreamModelsHits, 0, "Empty key must hit upstream 0 times");
+
+  // 2. Wrong key -> 401 and exactly 1 upstream request (0 retries!)
+  const rBad = await fetch(`${apiBase}/api/studio/ai/models`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ provider: "llm-router", apiKey: BAD_KEY, baseUrl: mockBaseUrl })
+  });
+  assert.equal(rBad.status, 401, "Invalid key must return 401");
+  assert.equal(upstreamModelsHits, 1, "Invalid key must hit upstream exactly 1 time (0 retries)");
+
+  // 3. Valid key -> 200, includes text models, excludes image models
+  const rOk = await fetch(`${apiBase}/api/studio/ai/models`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ provider: "llm-router", apiKey: VALID_KEY, baseUrl: mockBaseUrl })
+  });
+  assert.equal(rOk.status, 200, "Valid key must return 200");
+  const modelsJson = await rOk.json();
+  const ids = modelsJson.models.map((m) => m.id);
+  assert.deepEqual(ids, ["codex/gpt-6.2-sol", "codex/gpt-6-luna", "minimax/m3.1-flash"]);
+  assert.equal(ids.includes("codex/gpt-image-2.6"), false);
+  assert.equal(ids.includes("minimax/h3-image"), false);
+
+  // 4. Generate slides with minimax/m3.1-flash
+  const rGen = await fetch(`${apiBase}/api/studio/ai/assist`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({
+      provider: "llm-router",
+      apiKey: VALID_KEY,
+      baseUrl: mockBaseUrl,
+      model: "minimax/m3.1-flash",
+      action: "generate-slides",
+      prompt: "Сделай 2 слайда про платформу"
+    })
+  });
+  assert.equal(rGen.status, 200);
+  const genJson = await rGen.json();
+  assert.equal(genJson.slides.length, 2);
+  assert.equal(genJson.slides[0].layout, "kpi");
+  assert.equal(genJson.slides[1].layout, "bento");
+  assert.equal(seenChatModels.at(-1), "minimax/m3.1-flash");
+
+  // 5. Improve slide preserving layout, id & imageUrl
+  const origSlide = {
+    id: "slide-keep-1",
+    productId: "prod-01",
+    layout: "media",
+    speakerNotes: "Старый текст",
+    data: {
+      headline: "Старый заголовок",
+      imageUrl: "/uploads/example.png",
+      caption: "Старая подпись"
+    }
+  };
+  const rImp = await fetch(`${apiBase}/api/studio/ai/assist`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({
+      provider: "llm-router",
+      apiKey: VALID_KEY,
+      baseUrl: mockBaseUrl,
+      model: "codex/gpt-6-luna",
+      action: "improve-slide",
+      prompt: "Сделай короче",
+      currentSlide: origSlide
+    })
+  });
+  assert.equal(rImp.status, 200);
+  const impJson = await rImp.json();
+  assert.equal(impJson.slide.id, "slide-keep-1");
+  assert.equal(impJson.slide.layout, "media");
+  assert.equal(impJson.slide.data.imageUrl, "/uploads/example.png");
+  assert.equal(impJson.slide.data.headline, "Улучшенный заголовок слайда");
+  assert.equal(seenChatModels.at(-1), "codex/gpt-6-luna");
+
+  // 6. PPTX preview import with selected aiModel
+  const pptxBase64 = await createMinimalPptxBase64();
+  const rPptx = await fetch(`${apiBase}/api/studio/import-pptx/preview`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({
+      filename: "sample.pptx",
+      dataBase64: pptxBase64,
+      generateExact: false,
+      aiProvider: "llm-router",
+      aiBaseUrl: mockBaseUrl,
+      aiModel: "codex/gpt-6.2-sol",
+      aiApiKey: VALID_KEY
+    })
+  });
+  assert.equal(rPptx.status, 200);
+  const pptxJson = await rPptx.json();
+  assert.equal(pptxJson.ok, true);
+  assert.equal(pptxJson.aiWarning, undefined);
+  assert.equal(pptxJson.slides[0].transformSlide.data.headline, "ИИ-улучшенный заголовок");
+  assert.equal(pptxJson.slides[0].speakerNotes, "Суфлёр от выбранной модели");
+  assert.equal(seenChatModels.at(-1), "codex/gpt-6.2-sol");
+
+  console.log("AI_ROUTER_VERIFY_OK", {
+    upstreamModelsHits,
+    upstreamChatHits,
+    seenChatModels,
+    filteredModelIds: ids
+  });
+} finally {
+  if (appSrv) await appSrv.close();
+  if (mock) mock.server.close();
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+}

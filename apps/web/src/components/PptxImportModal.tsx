@@ -1,0 +1,574 @@
+import { useEffect, useRef, useState, type DragEvent } from "react";
+import {
+  MOOD_THEME_LIST,
+  MOOD_THEMES,
+  type PptxImportMode,
+  type PptxPreviewSlide,
+  type Product,
+  type Slide,
+  type ThemeId
+} from "@annual/shared";
+import {
+  CheckSquare,
+  FileUp,
+  Layers,
+  Loader2,
+  Sparkles,
+  Square,
+  Wand2,
+  X
+} from "lucide-react";
+import {
+  AiModelPicker,
+  loadStoredAiConfig,
+  type AiStoredConfig
+} from "./AiModelPicker";
+
+interface PptxImportModalProps {
+  open: boolean;
+  products: Product[];
+  authHeaders: Record<string, string>;
+  onClose: () => void;
+  onImport: (payload: {
+    productId: string | null;
+    newProduct?: Product;
+    slides: Slide[];
+  }) => void;
+}
+
+interface CapabilitiesInfo {
+  exactAvailable: boolean;
+  pdfAvailable: boolean;
+}
+
+function fileToBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ""));
+    reader.onerror = () => reject(new Error("Не удалось прочитать файл"));
+    reader.readAsDataURL(file);
+  });
+}
+
+const MODE_CARDS: { id: PptxImportMode; title: string; desc: string }[] = [
+  {
+    id: "transform",
+    title: "В наш стиль (17 шаблонов)",
+    desc: "Разбирает тексты, таблицы, графики, картинки и суфлёр в единый дизайн шоу"
+  },
+  {
+    id: "canvas",
+    title: "Редактируемый холст",
+    desc: "Переносит блоки по координатам PowerPoint — можно править текст и двигать элементы"
+  },
+  {
+    id: "exact",
+    title: "Точный 1-в-1 + суфлёр",
+    desc: "Рендерит слайд точной копией через LibreOffice/PDF и переносит заметки в суфлёр"
+  }
+];
+
+export function PptxImportModal({
+  open,
+  products,
+  authHeaders,
+  onClose,
+  onImport
+}: PptxImportModalProps) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [caps, setCaps] = useState<CapabilitiesInfo>({ exactAvailable: true, pdfAvailable: true });
+  const [defaultMode, setDefaultMode] = useState<PptxImportMode>("transform");
+  const [generateExactToo, setGenerateExactToo] = useState(true);
+  const [showAi, setShowAi] = useState(false);
+  const [aiConfig, setAiConfig] = useState<AiStoredConfig>(() => loadStoredAiConfig());
+  const [aiWarning, setAiWarning] = useState<string | null>(null);
+
+  const [targetSection, setTargetSection] = useState<string>("__new__");
+  const [newSectionName, setNewSectionName] = useState("");
+  const [newSectionTheme, setNewSectionTheme] = useState<ThemeId>("aurora-gold");
+
+  const [loading, setLoading] = useState(false);
+  const [dragOver, setDragOver] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const [previewSlides, setPreviewSlides] = useState<PptxPreviewSlide[] | null>(null);
+  const [selectedIds, setSelectedIds] = useState<Record<number, boolean>>({});
+  const [perSlideMode, setPerSlideMode] = useState<Record<number, PptxImportMode>>({});
+
+  useEffect(() => {
+    if (!open) return;
+    setAiConfig(loadStoredAiConfig());
+    fetch("/api/studio/capabilities")
+      .then((r) => r.json())
+      .then((d: CapabilitiesInfo) => setCaps(d))
+      .catch(() => {});
+  }, [open]);
+
+  if (!open) return null;
+
+  const resetAll = () => {
+    setPreviewSlides(null);
+    setSelectedIds({});
+    setPerSlideMode({});
+    setAiWarning(null);
+    setError(null);
+  };
+
+  const handleFile = async (file: File) => {
+    setError(null);
+    const lower = file.name.toLowerCase();
+    if (!lower.endsWith(".pptx") && !lower.endsWith(".pdf")) {
+      setError("Поддерживаются презентации .pptx и .pdf");
+      return;
+    }
+    if (file.size > 48 * 1024 * 1024) {
+      setError("Максимальный размер файла — 48 МБ");
+      return;
+    }
+
+    setLoading(true);
+    setAiWarning(null);
+    try {
+      const dataBase64 = await fileToBase64(file);
+      const wantExact = defaultMode === "exact" || generateExactToo || lower.endsWith(".pdf");
+      const useAi = showAi && Boolean(aiConfig.apiKey.trim());
+      const res = await fetch("/api/studio/import-pptx/preview", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...authHeaders },
+        body: JSON.stringify({
+          filename: file.name,
+          dataBase64,
+          generateExact: wantExact,
+          aiApiKey: useAi ? aiConfig.apiKey.trim() : undefined,
+          aiProvider: useAi ? aiConfig.provider : undefined,
+          aiBaseUrl: useAi ? aiConfig.baseUrl.trim() || undefined : undefined,
+          aiModel: useAi ? aiConfig.model.trim() || undefined : undefined
+        })
+      });
+      const json = (await res.json()) as {
+        ok?: boolean;
+        suggestedProductName?: string;
+        capabilities?: CapabilitiesInfo;
+        slides?: PptxPreviewSlide[];
+        aiWarning?: string;
+        error?: string;
+      };
+      if (!res.ok || !json.ok || !json.slides) {
+        throw new Error(json.error || "Ошибка разбора файла");
+      }
+
+      if (json.aiWarning) setAiWarning(json.aiWarning);
+      if (json.capabilities) setCaps(json.capabilities);
+      if (!newSectionName.trim() && json.suggestedProductName) {
+        setNewSectionName(json.suggestedProductName.slice(0, 50));
+      }
+
+      const sel: Record<number, boolean> = {};
+      const modes: Record<number, PptxImportMode> = {};
+      for (const s of json.slides) {
+        sel[s.index] = true;
+        if (lower.endsWith(".pdf")) {
+          modes[s.index] = "exact";
+        } else if (defaultMode === "exact" && !s.exactSlide) {
+          modes[s.index] = "canvas";
+        } else {
+          modes[s.index] = defaultMode;
+        }
+      }
+      setPreviewSlides(json.slides);
+      setSelectedIds(sel);
+      setPerSlideMode(modes);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Не удалось импортировать файл");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleDrop = (e: DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setDragOver(false);
+    const f = e.dataTransfer.files?.[0];
+    if (f) void handleFile(f);
+  };
+
+  const handleConfirmImport = () => {
+    if (!previewSlides) return;
+    const chosen = previewSlides.filter((p) => selectedIds[p.index]);
+    if (chosen.length === 0) {
+      setError("Выберите хотя бы один слайд для импорта");
+      return;
+    }
+
+    const theme = MOOD_THEMES[newSectionTheme];
+    let productId: string | null = null;
+    let newProduct: Product | undefined;
+
+    if (targetSection === "__new__") {
+      const prodId = `prod-${Math.random().toString(36).slice(2, 7)}`;
+      const idx = products.length + 1;
+      newProduct = {
+        id: prodId,
+        index: idx,
+        code: String(idx).padStart(2, "0"),
+        name: newSectionName.trim() || "Импорт из PPTX",
+        tagline: "Импортированный раздел",
+        themeId: newSectionTheme,
+        slotDurationSec: 480,
+        theme: {
+          accent: theme.accent,
+          accentText: theme.accentText,
+          accentSoft: theme.accentSoft,
+          accentBorder: theme.accentBorder,
+          accentGlow: theme.accentGlow,
+          accentGlowStrong: theme.accentGlowStrong
+        },
+        speakerIds: ["spk-01"]
+      };
+      productId = prodId;
+    } else if (targetSection !== "__general__") {
+      productId = targetSection;
+    }
+
+    const slidesToInsert: Slide[] = chosen.map((p) => {
+      const mode = perSlideMode[p.index] ?? defaultMode;
+      const base =
+        mode === "exact" && p.exactSlide
+          ? p.exactSlide
+          : mode === "canvas"
+            ? p.canvasSlide
+            : p.transformSlide;
+      return {
+        ...JSON.parse(JSON.stringify(base)),
+        productId
+      } as Slide;
+    });
+
+    onImport({ productId, newProduct, slides: slidesToInsert });
+    resetAll();
+    onClose();
+  };
+
+  const selectedCount = previewSlides
+    ? previewSlides.filter((p) => selectedIds[p.index]).length
+    : 0;
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+      <div className="aurora-card w-full max-w-4xl max-h-[90vh] overflow-y-auto p-6 space-y-5 shadow-2xl">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2 text-amber-300 text-xs font-bold uppercase tracking-wider">
+              <FileUp className="w-4 h-4" />
+              <span>Импорт PowerPoint (.pptx) и PDF</span>
+            </div>
+            <h2 className="text-lg font-bold text-white mt-1">
+              Перенос слайдов с заметками суфлёра
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              resetAll();
+              onClose();
+            }}
+            className="p-2 rounded-lg bg-white/5 hover:bg-white/10 text-slate-300"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {!previewSlides ? (
+          <div className="space-y-4">
+            {/* Step 1: Default Mode Cards */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              {MODE_CARDS.map((card) => {
+                const disabled = card.id === "exact" && !caps.exactAvailable && !caps.pdfAvailable;
+                const active = defaultMode === card.id;
+                return (
+                  <button
+                    key={card.id}
+                    type="button"
+                    disabled={disabled}
+                    onClick={() => setDefaultMode(card.id)}
+                    className={`p-3.5 rounded-xl border text-left space-y-1.5 transition ${
+                      active
+                        ? "border-amber-400 bg-amber-500/15 text-white"
+                        : "border-white/10 bg-white/5 text-slate-300 hover:bg-white/10"
+                    } ${disabled ? "opacity-40 cursor-not-allowed" : ""}`}
+                  >
+                    <div className="text-xs font-bold text-white flex items-center justify-between">
+                      <span>{card.title}</span>
+                      {card.id === "transform" && <Wand2 className="w-3.5 h-3.5 text-amber-300" />}
+                    </div>
+                    <p className="text-[11px] text-slate-300 leading-snug">{card.desc}</p>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 px-1">
+              {caps.exactAvailable && defaultMode !== "exact" && (
+                <label className="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={generateExactToo}
+                    onChange={(e) => setGenerateExactToo(e.target.checked)}
+                  />
+                  <span>
+                    Подготовить также 1-в-1 копии (можно переключать режим на каждом слайде)
+                  </span>
+                </label>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setShowAi((v) => !v)}
+                className="text-xs text-amber-300 hover:underline inline-flex items-center gap-1 ml-auto"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                {showAi ? "Скрыть ИИ-настройки" : "Улучшить через ИИ (опционально)"}
+              </button>
+            </div>
+
+            {showAi && (
+              <AiModelPicker
+                value={aiConfig}
+                onChange={setAiConfig}
+                authHeaders={authHeaders}
+                compact
+              />
+            )}
+
+            {/* Target Section Picker */}
+            <div className="p-3.5 rounded-xl bg-white/[0.03] border border-white/10 grid grid-cols-1 md:grid-cols-3 gap-2.5">
+              <div>
+                <label className="text-[11px] text-slate-400">Куда импортировать</label>
+                <select
+                  value={targetSection}
+                  onChange={(e) => setTargetSection(e.target.value)}
+                  className="w-full mt-1 rounded-lg bg-white/5 border border-white/15 px-2.5 py-1.5 text-xs text-white"
+                >
+                  <option value="__new__" className="bg-[#0B1121]">+ Новый раздел продукта</option>
+                  <option value="__general__" className="bg-[#0B1121]">В общие слайды</option>
+                  {products.map((p) => (
+                    <option key={p.id} value={p.id} className="bg-[#0B1121]">
+                      {p.code} · {p.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              {targetSection === "__new__" && (
+                <>
+                  <div>
+                    <label className="text-[11px] text-slate-400">Название нового раздела</label>
+                    <input
+                      type="text"
+                      value={newSectionName}
+                      onChange={(e) => setNewSectionName(e.target.value)}
+                      placeholder="Например: Облачный шлюз"
+                      className="w-full mt-1 rounded-lg bg-white/5 border border-white/15 px-2.5 py-1.5 text-xs text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] text-slate-400">Тема раздела</label>
+                    <select
+                      value={newSectionTheme}
+                      onChange={(e) => setNewSectionTheme(e.target.value as ThemeId)}
+                      className="w-full mt-1 rounded-lg bg-white/5 border border-white/15 px-2.5 py-1.5 text-xs text-white"
+                    >
+                      {MOOD_THEME_LIST.map((t) => (
+                        <option key={t.id} value={t.id} className="bg-[#0B1121]">
+                          {t.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </>
+              )}
+            </div>
+
+            {/* File Dropzone */}
+            <div
+              onDragOver={(e) => {
+                e.preventDefault();
+                setDragOver(true);
+              }}
+              onDragLeave={() => setDragOver(false)}
+              onDrop={handleDrop}
+              className={`rounded-2xl border-2 border-dashed p-8 text-center transition ${
+                dragOver
+                  ? "border-amber-400 bg-amber-500/15"
+                  : "border-white/15 bg-white/[0.03] hover:border-white/30"
+              }`}
+            >
+              <input
+                ref={inputRef}
+                type="file"
+                accept=".pptx,.pdf,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/pdf"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) void handleFile(f);
+                  e.target.value = "";
+                }}
+              />
+              {loading ? (
+                <div className="flex flex-col items-center gap-2 text-amber-300">
+                  <Loader2 className="w-8 h-8 animate-spin" />
+                  <div className="text-sm font-semibold">
+                    Разбираю слайды, картинки, заметки и рендер 1-в-1...
+                  </div>
+                  <div className="text-xs text-slate-400">
+                    Для больших презентаций с рендером 1-в-1 это может занять 10–30 секунд
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  <FileUp className="w-9 h-9 text-amber-300 mx-auto" />
+                  <div className="text-sm font-semibold text-white">
+                    Перетащите файл <span className="text-amber-300">.pptx</span> или{" "}
+                    <span className="text-amber-300">.pdf</span> сюда
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => inputRef.current?.click()}
+                    className="px-5 py-2 rounded-xl text-xs font-bold aurora-accent-gradient text-slate-950"
+                  >
+                    Выбрать файл на компьютере
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        ) : (
+          /* Step 2: Slide-by-Slide Mode Choice & Confirm */
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs text-slate-300">
+                <Layers className="w-4 h-4 text-amber-300" />
+                <span>
+                  Распознано слайдов: <strong className="text-white">{previewSlides.length}</strong> ·
+                  Выбрано: <strong className="text-amber-300">{selectedCount}</strong>
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next: Record<number, boolean> = {};
+                    previewSlides.forEach((p) => {
+                      next[p.index] = true;
+                    });
+                    setSelectedIds(next);
+                  }}
+                  className="text-xs text-slate-300 hover:text-white underline"
+                >
+                  Выбрать все
+                </button>
+                <button
+                  type="button"
+                  onClick={resetAll}
+                  className="text-xs text-amber-300 hover:underline"
+                >
+                  Загрузить другой файл
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-2 max-h-[380px] overflow-y-auto pr-1">
+              {previewSlides.map((p) => {
+                const checked = Boolean(selectedIds[p.index]);
+                const mode = perSlideMode[p.index] ?? defaultMode;
+                return (
+                  <div
+                    key={p.index}
+                    className={`p-3 rounded-xl border flex flex-wrap items-center justify-between gap-3 ${
+                      checked ? "bg-white/[0.05] border-white/15" : "bg-white/[0.02] border-white/5 opacity-50"
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSelectedIds((prev) => ({ ...prev, [p.index]: !prev[p.index] }))
+                      }
+                      className="flex items-start gap-2.5 text-left min-w-0 flex-1"
+                    >
+                      {checked ? (
+                        <CheckSquare className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
+                      ) : (
+                        <Square className="w-4 h-4 text-slate-500 shrink-0 mt-0.5" />
+                      )}
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-white truncate">
+                          {p.index + 1}. {p.sourceTitle}
+                        </div>
+                        <div className="text-[11px] text-slate-400 truncate">
+                          {p.speakerNotes
+                            ? `Суфлёр: ${p.speakerNotes.slice(0, 75)}`
+                            : `Элементов на холсте: ${p.canvasSlide.data.elements.length}`}
+                        </div>
+                      </div>
+                    </button>
+
+                    <select
+                      value={mode}
+                      onChange={(e) =>
+                        setPerSlideMode((prev) => ({
+                          ...prev,
+                          [p.index]: e.target.value as PptxImportMode
+                        }))
+                      }
+                      className="rounded-lg bg-white/5 border border-white/15 px-2.5 py-1.5 text-xs text-white shrink-0"
+                    >
+                      <option value="transform" className="bg-[#0B1121]">
+                        В наш стиль ({p.transformSlide.layout})
+                      </option>
+                      <option value="canvas" className="bg-[#0B1121]">
+                        Редактируемый холст ({p.canvasSlide.data.elements.length} эл.)
+                      </option>
+                      {p.exactSlide && (
+                        <option value="exact" className="bg-[#0B1121]">
+                          Точный 1-в-1 (картинка + суфлёр)
+                        </option>
+                      )}
+                    </select>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center justify-end gap-3 pt-2 border-t border-white/10">
+              <button
+                type="button"
+                onClick={resetAll}
+                className="px-4 py-2 rounded-xl text-xs font-semibold bg-white/8 text-slate-200 hover:bg-white/15"
+              >
+                Назад
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmImport}
+                className="px-5 py-2 rounded-xl text-xs font-bold aurora-accent-gradient text-slate-950"
+              >
+                Импортировать {selectedCount} сл.
+              </button>
+            </div>
+          </div>
+        )}
+
+        {aiWarning && (
+          <div className="p-3 rounded-xl bg-amber-500/15 border border-amber-400/40 text-xs text-amber-200">
+            {aiWarning}
+          </div>
+        )}
+
+        {error && (
+          <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-400/40 text-xs text-rose-200">
+            {error}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

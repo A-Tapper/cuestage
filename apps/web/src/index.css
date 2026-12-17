@@ -1,0 +1,297 @@
+@import "tailwindcss";
+
+:root {
+  --p-accent: #F59E0B;
+  --p-accent-text: #FDE68A;
+  --p-accent-soft: rgba(245, 158, 11, 0.16);
+  --p-accent-border: rgba(253, 224, 71, 0.32);
+  --p-accent-glow: rgba(56, 189, 248, 0.14);
+  --p-accent-glow-strong: rgba(99, 102, 241, 0.22);
+
+  --st-bg: #050814;
+  --st-surface: rgba(18, 27, 50, 0.72);
+  --st-surface-subtle: rgba(255, 255, 255, 0.045);
+  --st-border: rgba(255, 255, 255, 0.11);
+  --st-text: #F8FAFC;
+  --st-muted: #CBD5E1;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* App chrome defaults (Hub, Studio, Director, Remote, Audience) */
+.aurora-bg {
+  background:
+    radial-gradient(760px 480px at 14% 12%, var(--p-accent-glow-strong), transparent 70%),
+    radial-gradient(620px 420px at 86% 86%, rgba(245, 158, 11, 0.14), transparent 70%),
+    radial-gradient(540px 360px at 56% 14%, rgba(56, 189, 248, 0.09), transparent 68%),
+    #050814;
+  transition: background 0.45s ease;
+}
+
+.aurora-dots {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.05) 1px, transparent 1px);
+  background-size: 36px 36px;
+}
+
+.aurora-card {
+  background: linear-gradient(155deg, rgba(20, 29, 52, 0.72), rgba(10, 15, 30, 0.86));
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  border-radius: 20px;
+  box-shadow:
+    inset 0 1px 0 rgba(253, 224, 71, 0.10),
+    0 18px 44px rgba(3, 6, 18, 0.42);
+}
+
+.aurora-card-subtle {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  border-radius: 14px;
+}
+
+.aurora-pill {
+  background: linear-gradient(90deg, var(--p-accent-soft), rgba(245, 158, 11, 0.14));
+  border: 1px solid var(--p-accent-border);
+  color: var(--p-accent-text);
+  border-radius: 9999px;
+}
+
+.aurora-accent-gradient {
+  background: linear-gradient(90deg, var(--p-accent), #F59E0B);
+}
+
+/* ---------------- THEME-AWARE STAGE SURFACES (DARK & LIGHT POLARITIES) ---------------- */
+.stage-surface-root {
+  background-color: var(--st-bg);
+  color: var(--st-text);
+  transition: background-color 0.45s ease, color 0.35s ease;
+}
+
+.stage-polarity-dark.stage-with-glow,
+.stage-polarity-dark.stage-bg-glow {
+  background-image:
+    radial-gradient(760px 480px at 14% 12%, var(--p-accent-glow-strong), transparent 70%),
+    radial-gradient(600px 400px at 86% 86%, var(--p-accent-glow), transparent 70%);
+}
+
+.stage-polarity-light.stage-with-glow,
+.stage-polarity-light.stage-bg-glow {
+  background-image:
+    radial-gradient(700px 420px at 14% 12%, var(--p-accent-glow-strong), transparent 72%),
+    radial-gradient(560px 360px at 88% 88%, var(--p-accent-glow), transparent 72%);
+}
+
+.stage-bg-mesh {
+  background-image:
+    radial-gradient(920px 620px at 82% 14%, var(--p-accent-glow-strong), transparent 65%),
+    radial-gradient(780px 540px at 12% 88%, var(--p-accent-glow), transparent 68%),
+    radial-gradient(620px 440px at 50% 45%, var(--p-accent-soft), transparent 72%);
+}
+
+.stage-polarity-dark.stage-bg-grid {
+  background-image:
+    radial-gradient(740px 440px at 80% 18%, var(--p-accent-glow), transparent 70%),
+    linear-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.035) 1px, transparent 1px);
+  background-size: 100% 100%, 48px 48px, 48px 48px;
+}
+
+.stage-polarity-light.stage-bg-grid {
+  background-image:
+    radial-gradient(740px 440px at 80% 18%, var(--p-accent-glow), transparent 72%),
+    linear-gradient(rgba(15, 23, 42, 0.045) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(15, 23, 42, 0.045) 1px, transparent 1px);
+  background-size: 100% 100%, 48px 48px, 48px 48px;
+}
+
+.stage-bg-clean {
+  background-image: none;
+}
+
+.stage-polarity-dark .stage-dots {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.05) 1px, transparent 1px);
+  background-size: 36px 36px;
+}
+
+.stage-polarity-light .stage-dots {
+  background-image: radial-gradient(rgba(15, 23, 42, 0.05) 1px, transparent 1px);
+  background-size: 36px 36px;
+}
+
+.stage-zoom-clean .stage-dots,
+.stage-bg-clean .stage-dots,
+.stage-bg-grid .stage-dots {
+  background-image: none;
+}
+
+.st-text { color: var(--st-text); }
+.st-muted { color: var(--st-muted); }
+.st-accent-text { color: var(--p-accent-text); }
+.st-accent-bg { background: var(--p-accent); }
+.st-border { border-color: var(--st-border); }
+
+.st-card {
+  background: var(--st-surface);
+  border: 1px solid var(--st-border);
+  border-radius: 22px;
+  transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.28s ease, filter 0.28s ease, border-color 0.28s ease;
+}
+
+.stage-polarity-dark .st-card {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 16px 40px rgba(3, 6, 18, 0.38);
+}
+
+.stage-polarity-light .st-card {
+  box-shadow: 0 6px 24px rgba(15, 23, 42, 0.05);
+}
+
+.st-card-subtle {
+  background: var(--st-surface-subtle);
+  border: 1px solid var(--st-border);
+  border-radius: 16px;
+  transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.25s ease, filter 0.25s ease, border-color 0.25s ease;
+}
+
+.st-pill {
+  background: var(--p-accent-soft);
+  border: 1px solid var(--p-accent-border);
+  color: var(--p-accent-text);
+  border-radius: 9999px;
+}
+
+.st-track {
+  background: var(--st-border);
+}
+
+.stage-polarity-dark .st-chapter-num {
+  font-weight: 900;
+  letter-spacing: -0.045em;
+  background: linear-gradient(125deg, #FFFFFF 15%, var(--p-accent-text) 72%, var(--p-accent) 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.stage-polarity-light .st-chapter-num {
+  font-weight: 900;
+  letter-spacing: -0.045em;
+  color: var(--p-accent);
+}
+
+/* ---------------- CURTAIN PANELS & STAGE LIGHTING EFFECTS ---------------- */
+.curtain-panel-left {
+  background:
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.035) 0px,
+      rgba(255, 255, 255, 0.035) 28px,
+      rgba(0, 0, 0, 0.32) 52px,
+      rgba(12, 18, 36, 0.25) 78px
+    ),
+    linear-gradient(125deg, #060915 0%, #0D1429 68%, #151E3B 100%);
+  border-right: 2px solid rgba(253, 224, 71, 0.35);
+  box-shadow: 24px 0 64px rgba(0, 0, 0, 0.75);
+}
+
+.curtain-panel-right {
+  background:
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.035) 0px,
+      rgba(255, 255, 255, 0.035) 28px,
+      rgba(0, 0, 0, 0.32) 52px,
+      rgba(12, 18, 36, 0.25) 78px
+    ),
+    linear-gradient(235deg, #060915 0%, #0D1429 68%, #151E3B 100%);
+  border-left: 2px solid rgba(253, 224, 71, 0.35);
+  box-shadow: -24px 0 64px rgba(0, 0, 0, 0.75);
+}
+
+@keyframes sweepLeft {
+  0%, 100% { transform: rotate(-22deg); opacity: 0.72; }
+  50% { transform: rotate(12deg); opacity: 0.98; }
+}
+
+@keyframes sweepRight {
+  0%, 100% { transform: rotate(22deg); opacity: 0.72; }
+  50% { transform: rotate(-12deg); opacity: 0.98; }
+}
+
+@keyframes sweepCenter {
+  0%, 100% { transform: rotate(-8deg) scaleY(1); opacity: 0.45; }
+  50% { transform: rotate(8deg) scaleY(1.06); opacity: 0.78; }
+}
+
+.spotlight-beam-left {
+  transform-origin: top center;
+  background: conic-gradient(from 165deg at 50% 0%, transparent 0deg, rgba(253, 224, 71, 0.28) 14deg, rgba(253, 224, 71, 0.06) 28deg, transparent 36deg);
+  filter: blur(8px);
+  animation: sweepLeft 7.5s ease-in-out infinite;
+}
+
+.spotlight-beam-right {
+  transform-origin: top center;
+  background: conic-gradient(from 160deg at 50% 0%, transparent 0deg, rgba(96, 165, 250, 0.26) 14deg, rgba(167, 139, 250, 0.08) 28deg, transparent 38deg);
+  filter: blur(8px);
+  animation: sweepRight 8.2s ease-in-out infinite;
+}
+
+.spotlight-beam-center {
+  transform-origin: top center;
+  background: conic-gradient(from 168deg at 50% 0%, transparent 0deg, rgba(255, 255, 255, 0.16) 11deg, transparent 26deg);
+  filter: blur(10px);
+  animation: sweepCenter 9s ease-in-out infinite;
+}
+
+@keyframes auroraDrift {
+  0%, 100% { transform: translate(-4%, -2%) scale(1); }
+  50% { transform: translate(5%, 3%) scale(1.08); }
+}
+
+.curtain-aurora-wave {
+  background:
+    radial-gradient(560px 340px at 26% 32%, rgba(16, 185, 129, 0.28), transparent 70%),
+    radial-gradient(600px 360px at 74% 38%, rgba(99, 102, 241, 0.34), transparent 70%),
+    radial-gradient(520px 300px at 50% 72%, rgba(245, 158, 11, 0.24), transparent 70%);
+  animation: auroraDrift 10s ease-in-out infinite;
+}
+
+@keyframes starTwinkle {
+  0%, 100% { opacity: 0.25; transform: scale(0.85); }
+  50% { opacity: 0.95; transform: scale(1.15); }
+}
+
+.curtain-star {
+  animation: starTwinkle 3.4s ease-in-out infinite;
+}
+
+@keyframes prismShift {
+  0%, 100% { transform: translateX(-6%) skewX(-18deg); opacity: 0.45; }
+  50% { transform: translateX(6%) skewX(-14deg); opacity: 0.8; }
+}
+
+.curtain-prism-ray {
+  background: linear-gradient(90deg, transparent, rgba(253, 224, 71, 0.18), rgba(56, 189, 248, 0.22), rgba(244, 63, 94, 0.15), transparent);
+  filter: blur(12px);
+  animation: prismShift 7s ease-in-out infinite;
+}
+
+@keyframes floatReaction {
+  0% { opacity: 0; transform: translateY(18px) scale(0.7); }
+  18% { opacity: 1; transform: translateY(-10px) scale(1.12); }
+  100% { opacity: 0; transform: translateY(-195px) scale(0.96); }
+}
+
+.reaction-float {
+  animation: floatReaction 2s ease-out forwards;
+  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.45));
+}
+
+@keyframes livePulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(0.84); }
+}
+
+.live-dot {
+  animation: livePulse 1.8s ease-in-out infinite;
+}

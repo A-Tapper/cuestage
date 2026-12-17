@@ -1,0 +1,225 @@
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import {
+  getSlideMaxStep,
+  resolveMoodTheme,
+  type Product,
+  type PresentationSnapshot,
+  type PublicPresentationConfig,
+  type Slide
+} from "@annual/shared";
+import { StageCurtain } from "./StageCurtain";
+
+interface StageCanvasProps {
+  deck: PublicPresentationConfig;
+  snapshot: PresentationSnapshot;
+  overrideSlide?: Slide;
+  overrideStepIndex?: number;
+  showZoomSafe?: boolean;
+  enableCurtain?: boolean;
+  slotRemainingSec?: number | null;
+  children: ReactNode;
+  qaOverlay?: ReactNode;
+}
+
+export function StageCanvas({
+  deck,
+  snapshot,
+  overrideSlide,
+  overrideStepIndex,
+  showZoomSafe = false,
+  enableCurtain = true,
+  slotRemainingSec = null,
+  children,
+  qaOverlay
+}: StageCanvasProps) {
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const [scale, setScale] = useState(1);
+
+  const slide: Slide | undefined =
+    overrideSlide ?? deck.slides[snapshot.currentSlideIndex] ?? deck.slides[0];
+  const product: Product | undefined = slide?.productId
+    ? deck.products.find((p) => p.id === slide.productId)
+    : undefined;
+
+  const theme = resolveMoodTheme(
+    slide?.themeOverride ?? product?.themeId,
+    product?.theme,
+    slide?.accentOverride ?? product?.accentOverride
+  );
+  const maxStep = getSlideMaxStep(slide);
+  const activeStep = overrideStepIndex ?? snapshot.currentStepIndex;
+
+  useEffect(() => {
+    const el = viewportRef.current;
+    if (!el) return;
+    const update = () => {
+      if (el.clientWidth > 0) {
+        setScale(el.clientWidth / 1280);
+      }
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const stageVars: CSSProperties = {
+    "--st-bg": theme.bg,
+    "--st-surface": theme.surface,
+    "--st-surface-subtle": theme.surfaceSubtle,
+    "--st-border": theme.border,
+    "--st-text": theme.text,
+    "--st-muted": theme.textMuted,
+    "--p-accent": theme.accent,
+    "--p-accent-text": theme.accentText,
+    "--p-accent-soft": theme.accentSoft,
+    "--p-accent-border": theme.accentBorder,
+    "--p-accent-glow": theme.accentGlow,
+    "--p-accent-glow-strong": theme.accentGlowStrong
+  } as CSSProperties;
+
+  const polarityClass = theme.polarity === "light" ? "stage-polarity-light" : "stage-polarity-dark";
+  const resolvedBgStyle = deck.zoomCleanMode
+    ? "clean"
+    : slide?.bgStyle ?? product?.bgStyle ?? deck.bgStyle ?? "glow";
+  const glowClass = `stage-bg-${resolvedBgStyle}`;
+  const isFullBleedCanvas = slide?.layout === "canvas" && Boolean(slide.data.fullBleed);
+
+  const formatSlot = (sec: number) => {
+    const abs = Math.abs(sec);
+    const m = String(Math.floor(abs / 60)).padStart(2, "0");
+    const s = String(abs % 60).padStart(2, "0");
+    return sec < 0 ? `-${m}:${s}` : `${m}:${s}`;
+  };
+
+  return (
+    <div
+      ref={viewportRef}
+      className="relative w-full aspect-video overflow-hidden bg-[#050814] select-none"
+    >
+      <div
+        className={`stage-surface-root ${polarityClass} ${glowClass} absolute top-0 left-0 w-[1280px] h-[720px] origin-top-left overflow-hidden flex flex-col`}
+        style={{ ...stageVars, transform: `scale(${scale})` }}
+      >
+        <div className="stage-dots absolute inset-0 pointer-events-none" />
+
+        {/* Airy minimal top line (clear of Zoom top-right camera corner) */}
+        {!isFullBleedCanvas && (
+          <header className="relative z-10 h-[52px] px-16 flex items-center justify-between shrink-0">
+            <div className="flex items-center gap-3 text-xs tracking-widest uppercase">
+              <span className="w-2 h-2 rounded-full st-accent-bg" />
+              <span className="st-muted font-semibold">{deck.title}</span>
+              {product && (
+                <>
+                  <span className="st-muted opacity-50">/</span>
+                  <span className="st-accent-text font-semibold">
+                    {product.code} · {product.name}
+                  </span>
+                </>
+              )}
+            </div>
+            <div className="w-[285px]" />
+          </header>
+        )}
+
+        {/* Main Slide Canvas */}
+        <div
+          className={
+            isFullBleedCanvas
+              ? "relative z-10 flex-1 flex flex-col overflow-hidden"
+              : "relative z-10 flex-1 px-16 py-3 flex flex-col overflow-hidden"
+          }
+        >
+          {children}
+        </div>
+
+        {/* Featured Q&A Overlay */}
+        {qaOverlay}
+
+        {/* Minimalist Progress Rail + Micro-step indicator */}
+        {!isFullBleedCanvas && (
+          <footer className="relative z-10 h-[44px] px-16 flex items-center gap-4 shrink-0">
+            {slotRemainingSec !== null && (
+              <div
+                className={`px-2.5 py-0.5 rounded-md text-xs font-mono font-bold tabular st-card-subtle ${
+                  slotRemainingSec < 0
+                    ? "text-rose-400 border-rose-400/50"
+                    : slotRemainingSec < 120
+                      ? "text-amber-400"
+                      : "st-text"
+                }`}
+              >
+                ⏱ {formatSlot(slotRemainingSec)}
+              </div>
+            )}
+
+            <div className="flex-1 flex items-center gap-2">
+              {deck.products.map((prod) => {
+                const isCurrent = product?.id === prod.id;
+                const isPast = product
+                  ? prod.index < product.index
+                  : snapshot.currentSlideIndex > deck.slides.length - 3;
+                return (
+                  <div key={prod.id} className="flex-1 h-[3px] rounded-full overflow-hidden st-track">
+                    <div
+                      className={`h-full rounded-full transition-all duration-400 ${
+                        isCurrent ? "st-accent-bg" : ""
+                      }`}
+                      style={{
+                        width: isCurrent || isPast ? "100%" : "0%",
+                        backgroundColor:
+                          isPast && !isCurrent
+                            ? theme.polarity === "light"
+                              ? "rgba(15, 23, 42, 0.30)"
+                              : "rgba(255, 255, 255, 0.34)"
+                            : undefined
+                      }}
+                    />
+                  </div>
+                );
+              })}
+            </div>
+
+            {maxStep > 0 && (
+              <div className="flex items-center gap-1 px-2">
+                {Array.from({ length: maxStep + 1 }, (_, i) => (
+                  <span
+                    key={i}
+                    className={`h-1.5 rounded-full transition-all ${
+                      i === activeStep ? "w-4 st-accent-bg" : "w-1.5 st-track"
+                    }`}
+                  />
+                ))}
+              </div>
+            )}
+
+            <div className="text-[11px] tabular st-muted shrink-0 font-mono">
+              {String(snapshot.currentSlideIndex + 1).padStart(2, "0")} / {String(deck.slides.length).padStart(2, "0")}
+            </div>
+          </footer>
+        )}
+
+        {/* Theatrical Curtain Overlay */}
+        {enableCurtain && (
+          <StageCurtain
+            curtain={deck.curtain}
+            open={snapshot.curtainOpen}
+            effect={snapshot.curtainEffect}
+          />
+        )}
+
+        {/* Zoom Safe Area Guide */}
+        {showZoomSafe && (
+          <div className="absolute top-[18px] right-[22px] w-[276px] h-[156px] rounded-xl border-2 border-dashed border-amber-400 bg-amber-500/15 backdrop-blur-[1px] z-50 flex flex-col items-center justify-center text-center px-4 pointer-events-none">
+            <div className="text-xs font-bold uppercase tracking-wider text-amber-300 bg-black/70 px-2.5 py-1 rounded-md">
+              Zoom: видео спикера (Safe Area)
+            </div>
+            <div className="text-[11px] text-amber-100 bg-black/55 px-2 py-0.5 rounded mt-1.5">
+              Ключевой контент не перекрывается
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

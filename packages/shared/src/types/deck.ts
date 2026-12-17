@@ -1,0 +1,457 @@
+import type { BgStyle, ThemeId } from "../framework/themes.js";
+import type { PollConfig, QuizConfig } from "./interactive.js";
+
+export interface Speaker {
+  id: string;
+  name: string;
+  role: string;
+  initials: string;
+  token: string;
+  productIds: string[];
+}
+
+export interface ProductTheme {
+  accent: string;
+  accentText: string;
+  accentSoft: string;
+  accentBorder: string;
+  accentGlow: string;
+  accentGlowStrong: string;
+}
+
+export interface Product {
+  id: string;
+  index: number; // 1..10
+  code: string;  // "01".."10"
+  name: string;
+  tagline: string;
+  themeId?: ThemeId;
+  accentOverride?: string;
+  bgStyle?: BgStyle;
+  slotDurationSec?: number;
+  theme: ProductTheme;
+  speakerIds: string[];
+}
+
+export type CurtainEffect = "spotlights" | "aurora" | "starlight" | "prism";
+
+export interface CurtainConfig {
+  badge: string;
+  title: string;
+  subtitle: string;
+  effect: CurtainEffect;
+}
+
+export interface AnchorData {
+  eyebrow?: string;
+  bigValue: string;
+  headline: string;
+  subtext?: string;
+}
+
+export interface BentoItem {
+  tag?: string;
+  title: string;
+  value?: string;
+  detail: string;
+}
+
+export interface BentoData {
+  headline: string;
+  subtitle?: string;
+  spotlightSteps?: boolean;
+  items: BentoItem[];
+}
+
+export type ImageFitMode = "contain" | "cover" | "fill";
+
+export interface ChapterDividerData {
+  milestone: string;
+  statusLabel?: string;
+  imageUrl?: string;
+  imageFit?: ImageFitMode;
+}
+
+export interface HeroOverviewData {
+  badge: string;
+  headline: string;
+  lead: string;
+  highlights: string[];
+  imageUrl?: string;
+  imageFit?: ImageFitMode;
+  progressiveSteps?: boolean;
+}
+
+export interface KpiMetricItem {
+  value: string;
+  label: string;
+  delta: string;
+}
+
+export interface QuarterPoint {
+  label: string;
+  value: number; // 0..100
+}
+
+export interface KpiGridData {
+  headline: string;
+  metrics: KpiMetricItem[];
+  summaryText?: string;
+  quarters?: QuarterPoint[];
+}
+
+export interface MediaFocusPoint {
+  label: string;
+  caption?: string;
+  x: number;     // 0..100%
+  y: number;     // 0..100%
+  scale: number; // e.g. 1.6..2.6
+}
+
+export interface MediaSlideData {
+  headline: string;
+  caption?: string;
+  tag?: string;
+  imageUrl?: string;
+  imageFit?: ImageFitMode;
+  focusPoints?: MediaFocusPoint[];
+}
+
+export interface TimelineItem {
+  quarter: string;
+  title: string;
+  detail: string;
+  done?: boolean;
+}
+
+export interface TimelineData {
+  headline: string;
+  items: TimelineItem[];
+  progressiveSteps?: boolean;
+}
+
+export interface FeatureShowcaseData {
+  headline: string;
+  features: string[];
+  impact?: string;
+  imageUrl?: string;
+  imageFit?: ImageFitMode;
+  progressiveSteps?: boolean;
+  mockupTitle?: string;
+  mockupVersion?: string;
+  mockupStats?: { label: string; value: string }[];
+  mockupPoints?: number[];
+}
+
+export interface ComparisonRow {
+  metric: string;
+  before: string;
+  after: string;
+  delta: string;
+}
+
+export interface ComparisonData {
+  headline: string;
+  beforeTitle: string;
+  afterTitle: string;
+  displayMode?: "table" | "toggle";
+  rows: ComparisonRow[];
+}
+
+export interface SandboxData {
+  headline?: string;
+  mode: "image" | "video" | "embed" | "html";
+  mediaUrl?: string;
+  imageFit?: ImageFitMode;
+  embedUrl?: string;
+  htmlCode?: string;
+  caption?: string;
+}
+
+export interface InteractiveStageData {
+  interactiveType: "poll" | "quiz";
+  interactiveId: string;
+  headline: string;
+  subtitle: string;
+}
+
+export interface SummaryGoal {
+  quarter: string;
+  title: string;
+  detail: string;
+}
+
+export interface SummaryNextYearData {
+  badge?: string;
+  headline: string;
+  subtitle: string;
+  goals: SummaryGoal[];
+  closingNote: string;
+  isFinale?: boolean;
+}
+
+export interface QuoteData {
+  eyebrow?: string;
+  quote: string;
+  author: string;
+  role?: string;
+  company?: string;
+  avatarUrl?: string;
+  imageFit?: ImageFitMode;
+}
+
+export interface GalleryItem {
+  url: string;
+  caption?: string;
+  tag?: string;
+  fit?: ImageFitMode;
+}
+
+export interface GalleryData {
+  headline: string;
+  subtitle?: string;
+  spotlightSteps?: boolean;
+  items: GalleryItem[];
+}
+
+export interface FunnelStage {
+  label: string;
+  value: string;
+  percent: number;
+  conversion?: string;
+  note?: string;
+}
+
+export interface FunnelData {
+  headline: string;
+  subtitle?: string;
+  progressiveSteps?: boolean;
+  stages: FunnelStage[];
+}
+
+export interface ChartPoint {
+  label: string;
+  value: number;
+  secondaryValue?: number;
+  tag?: string;
+}
+
+export interface ChartData {
+  headline: string;
+  subtitle?: string;
+  chartType: "bar" | "line" | "donut";
+  unit?: string;
+  primaryLabel?: string;
+  secondaryLabel?: string;
+  points: ChartPoint[];
+  callout?: string;
+}
+
+export interface ColumnBlock {
+  badge?: string;
+  title: string;
+  metric?: string;
+  points: string[];
+  accentTag?: string;
+}
+
+export interface ColumnsData {
+  headline: string;
+  subtitle?: string;
+  spotlightSteps?: boolean;
+  columns: ColumnBlock[];
+}
+
+export interface CanvasElementStyle {
+  fontSize?: number;
+  fontWeight?: "normal" | "bold" | "black";
+  fontStyle?: "normal" | "italic";
+  color?: string;
+  backgroundColor?: string;
+  borderColor?: string;
+  borderWidth?: number;
+  borderRadius?: number;
+  align?: "left" | "center" | "right";
+  opacity?: number;
+}
+
+export interface CanvasElement {
+  id: string;
+  type: "text" | "image" | "shape" | "table";
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  zIndex?: number;
+  content?: string;
+  imageUrl?: string;
+  imageFit?: ImageFitMode;
+  rows?: string[][];
+  style?: CanvasElementStyle;
+}
+
+export interface CanvasSlideData {
+  headline?: string;
+  backgroundColor?: string;
+  backgroundImageUrl?: string;
+  imageFit?: ImageFitMode;
+  fullBleed?: boolean;
+  elements: CanvasElement[];
+}
+
+export type SlideLayout =
+  | "anchor"
+  | "bento"
+  | "chapter"
+  | "hero"
+  | "kpi"
+  | "media"
+  | "showcase"
+  | "timeline"
+  | "comparison"
+  | "sandbox"
+  | "interactive"
+  | "summary"
+  | "quote"
+  | "gallery"
+  | "funnel"
+  | "chart"
+  | "columns"
+  | "canvas";
+
+export interface BaseSlide<L extends SlideLayout, D> {
+  id: string;
+  productId: string | null;
+  layout: L;
+  themeOverride?: ThemeId;
+  accentOverride?: string;
+  bgStyle?: BgStyle;
+  speakerNotes: string;
+  durationSec?: number;
+  data: D;
+}
+
+export type Slide =
+  | BaseSlide<"anchor", AnchorData>
+  | BaseSlide<"bento", BentoData>
+  | BaseSlide<"chapter", ChapterDividerData>
+  | BaseSlide<"hero", HeroOverviewData>
+  | BaseSlide<"kpi", KpiGridData>
+  | BaseSlide<"media", MediaSlideData>
+  | BaseSlide<"showcase", FeatureShowcaseData>
+  | BaseSlide<"timeline", TimelineData>
+  | BaseSlide<"comparison", ComparisonData>
+  | BaseSlide<"sandbox", SandboxData>
+  | BaseSlide<"interactive", InteractiveStageData>
+  | BaseSlide<"summary", SummaryNextYearData>
+  | BaseSlide<"quote", QuoteData>
+  | BaseSlide<"gallery", GalleryData>
+  | BaseSlide<"funnel", FunnelData>
+  | BaseSlide<"chart", ChartData>
+  | BaseSlide<"columns", ColumnsData>
+  | BaseSlide<"canvas", CanvasSlideData>;
+
+export interface ProductDeckModule {
+  product: Product;
+  slides: Slide[];
+}
+
+export interface ProductUpdatePayload {
+  name: string;
+  tagline: string;
+  themeId?: ThemeId;
+  accentOverride?: string;
+  bgStyle?: BgStyle;
+  slotDurationSec?: number;
+  theme: ProductTheme;
+  slides: Slide[];
+  polls?: Record<string, PollConfig>;
+  quizzes?: Record<string, QuizConfig>;
+}
+
+export interface PresentationConfig {
+  id?: string;
+  title: string;
+  year: number;
+  subtitle: string;
+  bgStyle?: BgStyle;
+  zoomCleanMode?: boolean;
+  curtain: CurtainConfig;
+  directorPin: string;
+  stageKey: string;
+  publicUrl?: string;
+  speakers: Speaker[];
+  products: Product[];
+  slides: Slide[];
+  polls: Record<string, PollConfig>;
+  quizzes: Record<string, QuizConfig>;
+}
+
+export type PublicPresentationConfig = Omit<PresentationConfig, "directorPin">;
+
+export interface DeckSummary {
+  id: string;
+  title: string;
+  subtitle: string;
+  year: number;
+  productsCount: number;
+  slidesCount: number;
+  isActive: boolean;
+  updatedAt: number;
+  ownerLogin: string;
+  sharedWith: string[];
+  isPublic: boolean;
+  role?: "owner" | "editor" | "public";
+}
+
+export interface StudioCollaborator {
+  socketId: string;
+  login: string;
+  color: string;
+  activeSlideId: string | null;
+  joinedAt: number;
+}
+
+export interface StudioDeckPayload {
+  deck: PublicPresentationConfig;
+  meta: DeckSummary;
+  version: number;
+}
+
+export type StudioStructureOp =
+  | { type: "addSlide"; slide: Slide; afterSlideId?: string | null; newPoll?: PollConfig; newQuiz?: QuizConfig }
+  | { type: "duplicateSlide"; slideId: string; newSlideId: string }
+  | { type: "deleteSlide"; slideId: string }
+  | { type: "moveSlide"; slideId: string; targetSlideId: string }
+  | { type: "reassignSlide"; slideId: string; productId: string | null }
+  | { type: "addProduct"; product: Product; initialSlide: Slide }
+  | { type: "moveProduct"; productId: string; direction: -1 | 1 }
+  | { type: "deleteProduct"; productId: string }
+  | { type: "importSlides"; productId: string | null; newProduct?: Product; slides: Slide[] };
+
+export type PptxImportMode = "transform" | "canvas" | "exact";
+
+export interface PptxPreviewSlide {
+  index: number;
+  sourceTitle: string;
+  speakerNotes: string;
+  recommendedMode: PptxImportMode;
+  transformSlide: Slide;
+  canvasSlide: BaseSlide<"canvas", CanvasSlideData>;
+  exactSlide?: BaseSlide<"canvas", CanvasSlideData>;
+}
+
+export type AiProviderType = "llm-router" | "openai" | "gemini" | "custom";
+
+export interface AiModelInfo {
+  id: string;
+  label: string;
+  ownedBy?: string;
+}
+
+export interface AiConfigPayload {
+  provider: AiProviderType;
+  apiKey: string;
+  baseUrl?: string;
+  model?: string;
+}

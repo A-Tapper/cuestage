@@ -1,0 +1,259 @@
+import {
+  getSlideMaxStep,
+  type ClientRole,
+  type ConnectedSpeakerInfo,
+  type CurtainEffect,
+  type FloorControlMode,
+  type PresentationSnapshot,
+  type Slide
+} from "@annual/shared";
+import type { AppDatabase } from "../db/database.js";
+import type { InteractiveEngine } from "../interactive/engine.js";
+import type { DeckStore } from "./deckStore.js";
+
+interface PersistedSessionNav {
+  currentSlideIndex: number;
+  currentStepIndex: number;
+  curtainOpen: boolean;
+  curtainEffect: CurtainEffect;
+  floorMode: FloorControlMode;
+  manualSpeakerId: string | null;
+}
+
+export class LiveSessionStore {
+  private currentSlideIndex = 0;
+  private currentStepIndex = 0;
+  private curtainOpen = false;
+  private curtainEffect: CurtainEffect = "spotlights";
+  private floorMode: FloorControlMode = "auto";
+  private manualSpeakerId: string | null = null;
+
+  private speakerSockets = new Map<string, { speakerId: string; name: string; connectedAt: number }>();
+  private audienceSockets = new Set<string>();
+
+  constructor(
+    private readonly db: AppDatabase,
+    private readonly deckStore: DeckStore,
+    private readonly interactive: InteractiveEngine
+  ) {
+    const cfg = this.deckStore.getConfig();
+    const saved = this.db.getKv<Partial<PersistedSessionNav>>("session_nav", {});
+
+    this.currentSlideIndex = this.clampSlideIndex(saved.currentSlideIndex ?? 0);
+    this.currentStepIndex = this.clampStepIndex(saved.currentStepIndex ?? 0);
+    this.curtainOpen = typeof saved.curtainOpen === "boolean" ? saved.curtainOpen : false;
+    this.curtainEffect = saved.curtainEffect ?? cfg.curtain.effect ?? "spotlights";
+    this.floorMode = saved.floorMode ?? "auto";
+    this.manualSpeakerId =
+      saved.manualSpeakerId && cfg.speakers.some((s) => s.id === saved.manualSpeakerId)
+        ? saved.manualSpeakerId
+        : null;
+
+    this.interactive.syncToSlide(this.getCurrentSlide());
+  }
+
+  private clampSlideIndex(idx: number): number {
+    const len = this.deckStore.getConfig().slides.length;
+    if (!Number.isFinite(idx) || len <= 0) return 0;
+    return Math.max(0, Math.min(len - 1, Math.trunc(idx)));
+  }
+
+  private clampStepIndex(step: number, slide = this.getCurrentSlide()): number {
+    const maxStep = getSlideMaxStep(slide);
+    if (!Number.isFinite(step) || maxStep <= 0) return 0;
+    return Math.max(0, Math.min(maxStep, Math.trunc(step)));
+  }
+
+  private persistNav(): void {
+    this.db.setKv("session_nav", {
+      currentSlideIndex: this.currentSlideIndex,
+      currentStepIndex: this.currentStepIndex,
+      curtainOpen: this.curtainOpen,
+      curtainEffect: this.curtainEffect,
+      floorMode: this.floorMode,
+      manualSpeakerId: this.manualSpeakerId
+    });
+  }
+
+  clampCurrentSlide(): void {
+    const nextIdx = this.clampSlideIndex(this.currentSlideIndex);
+    const nextStep = this.clampStepIndex(this.currentStepIndex, this.deckStore.getConfig().slides[nextIdx]);
+    if (nextIdx !== this.currentSlideIndex || nextStep !== this.currentStepIndex) {
+      this.currentSlideIndex = nextIdx;
+      this.currentStepIndex = nextStep;
+      this.persistNav();
+    }
+    this.interactive.syncToSlide(this.getCurrentSlide());
+  }
+
+  resetForDeckSwitch(): void {
+    this.currentSlideIndex = 0;
+    this.currentStepIndex = 0;
+    this.curtainOpen = false;
+    this.curtainEffect = this.deckStore.getConfig().curtain.effect ?? "spotlights";
+    this.interactive.syncToSlide(this.getCurrentSlide());
+    this.persistNav();
+  }
+
+  getCurrentSlide(): Slide | undefined {
+    return this.deckStore.getConfig().slides[this.currentSlideIndex];
+  }
+
+  getActiveSpeakerIds(): string[] {
+    const cfg = this.deckStore.getConfig();
+    if (this.floorMode === "open") {
+      return cfg.speakers.map((s) => s.id);
+    }
+    if (this.floorMode === "manual") {
+      return this.manualSpeakerId ? [this.manualSpeakerId] : [];
+    }
+    const slide = this.getCurrentSlide();
+    if (!slide?.productId) return [];
+    const prod = cfg.products.find((p) => p.id === slide.productId);
+    return prod ? [...prod.speakerIds] : [];
+  }
+
+  canControl(role: ClientRole, speakerId?: string, stageFailsafe = false): boolean {
+    if (role === "director") return true;
+    if (role === "stage" && stageFailsafe) return true;
+    if (role !== "speaker" || !speakerId) return false;
+    return this.getActiveSpeakerIds().includes(speakerId);
+  }
+
+  gotoSlide(index: number): boolean {
+    const nextIdx = this.clampSlideIndex(index);
+    if (nextIdx === this.currentSlideIndex && this.currentStepIndex === 0) return false;
+    this.currentSlideIndex = nextIdx;
+    this.currentStepIndex = 0;
+    this.interactive.syncToSlide(this.getCurrentSlide());
+    this.persistNav();
+    return true;
+  }
+
+  nextSlide(): boolean {
+    return this.gotoSlide(this.currentSlideIndex + 1);
+  }
+
+  prevSlide(): boolean {
+    return this.gotoSlide(this.currentSlideIndex - 1);
+  }
+
+  gotoStep(stepIndex: number): boolean {
+    const clamped = this.clampStepIndex(stepIndex);
+    if (clamped === this.currentStepIndex) return false;
+    this.currentStepIndex = clamped;
+    this.persistNav();
+    return true;
+  }
+
+  nextStep(): boolean {
+    const maxStep = getSlideMaxStep(this.getCurrentSlide());
+    if (this.currentStepIndex < maxStep) {
+      this.currentStepIndex += 1;
+      this.persistNav();
+      return true;
+    }
+    // Move to next slide at step 0
+    const len = this.deckStore.getConfig().slides.length;
+    if (this.currentSlideIndex < len - 1) {
+      return this.gotoSlide(this.currentSlideIndex + 1);
+    }
+    return false;
+  }
+
+  prevStep(): boolean {
+    if (this.currentStepIndex > 0) {
+      this.currentStepIndex -= 1;
+      this.persistNav();
+      return true;
+    }
+    if (this.currentSlideIndex > 0) {
+      this.currentSlideIndex -= 1;
+      this.currentStepIndex = getSlideMaxStep(this.getCurrentSlide());
+      this.interactive.syncToSlide(this.getCurrentSlide());
+      this.persistNav();
+      return true;
+    }
+    return false;
+  }
+
+  setCurtainOpen(open: boolean): void {
+    this.curtainOpen = open;
+    this.persistNav();
+  }
+
+  setCurtainEffect(effect: CurtainEffect): void {
+    this.curtainEffect = effect;
+    this.persistNav();
+  }
+
+  setFloorMode(mode: FloorControlMode): void {
+    this.floorMode = mode;
+    if (mode === "manual" && !this.manualSpeakerId) {
+      const cfg = this.deckStore.getConfig();
+      const slide = this.getCurrentSlide();
+      const autoActive = slide?.productId
+        ? cfg.products.find((p) => p.id === slide.productId)?.speakerIds[0] ?? null
+        : null;
+      this.manualSpeakerId = autoActive ?? cfg.speakers[0]?.id ?? null;
+    }
+    this.persistNav();
+  }
+
+  assignManualSpeaker(speakerId: string | null): boolean {
+    if (speakerId !== null && !this.deckStore.getConfig().speakers.some((s) => s.id === speakerId)) {
+      return false;
+    }
+    this.manualSpeakerId = speakerId;
+    if (speakerId !== null) {
+      this.floorMode = "manual";
+    }
+    this.persistNav();
+    return true;
+  }
+
+  registerSpeakerSocket(socketId: string, speakerId: string, name: string): void {
+    this.speakerSockets.set(socketId, { speakerId, name, connectedAt: Date.now() });
+  }
+
+  registerAudienceSocket(socketId: string): void {
+    this.audienceSockets.add(socketId);
+  }
+
+  unregisterSocket(socketId: string): boolean {
+    const hadSpeaker = this.speakerSockets.delete(socketId);
+    const hadAudience = this.audienceSockets.delete(socketId);
+    return hadSpeaker || hadAudience;
+  }
+
+  getConnectedSpeakers(): ConnectedSpeakerInfo[] {
+    const unique = new Map<string, ConnectedSpeakerInfo>();
+    for (const entry of this.speakerSockets.values()) {
+      if (!unique.has(entry.speakerId)) {
+        unique.set(entry.speakerId, {
+          speakerId: entry.speakerId,
+          name: entry.name,
+          connectedAt: entry.connectedAt
+        });
+      }
+    }
+    return Array.from(unique.values());
+  }
+
+  getSnapshot(): PresentationSnapshot {
+    return {
+      activeDeckId: this.deckStore.getActiveDeckId(),
+      currentSlideIndex: this.currentSlideIndex,
+      currentStepIndex: this.currentStepIndex,
+      curtainOpen: this.curtainOpen,
+      curtainEffect: this.curtainEffect,
+      floorMode: this.floorMode,
+      manualSpeakerId: this.manualSpeakerId,
+      activeSpeakerIds: this.getActiveSpeakerIds(),
+      connectedSpeakers: this.getConnectedSpeakers(),
+      audienceCount: this.audienceSockets.size,
+      interactive: this.interactive.getSnapshot(this.getCurrentSlide()),
+      updatedAt: Date.now()
+    };
+  }
+}

@@ -1,0 +1,136 @@
+import { AnimatePresence, motion } from "framer-motion";
+import type { CanvasElement, PresentationSnapshot, PublicPresentationConfig, Slide } from "@annual/shared";
+import { AnchorLayout } from "./layouts/AnchorLayout";
+import { BentoLayout } from "./layouts/BentoLayout";
+import { ChapterDividerLayout } from "./layouts/ChapterDividerLayout";
+import { HeroOverviewLayout } from "./layouts/HeroOverviewLayout";
+import { KpiGridLayout } from "./layouts/KpiGridLayout";
+import { MediaSlideLayout } from "./layouts/MediaSlideLayout";
+import { TimelineLayout } from "./layouts/TimelineLayout";
+import { FeatureShowcaseLayout } from "./layouts/FeatureShowcaseLayout";
+import { ComparisonLayout } from "./layouts/ComparisonLayout";
+import { SandboxLayout } from "./layouts/SandboxLayout";
+import { InteractiveStageLayout } from "./layouts/InteractiveStageLayout";
+import { SummaryNextYearLayout } from "./layouts/SummaryNextYearLayout";
+import { QuoteLayout } from "./layouts/QuoteLayout";
+import { GalleryLayout } from "./layouts/GalleryLayout";
+import { FunnelLayout } from "./layouts/FunnelLayout";
+import { ChartLayout } from "./layouts/ChartLayout";
+import { ColumnsLayout } from "./layouts/ColumnsLayout";
+import { CanvasSlideLayout } from "./layouts/CanvasSlideLayout";
+
+interface SlideRendererProps {
+  deck: PublicPresentationConfig;
+  snapshot: PresentationSnapshot;
+  overrideSlide?: Slide;
+  overrideStepIndex?: number;
+  canvasInteractive?: boolean;
+  selectedCanvasElementId?: string | null;
+  onSelectCanvasElement?: (id: string | null) => void;
+  onUpdateCanvasElement?: (id: string, patch: Partial<CanvasElement>) => void;
+}
+
+function renderLayout(
+  slide: Slide,
+  deck: PublicPresentationConfig,
+  snapshot: PresentationSnapshot,
+  stepIndex: number,
+  canvasOpts?: {
+    interactive?: boolean;
+    selectedId?: string | null;
+    onSelect?: (id: string | null) => void;
+    onUpdate?: (id: string, patch: Partial<CanvasElement>) => void;
+  }
+) {
+  const product = slide.productId
+    ? deck.products.find((p) => p.id === slide.productId)
+    : undefined;
+
+  switch (slide.layout) {
+    case "anchor":
+      return <AnchorLayout slide={slide} />;
+    case "bento":
+      return <BentoLayout slide={slide} product={product} stepIndex={stepIndex} />;
+    case "chapter":
+      return <ChapterDividerLayout slide={slide} product={product} />;
+    case "hero":
+      return <HeroOverviewLayout slide={slide} product={product} stepIndex={stepIndex} />;
+    case "kpi":
+      return <KpiGridLayout slide={slide} product={product} />;
+    case "media":
+      return <MediaSlideLayout slide={slide} product={product} stepIndex={stepIndex} />;
+    case "showcase":
+      return <FeatureShowcaseLayout slide={slide} product={product} stepIndex={stepIndex} />;
+    case "timeline":
+      return <TimelineLayout slide={slide} product={product} stepIndex={stepIndex} />;
+    case "comparison":
+      return <ComparisonLayout slide={slide} product={product} stepIndex={stepIndex} />;
+    case "sandbox":
+      return <SandboxLayout slide={slide} product={product} />;
+    case "interactive":
+      return (
+        <InteractiveStageLayout
+          slide={slide}
+          deck={deck}
+          interactive={snapshot.interactive}
+        />
+      );
+    case "summary":
+      return <SummaryNextYearLayout slide={slide} product={product} />;
+    case "quote":
+      return <QuoteLayout slide={slide} product={product} />;
+    case "gallery":
+      return <GalleryLayout slide={slide} product={product} stepIndex={stepIndex} />;
+    case "funnel":
+      return <FunnelLayout slide={slide} product={product} stepIndex={stepIndex} />;
+    case "chart":
+      return <ChartLayout slide={slide} product={product} />;
+    case "columns":
+      return <ColumnsLayout slide={slide} product={product} stepIndex={stepIndex} />;
+    case "canvas":
+      return (
+        <CanvasSlideLayout
+          slide={slide}
+          interactive={canvasOpts?.interactive}
+          selectedElementId={canvasOpts?.selectedId}
+          onSelectElement={canvasOpts?.onSelect}
+          onUpdateElement={canvasOpts?.onUpdate}
+        />
+      );
+  }
+}
+
+export function SlideRenderer({
+  deck,
+  snapshot,
+  overrideSlide,
+  overrideStepIndex,
+  canvasInteractive,
+  selectedCanvasElementId,
+  onSelectCanvasElement,
+  onUpdateCanvasElement
+}: SlideRendererProps) {
+  const slide = overrideSlide ?? deck.slides[snapshot.currentSlideIndex] ?? deck.slides[0];
+  if (!slide) return null;
+  const stepIndex = overrideStepIndex ?? snapshot.currentStepIndex;
+
+  return (
+    <AnimatePresence mode="wait">
+      <motion.div
+        key={slide.id}
+        initial={{ opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        exit={{ opacity: 0, y: -8 }}
+        transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
+        className="flex-1 flex flex-col h-full"
+      >
+        {renderLayout(slide, deck, snapshot, stepIndex, {
+          interactive: canvasInteractive,
+          selectedId: selectedCanvasElementId,
+          onSelect: onSelectCanvasElement,
+          onUpdate: onUpdateCanvasElement
+        })}
+      </motion.div>
+    </AnimatePresence>
+  );
+}

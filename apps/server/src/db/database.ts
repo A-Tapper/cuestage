@@ -1,0 +1,115 @@
+import fs from "node:fs";
+import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
+
+export interface AppDatabase {
+  db: DatabaseSync;
+  getKv<T>(key: string, fallback: T): T;
+  setKv(key: string, value: unknown): void;
+  close(): void;
+}
+
+export function createDatabase(dbFilePath: string): AppDatabase {
+  if (dbFilePath !== ":memory:") {
+    const dir = path.dirname(dbFilePath);
+    fs.mkdirSync(dir, { recursive: true });
+  }
+
+  const db = new DatabaseSync(dbFilePath);
+  db.exec("PRAGMA journal_mode = WAL;");
+  db.exec("PRAGMA synchronous = NORMAL;");
+  db.exec("PRAGMA busy_timeout = 5000;");
+  db.exec("PRAGMA temp_store = MEMORY;");
+  db.exec("PRAGMA cache_size = -16000;");
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS kv_state (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS decks (
+      id TEXT PRIMARY KEY,
+      title TEXT NOT NULL,
+      config_json TEXT NOT NULL,
+      is_active INTEGER NOT NULL DEFAULT 0,
+      updated_at INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS poll_votes (
+      poll_id TEXT NOT NULL,
+      audience_id TEXT NOT NULL,
+      option_index INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      PRIMARY KEY (poll_id, audience_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS qa_questions (
+      id TEXT PRIMARY KEY,
+      product_id TEXT,
+      author TEXT NOT NULL,
+      text TEXT NOT NULL,
+      featured INTEGER NOT NULL DEFAULT 0,
+      answered INTEGER NOT NULL DEFAULT 0,
+      hidden INTEGER NOT NULL DEFAULT 0,
+      created_at INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS qa_upvotes (
+      question_id TEXT NOT NULL,
+      audience_id TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      PRIMARY KEY (question_id, audience_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS quiz_answers (
+      quiz_id TEXT NOT NULL,
+      audience_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      option_index INTEGER NOT NULL,
+      is_correct INTEGER NOT NULL,
+      points INTEGER NOT NULL,
+      answered_at INTEGER NOT NULL,
+      PRIMARY KEY (quiz_id, audience_id)
+    );
+  `);
+
+  const deckCols = db.prepare("PRAGMA table_info(decks)").all() as { name: string }[];
+  const colNames = new Set(deckCols.map((c) => c.name));
+  if (!colNames.has("owner_login")) {
+    db.exec("ALTER TABLE decks ADD COLUMN owner_login TEXT NOT NULL DEFAULT ''");
+  }
+  if (!colNames.has("shared_with_json")) {
+    db.exec("ALTER TABLE decks ADD COLUMN shared_with_json TEXT NOT NULL DEFAULT '[]'");
+  }
+  if (!colNames.has("is_public")) {
+    db.exec("ALTER TABLE decks ADD COLUMN is_public INTEGER NOT NULL DEFAULT 1");
+  }
+  if (!colNames.has("version")) {
+    db.exec("ALTER TABLE decks ADD COLUMN version INTEGER NOT NULL DEFAULT 1");
+  }
+
+  const getStmt = db.prepare("SELECT value FROM kv_state WHERE key = ?");
+  const setStmt = db.prepare(
+    "INSERT INTO kv_state (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at"
+  );
+
+  return {
+    db,
+    getKv<T>(key: string, fallback: T): T {
+      const row = getStmt.get(key) as { value?: string } | undefined;
+      if (!row?.value) return fallback;
+      try {
+        return JSON.parse(row.value) as T;
+      } catch {
+        return fallback;
+      }
+    },
+    setKv(key: string, value: unknown): void {
+      setStmt.run(key, JSON.stringify(value), Date.now());
+    },
+    close(): void {
+      db.close();
+    }
+  };
+}

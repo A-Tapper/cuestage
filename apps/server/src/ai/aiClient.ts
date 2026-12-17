@@ -1,0 +1,801 @@
+import crypto from "node:crypto";
+import type {
+  AiModelInfo,
+  AiProviderType,
+  AnchorData,
+  BentoData,
+  ChartData,
+  ColumnsData,
+  ComparisonData,
+  FunnelData,
+  HeroOverviewData,
+  KpiGridData,
+  QuoteData,
+  Slide,
+  SummaryNextYearData,
+  TimelineData
+} from "@annual/shared";
+
+export function getDefaultLlmRouterUrl(): string {
+  return (process.env.DEFAULT_LLM_ROUTER_URL || "").trim().replace(/\/+$/, "");
+}
+export const DEFAULT_OPENAI_URL = "https://api.openai.com/v1";
+const GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta";
+
+const RECOMMENDED_MODEL_ORDER = [
+  "codex/gpt-6.2-sol",
+  "codex/gpt-6-luna",
+  "minimax/m3.1-flash",
+  "minimax/m4",
+  "codex/gpt-6.3-astra",
+  "codex/gpt-6.2-astra",
+  "codex/gpt-6.1-terra",
+  "minimax/m3",
+  "minimax/deepseek-flash"
+];
+
+const RECOMMENDED_LABELS: Record<string, string> = {
+  "codex/gpt-6.2-sol": "codex/gpt-6.2-sol (рекомендуется · основная)",
+  "codex/gpt-6-luna": "codex/gpt-6-luna (рекомендуется · быстрая)",
+  "minimax/m3.1-flash": "minimax/m3.1-flash (быстрая · 1M контекст)",
+  "minimax/m4": "minimax/m4 (мощная · 1M контекст)"
+};
+
+const NON_TEXT_MODEL_RE =
+  /(gpt-image|h3-image|dall-e|imagen|whisper|tts|embedding|moderation|audio|realtime|transcribe|rerank)/i;
+
+export class AiRequestError extends Error {
+  status: number;
+  code?: string;
+
+  constructor(status: number, message: string, code?: string) {
+    super(message);
+    this.name = "AiRequestError";
+    this.status = status;
+    this.code = code;
+  }
+}
+
+export function normalizeBaseUrl(url: string): string {
+  const trimmed = (url || "").trim().replace(/\/+$/, "");
+  if (!trimmed) {
+    throw new AiRequestError(400, "Пустой базовый URL API");
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new AiRequestError(400, "Некорректный формат базового URL API");
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new AiRequestError(400, "Базовый URL должен начинаться с http:// или https://");
+  }
+  return trimmed;
+}
+
+export function resolveAiBaseUrl(provider: AiProviderType, customBaseUrl?: string): string {
+  if (provider === "gemini") {
+    return GEMINI_BASE_URL;
+  }
+  if (provider === "custom") {
+    if (!customBaseUrl || !customBaseUrl.trim()) {
+      throw new AiRequestError(400, "Укажите базовый URL OpenAI-совместимого API");
+    }
+    return normalizeBaseUrl(customBaseUrl);
+  }
+  if (provider === "openai") {
+    return normalizeBaseUrl(customBaseUrl?.trim() || DEFAULT_OPENAI_URL);
+  }
+  const resolved = customBaseUrl?.trim() || getDefaultLlmRouterUrl();
+  if (!resolved) {
+    throw new AiRequestError(
+      400,
+      "Укажите базовый URL LLM-роутера (или задайте переменную окружения DEFAULT_LLM_ROUTER_URL на сервере)"
+    );
+  }
+  return normalizeBaseUrl(resolved);
+}
+
+export function isTextChatModel(modelId: string): boolean {
+  const id = (modelId || "").trim();
+  if (!id) return false;
+  return !NON_TEXT_MODEL_RE.test(id);
+}
+
+function mapHttpStatusToError(status: number, detail?: string): AiRequestError {
+  if (status === 401) {
+    return new AiRequestError(
+      401,
+      "Ошибка 401: неверный API-ключ. Проверьте ключ и не повторяйте запрос с тем же ключом (на роутере действует защита fail2ban).",
+      "UNAUTHORIZED"
+    );
+  }
+  if (status === 403) {
+    return new AiRequestError(
+      403,
+      "Ошибка 403: доступ запрещён для этого ключа или ресурса.",
+      "FORBIDDEN"
+    );
+  }
+  if (status === 429) {
+    return new AiRequestError(
+      429,
+      "Ошибка 429: превышен лимит запросов провайдера. Попробуйте через несколько секунд.",
+      "RATE_LIMIT"
+    );
+  }
+  if (status >= 500) {
+    return new AiRequestError(
+      502,
+      `Ошибка провайдера (${status}). Попробуйте позже.`,
+      "UPSTREAM_5XX"
+    );
+  }
+  return new AiRequestError(
+    status >= 400 && status < 500 ? status : 400,
+    detail ? `Ошибка API (${status}): ${detail}` : `Ошибка API (${status})`
+  );
+}
+
+async function readErrorSnippet(resp: Response): Promise<string> {
+  try {
+    const txt = await resp.text();
+    return txt.slice(0, 220).replace(/\s+/g, " ").trim();
+  } catch {
+    return "";
+  }
+}
+
+function sortModels(models: AiModelInfo[]): AiModelInfo[] {
+  return [...models].sort((a, b) => {
+    const ia = RECOMMENDED_MODEL_ORDER.indexOf(a.id);
+    const ib = RECOMMENDED_MODEL_ORDER.indexOf(b.id);
+    if (ia !== -1 && ib !== -1) return ia - ib;
+    if (ia !== -1) return -1;
+    if (ib !== -1) return 1;
+    return a.id.localeCompare(b.id);
+  });
+}
+
+export async function listAvailableModels(opts: {
+  provider: AiProviderType;
+  apiKey: string;
+  baseUrl?: string;
+}): Promise<{ baseUrl: string; models: AiModelInfo[] }> {
+  const key = (opts.apiKey || "").trim();
+  if (key.length < 6) {
+    throw new AiRequestError(400, "Вставьте API-ключ (минимум 6 символов)");
+  }
+
+  const baseUrl = resolveAiBaseUrl(opts.provider, opts.baseUrl);
+
+  if (opts.provider === "gemini") {
+    let resp: Response;
+    try {
+      resp = await fetch(`${baseUrl}/models?key=${encodeURIComponent(key)}`, {
+        method: "GET",
+        signal: AbortSignal.timeout(15_000)
+      });
+    } catch (err) {
+      throw new AiRequestError(
+        502,
+        `Не удалось подключиться к Gemini API: ${err instanceof Error ? err.message : "сетевая ошибка"}`
+      );
+    }
+
+    if (!resp.ok) {
+      const detail = await readErrorSnippet(resp);
+      throw mapHttpStatusToError(resp.status, detail);
+    }
+
+    const data = (await resp.json()) as {
+      models?: { name?: string; displayName?: string; supportedGenerationMethods?: string[] }[];
+    };
+
+    const seen = new Set<string>();
+    const list: AiModelInfo[] = [];
+    for (const m of data.models || []) {
+      const methods = m.supportedGenerationMethods || [];
+      if (methods.length > 0 && !methods.includes("generateContent")) continue;
+      const id = String(m.name || "").replace(/^models\//, "").trim();
+      if (!isTextChatModel(id) || seen.has(id)) continue;
+      seen.add(id);
+      list.push({
+        id,
+        label: m.displayName && m.displayName !== id ? `${id} — ${m.displayName}` : id,
+        ownedBy: "google"
+      });
+    }
+
+    if (list.length === 0) {
+      throw new AiRequestError(404, "Для этого ключа не найдено доступных текстовых моделей");
+    }
+
+    return { baseUrl, models: sortModels(list) };
+  }
+
+  // OpenAI-compatible (llm-router / openai / custom): single un-retried GET /models
+  let resp: Response;
+  try {
+    resp = await fetch(`${baseUrl}/models`, {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${key}`
+      },
+      signal: AbortSignal.timeout(15_000)
+    });
+  } catch (err) {
+    throw new AiRequestError(
+      502,
+      `Не удалось подключиться к ${baseUrl}: ${err instanceof Error ? err.message : "сетевая ошибка"}`
+    );
+  }
+
+  if (!resp.ok) {
+    const detail = await readErrorSnippet(resp);
+    throw mapHttpStatusToError(resp.status, detail);
+  }
+
+  const data = (await resp.json()) as {
+    data?: { id?: string; owned_by?: string }[];
+  };
+
+  const seen = new Set<string>();
+  const list: AiModelInfo[] = [];
+  for (const item of data.data || []) {
+    const id = String(item.id || "").trim();
+    if (!isTextChatModel(id) || seen.has(id)) continue;
+    seen.add(id);
+    list.push({
+      id,
+      label: RECOMMENDED_LABELS[id] || id,
+      ownedBy: item.owned_by ? String(item.owned_by) : undefined
+    });
+  }
+
+  if (list.length === 0) {
+    throw new AiRequestError(404, "Сервер не вернул доступных текстовых моделей для этого ключа");
+  }
+
+  return { baseUrl, models: sortModels(list) };
+}
+
+function extractMessageText(rawContent: unknown): string {
+  if (typeof rawContent === "string") {
+    return rawContent;
+  }
+  if (Array.isArray(rawContent)) {
+    return rawContent
+      .map((part) => {
+        if (typeof part === "string") return part;
+        if (part && typeof part === "object" && "text" in part) {
+          return String((part as { text?: unknown }).text || "");
+        }
+        return "";
+      })
+      .join("");
+  }
+  return "";
+}
+
+function extractJsonPayload(rawText: string): string {
+  const withoutFences = rawText
+    .replace(/```json\s*/gi, "")
+    .replace(/```\s*/g, "")
+    .trim();
+
+  const firstObj = withoutFences.indexOf("{");
+  const firstArr = withoutFences.indexOf("[");
+  if (firstObj === -1 && firstArr === -1) {
+    return withoutFences;
+  }
+
+  const useArr = firstArr !== -1 && (firstObj === -1 || firstArr < firstObj);
+  const start = useArr ? firstArr : firstObj;
+  const end = useArr ? withoutFences.lastIndexOf("]") : withoutFences.lastIndexOf("}");
+  if (end > start) {
+    return withoutFences.slice(start, end + 1);
+  }
+  return withoutFences;
+}
+
+export async function requestAiJson(opts: {
+  provider: AiProviderType;
+  apiKey: string;
+  baseUrl?: string;
+  model: string;
+  systemPrompt: string;
+  userPrompt: string;
+  timeoutMs?: number;
+}): Promise<string> {
+  const key = (opts.apiKey || "").trim();
+  if (key.length < 6) {
+    throw new AiRequestError(400, "Вставьте API-ключ (минимум 6 символов)");
+  }
+  const model = (opts.model || "").trim();
+  if (!model) {
+    throw new AiRequestError(400, "Выберите модель ИИ перед запуском");
+  }
+
+  const baseUrl = resolveAiBaseUrl(opts.provider, opts.baseUrl);
+  const timeoutMs = opts.timeoutMs ?? 60_000;
+
+  if (opts.provider === "gemini") {
+    let resp: Response;
+    try {
+      resp = await fetch(
+        `${baseUrl}/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: opts.systemPrompt }] },
+            contents: [{ role: "user", parts: [{ text: opts.userPrompt }] }],
+            generationConfig: {
+              temperature: 0.3,
+              responseMimeType: "application/json"
+            }
+          }),
+          signal: AbortSignal.timeout(timeoutMs)
+        }
+      );
+    } catch (err) {
+      throw new AiRequestError(
+        502,
+        `Ошибка сети при запросе к Gemini: ${err instanceof Error ? err.message : "таймаут"}`
+      );
+    }
+
+    if (!resp.ok) {
+      const detail = await readErrorSnippet(resp);
+      throw mapHttpStatusToError(resp.status, detail);
+    }
+
+    const data = (await resp.json()) as {
+      candidates?: { content?: { parts?: { text?: string }[] } }[];
+    };
+    const text = data.candidates?.[0]?.content?.parts?.[0]?.text || "";
+    return extractJsonPayload(text);
+  }
+
+  // OpenAI-compatible chat/completions: intentionally omit reasoning_effort for cross-model compatibility
+  let resp: Response;
+  try {
+    resp = await fetch(`${baseUrl}/chat/completions`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${key}`
+      },
+      body: JSON.stringify({
+        model,
+        temperature: 0.3,
+        messages: [
+          { role: "system", content: opts.systemPrompt },
+          { role: "user", content: opts.userPrompt }
+        ]
+      }),
+      signal: AbortSignal.timeout(timeoutMs)
+    });
+  } catch (err) {
+    throw new AiRequestError(
+      502,
+      `Ошибка сети при обращении к ${baseUrl}: ${err instanceof Error ? err.message : "таймаут"}`
+    );
+  }
+
+  if (!resp.ok) {
+    const detail = await readErrorSnippet(resp);
+    throw mapHttpStatusToError(resp.status, detail);
+  }
+
+  const data = (await resp.json()) as {
+    choices?: { message?: { content?: unknown } }[];
+  };
+  const raw = extractMessageText(data.choices?.[0]?.message?.content);
+  return extractJsonPayload(raw);
+}
+
+function uid8(): string {
+  return crypto.randomUUID().slice(0, 8);
+}
+
+function clampStr(v: unknown, fallback = "", max = 500): string {
+  if (typeof v !== "string") return fallback;
+  return v.trim().slice(0, max);
+}
+
+function clampNum(v: unknown, fallback: number, min = 0, max = 1_000_000_000): number {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(min, Math.min(max, n));
+}
+
+function sanitizeGeneratedSlide(raw: Record<string, unknown>, index: number): Slide {
+  const id = `slide-ai-${uid8()}`;
+  const layout = clampStr(raw.layout, "hero", 30);
+  const rawData =
+    raw.data && typeof raw.data === "object" && !Array.isArray(raw.data)
+      ? (raw.data as Record<string, unknown>)
+      : raw;
+  const speakerNotes = clampStr(raw.speakerNotes, "", 1600);
+  const headline = clampStr(rawData.headline, `Слайд ${index + 1}`, 160);
+
+  if (layout === "anchor") {
+    const data: AnchorData = {
+      eyebrow: clampStr(rawData.eyebrow, "", 60) || undefined,
+      bigValue: clampStr(rawData.bigValue, "01", 32) || "01",
+      headline,
+      subtext: clampStr(rawData.subtext, "", 240) || undefined
+    };
+    return { id, productId: null, layout: "anchor", speakerNotes, data };
+  }
+
+  if (layout === "bento" && Array.isArray(rawData.items) && rawData.items.length > 0) {
+    const items = rawData.items.slice(0, 6).map((it: any, i: number) => ({
+      tag: clampStr(it?.tag, `0${i + 1}`, 24),
+      title: clampStr(it?.title, `Блок ${i + 1}`, 90),
+      value: clampStr(it?.value, "", 40) || undefined,
+      detail: clampStr(it?.detail, "", 220)
+    }));
+    const data: BentoData = {
+      headline,
+      subtitle: clampStr(rawData.subtitle, "", 180) || undefined,
+      spotlightSteps: true,
+      items
+    };
+    return { id, productId: null, layout: "bento", speakerNotes, data };
+  }
+
+  if (layout === "kpi" && Array.isArray(rawData.metrics) && rawData.metrics.length > 0) {
+    const metrics = rawData.metrics.slice(0, 6).map((m: any, i: number) => ({
+      value: clampStr(m?.value, "—", 32),
+      label: clampStr(m?.label, `Метрика ${i + 1}`, 80),
+      delta: clampStr(m?.delta, "", 32)
+    }));
+    const quarters = Array.isArray(rawData.quarters)
+      ? rawData.quarters.slice(0, 6).map((q: any, i: number) => ({
+          label: clampStr(q?.label, `Q${i + 1}`, 20),
+          value: clampNum(q?.value, 50, 0, 100)
+        }))
+      : undefined;
+    const data: KpiGridData = {
+      headline,
+      metrics,
+      summaryText: clampStr(rawData.summaryText, "", 220) || undefined,
+      quarters: quarters && quarters.length > 0 ? quarters : undefined
+    };
+    return { id, productId: null, layout: "kpi", speakerNotes, data };
+  }
+
+  if (layout === "timeline" && Array.isArray(rawData.items) && rawData.items.length > 0) {
+    const items = rawData.items.slice(0, 6).map((it: any, i: number) => ({
+      quarter: clampStr(it?.quarter, `Этап ${i + 1}`, 24),
+      title: clampStr(it?.title, `Шаг ${i + 1}`, 90),
+      detail: clampStr(it?.detail, "", 220),
+      done: typeof it?.done === "boolean" ? it.done : true
+    }));
+    const data: TimelineData = {
+      headline,
+      progressiveSteps: true,
+      items
+    };
+    return { id, productId: null, layout: "timeline", speakerNotes, data };
+  }
+
+  if (layout === "comparison" && Array.isArray(rawData.rows) && rawData.rows.length > 0) {
+    const rows = rawData.rows.slice(0, 6).map((r: any, i: number) => ({
+      metric: clampStr(r?.metric, `Критерий ${i + 1}`, 80),
+      before: clampStr(r?.before, "Было", 90),
+      after: clampStr(r?.after, "Стало", 90),
+      delta: clampStr(r?.delta, "", 40)
+    }));
+    const data: ComparisonData = {
+      headline,
+      beforeTitle: clampStr(rawData.beforeTitle, "До", 60),
+      afterTitle: clampStr(rawData.afterTitle, "После", 60),
+      displayMode: "table",
+      rows
+    };
+    return { id, productId: null, layout: "comparison", speakerNotes, data };
+  }
+
+  if (layout === "summary" && Array.isArray(rawData.goals) && rawData.goals.length > 0) {
+    const goals = rawData.goals.slice(0, 6).map((g: any, i: number) => ({
+      quarter: clampStr(g?.quarter, `Q${i + 1}`, 24),
+      title: clampStr(g?.title, `Цель ${i + 1}`, 90),
+      detail: clampStr(g?.detail, "", 220)
+    }));
+    const data: SummaryNextYearData = {
+      badge: clampStr(rawData.badge, "ИТОГИ И ПЛАНЫ", 40) || undefined,
+      headline,
+      subtitle: clampStr(rawData.subtitle, "", 180),
+      goals,
+      closingNote: clampStr(rawData.closingNote, "Двигаемся дальше", 160)
+    };
+    return { id, productId: null, layout: "summary", speakerNotes, data };
+  }
+
+  if (layout === "quote" && clampStr(rawData.quote, "", 400)) {
+    const data: QuoteData = {
+      eyebrow: clampStr(rawData.eyebrow, "", 60) || undefined,
+      quote: clampStr(rawData.quote, "", 400),
+      author: clampStr(rawData.author, "Спикер", 80),
+      role: clampStr(rawData.role, "", 80) || undefined,
+      company: clampStr(rawData.company, "", 80) || undefined
+    };
+    return { id, productId: null, layout: "quote", speakerNotes, data };
+  }
+
+  if (layout === "columns" && Array.isArray(rawData.columns) && rawData.columns.length > 0) {
+    const columns = rawData.columns.slice(0, 4).map((c: any, i: number) => ({
+      badge: clampStr(c?.badge, "", 32) || undefined,
+      title: clampStr(c?.title, `Колонка ${i + 1}`, 80),
+      metric: clampStr(c?.metric, "", 32) || undefined,
+      points: Array.isArray(c?.points)
+        ? c.points.slice(0, 6).map((p: unknown) => clampStr(p, "", 140)).filter(Boolean)
+        : [],
+      accentTag: clampStr(c?.accentTag, "", 40) || undefined
+    }));
+    const data: ColumnsData = {
+      headline,
+      subtitle: clampStr(rawData.subtitle, "", 180) || undefined,
+      spotlightSteps: true,
+      columns
+    };
+    return { id, productId: null, layout: "columns", speakerNotes, data };
+  }
+
+  if (layout === "funnel" && Array.isArray(rawData.stages) && rawData.stages.length > 0) {
+    const stages = rawData.stages.slice(0, 6).map((s: any, i: number) => ({
+      label: clampStr(s?.label, `Этап ${i + 1}`, 60),
+      value: clampStr(s?.value, "100", 32),
+      percent: clampNum(s?.percent, Math.max(20, 100 - i * 18), 5, 100),
+      conversion: clampStr(s?.conversion, "", 32) || undefined,
+      note: clampStr(s?.note, "", 120) || undefined
+    }));
+    const data: FunnelData = {
+      headline,
+      subtitle: clampStr(rawData.subtitle, "", 180) || undefined,
+      progressiveSteps: true,
+      stages
+    };
+    return { id, productId: null, layout: "funnel", speakerNotes, data };
+  }
+
+  if (layout === "chart" && Array.isArray(rawData.points) && rawData.points.length > 0) {
+    const ct = rawData.chartType;
+    const chartType: "bar" | "line" | "donut" =
+      ct === "line" || ct === "donut" ? ct : "bar";
+    const points = rawData.points.slice(0, 8).map((p: any, i: number) => ({
+      label: clampStr(p?.label, `Точка ${i + 1}`, 40),
+      value: clampNum(p?.value, 10),
+      secondaryValue:
+        p?.secondaryValue !== undefined ? clampNum(p.secondaryValue, 0) : undefined,
+      tag: clampStr(p?.tag, "", 24) || undefined
+    }));
+    const data: ChartData = {
+      headline,
+      subtitle: clampStr(rawData.subtitle, "", 180) || undefined,
+      chartType,
+      unit: clampStr(rawData.unit, "", 20) || undefined,
+      primaryLabel: clampStr(rawData.primaryLabel, "", 40) || undefined,
+      secondaryLabel: clampStr(rawData.secondaryLabel, "", 40) || undefined,
+      points,
+      callout: clampStr(rawData.callout, "", 160) || undefined
+    };
+    return { id, productId: null, layout: "chart", speakerNotes, data };
+  }
+
+  // Fallback / "hero"
+  const highlightsRaw = Array.isArray(rawData.highlights)
+    ? rawData.highlights
+    : Array.isArray(rawData.bullets)
+      ? rawData.bullets
+      : [];
+  const highlights = highlightsRaw
+    .slice(0, 5)
+    .map((h: unknown) => clampStr(h, "", 180))
+    .filter(Boolean);
+
+  const heroData: HeroOverviewData = {
+    badge: clampStr(rawData.badge, "КЛЮЧЕВОЕ", 40) || "КЛЮЧЕВОЕ",
+    headline,
+    lead: clampStr(rawData.lead || rawData.subtitle || rawData.subtext, "", 240),
+    highlights: highlights.length > 0 ? highlights : [headline],
+    progressiveSteps: true
+  };
+  return { id, productId: null, layout: "hero", speakerNotes, data: heroData };
+}
+
+function mergeImprovedSlideData(currentSlide: Slide, nextData: Record<string, unknown>): Slide["data"] {
+  const prev = currentSlide.data as unknown as Record<string, unknown>;
+  const merged: Record<string, unknown> = { ...prev };
+
+  for (const [k, v] of Object.entries(nextData)) {
+    if (v === undefined || v === null) continue;
+    // Preserve media URLs from original slide if AI omitted or emptied them
+    if ((k === "imageUrl" || k === "backgroundImageUrl" || k === "avatarUrl" || k === "mediaUrl") && !v) {
+      continue;
+    }
+    if (Array.isArray(prev[k]) && !Array.isArray(v)) {
+      continue;
+    }
+    merged[k] = v;
+  }
+
+  // Ensure existing gallery item image URLs are never lost
+  if (currentSlide.layout === "gallery" && Array.isArray(prev.items) && Array.isArray(merged.items)) {
+    merged.items = prev.items.map((origItem: any, idx: number) => {
+      const updatedItem = merged.items && Array.isArray(merged.items) ? (merged.items as any[])[idx] : null;
+      return {
+        ...origItem,
+        caption: typeof updatedItem?.caption === "string" ? updatedItem.caption : origItem.caption,
+        tag: typeof updatedItem?.tag === "string" ? updatedItem.tag : origItem.tag
+      };
+    });
+  }
+
+  // Restore any original top-level media URL if accidentally dropped
+  for (const urlKey of ["imageUrl", "backgroundImageUrl", "avatarUrl", "mediaUrl"]) {
+    if (typeof prev[urlKey] === "string" && prev[urlKey] && !merged[urlKey]) {
+      merged[urlKey] = prev[urlKey];
+    }
+  }
+
+  return merged as unknown as Slide["data"];
+}
+
+export async function assistSlidesWithAi(opts: {
+  provider: AiProviderType;
+  apiKey: string;
+  baseUrl?: string;
+  model: string;
+  action: "improve-slide" | "generate-slides";
+  prompt: string;
+  currentSlide?: Slide;
+  deckTitle?: string;
+  productName?: string;
+}): Promise<{ slide?: Slide; slides?: Slide[]; summary?: string }> {
+  const userInstruction = (opts.prompt || "").trim();
+  if (!userInstruction) {
+    throw new AiRequestError(400, "Введите задачу или текст для ИИ");
+  }
+
+  if (opts.action === "improve-slide") {
+    if (!opts.currentSlide) {
+      throw new AiRequestError(400, "Не выбран слайд для улучшения");
+    }
+
+    const systemPrompt = `Ты — опытный редактор и дизайнер бизнес-презентаций.
+Тебе дан один существующий слайд в JSON (layout: "${opts.currentSlide.layout}") и инструкция пользователя.
+Твоя задача: улучшить формулировки, сделать текст более ёмким, структурным и выразительным на русском языке, а также улучшить заметки для суфлёра (speakerNotes).
+СТРОГИЕ ПРАВИЛА:
+1. Не меняй layout и структуру полей объекта data — сохрани все обязательные ключи текущего layout.
+2. Если в слайде есть imageUrl, backgroundImageUrl, avatarUrl, mediaUrl или items[].url — сохрани эти URL без изменений.
+3. Верни ТОЛЬКО валидный JSON-объект без markdown:
+{
+  "data": { ...обновлённые поля data... },
+  "speakerNotes": "обновлённый текст для суфлёра",
+  "summary": "коротко в 1 предложении, что именно улучшено"
+}`;
+
+    const userPrompt = `Презентация: ${opts.deckTitle || "Презентация"}
+Раздел: ${opts.productName || "Общий"}
+Текущий слайд:
+${JSON.stringify({
+  layout: opts.currentSlide.layout,
+  speakerNotes: opts.currentSlide.speakerNotes,
+  data: opts.currentSlide.data
+})}
+
+Задача от пользователя: ${userInstruction}`;
+
+    const rawJson = await requestAiJson({
+      provider: opts.provider,
+      apiKey: opts.apiKey,
+      baseUrl: opts.baseUrl,
+      model: opts.model,
+      systemPrompt,
+      userPrompt
+    });
+
+    let parsed: { data?: Record<string, unknown>; speakerNotes?: string; summary?: string };
+    try {
+      parsed = JSON.parse(rawJson) as {
+        data?: Record<string, unknown>;
+        speakerNotes?: string;
+        summary?: string;
+      };
+    } catch {
+      throw new AiRequestError(502, "Модель вернула некорректный JSON. Попробуйте другую модель или упростите запрос.");
+    }
+
+    const nextData =
+      parsed.data && typeof parsed.data === "object" && !Array.isArray(parsed.data)
+        ? mergeImprovedSlideData(opts.currentSlide, parsed.data)
+        : opts.currentSlide.data;
+
+    const updatedSlide: Slide = {
+      ...opts.currentSlide,
+      speakerNotes:
+        typeof parsed.speakerNotes === "string" && parsed.speakerNotes.trim()
+          ? parsed.speakerNotes.trim()
+          : opts.currentSlide.speakerNotes,
+      data: nextData
+    } as Slide;
+
+    return {
+      slide: updatedSlide,
+      summary: typeof parsed.summary === "string" ? parsed.summary.trim() : "Слайд обновлён"
+    };
+  }
+
+  // action === "generate-slides"
+  const systemPrompt = `Ты — опытный архитектор презентаций. По тексту, плану или тезисам пользователя создай от 1 до 6 нативных слайдов на русском языке.
+Для каждого слайда выбери наиболее подходящий layout и заполни data строго по схеме:
+- "anchor": { "eyebrow"?: string, "bigValue": string, "headline": string, "subtext"?: string }
+- "hero": { "badge": string, "headline": string, "lead": string, "highlights": string[] }
+- "bento": { "headline": string, "subtitle"?: string, "items": [{ "tag"?: string, "title": string, "value"?: string, "detail": string }] }
+- "kpi": { "headline": string, "metrics": [{ "value": string, "label": string, "delta": string }], "summaryText"?: string }
+- "timeline": { "headline": string, "items": [{ "quarter": string, "title": string, "detail": string, "done": boolean }] }
+- "comparison": { "headline": string, "beforeTitle": string, "afterTitle": string, "rows": [{ "metric": string, "before": string, "after": string, "delta": string }] }
+- "summary": { "badge"?: string, "headline": string, "subtitle": string, "goals": [{ "quarter": string, "title": string, "detail": string }], "closingNote": string }
+- "quote": { "eyebrow"?: string, "quote": string, "author": string, "role"?: string }
+- "columns": { "headline": string, "subtitle"?: string, "columns": [{ "badge"?: string, "title": string, "metric"?: string, "points": string[] }] }
+- "funnel": { "headline": string, "subtitle"?: string, "stages": [{ "label": string, "value": string, "percent": number, "conversion"?: string }] }
+- "chart": { "headline": string, "subtitle"?: string, "chartType": "bar"|"line"|"donut", "unit"?: string, "points": [{ "label": string, "value": number }] }
+
+Для каждого слайда обязательно напиши живой текст выступления для ведущего в поле "speakerNotes" (2-4 предложения).
+Верни ТОЛЬКО JSON-объект без markdown:
+{
+  "summary": "краткое описание созданного набора слайдов",
+  "slides": [
+    { "layout": "...", "speakerNotes": "...", "data": { ... } }
+  ]
+}`;
+
+  const userPrompt = `Презентация: ${opts.deckTitle || "Презентация"}
+Раздел: ${opts.productName || "Общий"}
+Запрос и материалы пользователя:
+${userInstruction}`;
+
+  const rawJson = await requestAiJson({
+    provider: opts.provider,
+    apiKey: opts.apiKey,
+    baseUrl: opts.baseUrl,
+    model: opts.model,
+    systemPrompt,
+    userPrompt,
+    timeoutMs: 75_000
+  });
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawJson);
+  } catch {
+    throw new AiRequestError(502, "Модель вернула некорректный JSON. Попробуйте другую модель или повторите запрос.");
+  }
+
+  const rawList: unknown[] = Array.isArray(parsed)
+    ? parsed
+    : parsed && typeof parsed === "object" && Array.isArray((parsed as { slides?: unknown[] }).slides)
+      ? (parsed as { slides: unknown[] }).slides
+      : [];
+
+  if (rawList.length === 0) {
+    throw new AiRequestError(502, "ИИ не вернул ни одного слайда в корректном формате");
+  }
+
+  const slides = rawList
+    .slice(0, 6)
+    .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === "object"))
+    .map((item, idx) => sanitizeGeneratedSlide(item, idx));
+
+  const summary =
+    parsed && typeof parsed === "object" && typeof (parsed as { summary?: unknown }).summary === "string"
+      ? (parsed as { summary: string }).summary.trim()
+      : `Сгенерировано слайдов: ${slides.length}`;
+
+  return { slides, summary };
+}

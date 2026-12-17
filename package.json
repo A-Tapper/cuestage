@@ -1,0 +1,21 @@
+{
+  "name": "cuestage",
+  "version": "1.0.0",
+  "description": "CueStage — Collaborative live presentation studio, stage director console & real-time audience interaction platform",
+  "license": "MIT",
+  "private": true,
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "concurrently -n server,web -c cyan,yellow \"npm run dev -w @annual/server\" \"npm run dev -w @annual/web\"",
+    "build": "npm run build -w @annual/shared && npm run build -w @annual/server && npm run build -w @annual/web",
+    "start": "npm run start -w @annual/server",
+    "typecheck": "npm run typecheck -w @annual/shared && npm run typecheck -w @annual/server && npm run typecheck -w @annual/web"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2",
+    "typescript": "^5.7.3"
+  }
+}
