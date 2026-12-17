@@ -46,7 +46,7 @@ export function QaAudienceWidget({ questions, products, currentProductId, draft,
           onDraft({text:e.target.value, topic:topic ?? currentProductId ?? ""});
         }} placeholder="Что хотите узнать?" />
       <div className="aud-flex">
-        <small>{text.length} / 280</small>
+        <small>{text && cleaned.length < 3 ? "От 3 символов" : text.length+" / 280"}</small>
         <button className="aud-primary" disabled={cleaned.length < 3 || submit.pending}><Send size={17}/>{submit.pending ? "Отправляем…" : "Отправить вопрос"}</button>
       </div>
       {sent && <div role="status" className="aud-helper" data-success="true"><CheckCircle2 size={17}/>Вопрос отправлен</div>}
