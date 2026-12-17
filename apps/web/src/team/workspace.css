@@ -10,10 +10,10 @@
 .ws-title h1 {font-size:clamp(36px,4vw,52px); line-height:1.04; letter-spacing:-.055em; font-weight:700}
 .ws-title a {min-height:44px; font-weight:500; color:var(--violet)}
 .ws-title a:hover {text-decoration:underline}
-.ws-start {display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:clamp(12px,1.7vw,24px); margin-top:30px}
+.ws-start {display:grid; grid-template-columns:1.45fr 1.3fr 1fr 1fr; gap:14px; margin-top:30px}
 .ws-start a {
   display:flex; gap:12px; align-items:center; justify-content:space-between; min-height:112px;
-  padding:14px clamp(16px,1.9vw,28px); border-radius:20px; color:#645e76; background:#f5f4f9;
+  padding:14px clamp(14px,1.4vw,22px); border-radius:20px; color:#645e76; background:#f5f4f9;
   font-size:15px; transition:background .18s;
 }
 .ws-start a:hover {background:#eeedf5}
@@ -22,10 +22,10 @@
 .ws-start a:first-child {background:#5b36df; color:#ebe6ff}
 .ws-start a:first-child:hover {background:#4524be}
 .ws-start a:first-child strong {color:white}
-.ws-start a:last-child {background:#f0ecff}
-.ws-start a:last-child:hover {background:#e7e1ff}
-.ws-start svg {flex:none; color:#fff; background:#ffffff20; padding:10px; width:48px; height:48px; border-radius:50%}
-.ws-start a:nth-child(2) svg {color:var(--violet); background:white; padding:12px}
+.ws-start a:nth-child(2) {background:#f0ecff}
+.ws-start a:nth-child(2):hover {background:#e7e1ff}
+.ws-start svg {flex:none; color:var(--violet); background:white; padding:10px; width:48px; height:48px; border-radius:50%}
+
 .ws-unavailable, .ws-none {display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 18px; border-radius:14px; background:#faf9fc; font-size:15px}
 .ws-unavailable {margin-top:20px}
 .ws-none button,.ws-unavailable button {color:var(--violet); font-weight:500; min-height:44px}
@@ -79,6 +79,7 @@
 .ws-projects li button:hover {color:#ae2145; background:#fff3f6}
 .ws-projects > button {margin:16px auto; display:block}
 @media(max-width:1110px){
+  .ws-start {grid-template-columns:1fr 1fr}
   .ws-design a > div:last-child {display:grid; grid-template-columns:1fr auto; gap:3px}
   .ws-design a > div:last-child > span {grid-column:1}
   .ws-design a > div:last-child > svg {grid-column:2; grid-row:1}
@@ -99,10 +100,11 @@
   .ws-title a {font-size:14px; gap:6px}
   .ws-start {grid-template-columns:1fr 1fr; gap:10px; margin-top:14px}
   .ws-start a {min-height:88px; border-radius:16px; position:relative; padding:14px}
-  .ws-start a:first-child {grid-column:1/-1; padding-inline:18px}
-  .ws-start a:not(:first-child) {align-items:start; flex-direction:column-reverse; gap:12px}
-  .ws-start a:not(:first-child) strong {font-size:16px}
-  .ws-start img {width:48px; height:40px}
+  .ws-start a:nth-child(-n+2) {grid-column:1/-1; padding-inline:18px}
+  .ws-start a:nth-child(2) {min-height:74px}
+  .ws-start a:nth-child(n+3) {align-items:start; flex-direction:column-reverse; gap:6px}
+  .ws-start a:nth-child(n+3) strong {font-size:16px}
+  .ws-start img {width:62px; height:54px}
   .ws-filters label {order:-1; width:100%}
   .ws-filters {gap:10px; margin-bottom:10px}
   .ws-filters button {font-size:14px; padding:0 12px}

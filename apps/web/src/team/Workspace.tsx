@@ -111,9 +111,10 @@ export default function Workspace() {
         <button onClick={() => setUnavailable(false)} aria-label="Закрыть"><X size={19}/></button>
       </div>}
       <nav className="ws-start" aria-label="Новая презентация">
-        <Link to="/local?new=1"><span><strong>Создать</strong>С пустого слайда</span><Plus size={34}/></Link>
-        <Link to="/local?import=1"><span><strong>Открыть файл</strong>Проект .cue.json</span><Upload size={25}/></Link>
-        <Link to="/agent"><span><strong>Начать с агентом</strong>Из ваших материалов</span><img src={artworkUrl("illus/skill")} alt=""/></Link>
+        <Link to="/agent"><span><strong>Начать с агентом</strong>Из заметок, таблиц и отчётов</span><img src={artworkUrl("illus/skill")} alt=""/></Link>
+        <Link to="/studio"><span><strong>Импорт в Studio</strong>PowerPoint (.pptx) или PDF</span><Upload/></Link>
+        <Link to="/local?new=1"><span><strong>Создать</strong>С пустого слайда</span><Plus/></Link>
+        <Link to="/local?import=1"><span><strong>Открыть файл</strong>Проект .cue.json</span><Presentation/></Link>
       </nav>
       {ready && !items.length && templates}
       <section className="ws-projects">
@@ -139,12 +140,12 @@ export default function Workspace() {
           <img src={artworkUrl("illus/prep")} alt=""/>
           <div><h3>Здесь появятся ваши проекты</h3><p>Черновики хранятся в этом браузере. Для работы с командой отправьте копию в Studio.</p></div>
         </div>}
-        <ul>{filtered.slice(0,limit).map(item => {
+        <ul>{filtered.slice(0,limit).map((item,index) => {
           const title = item.title || "Без названия";
-          const recent = item.local && item.id === drafts[0]?.id;
-          return <li key={item.href} className={recent ? "ws-recent" : undefined}>
+          const recent = index === 0 && !search;
+          return <li key={item.href} className={recent && item.local ? "ws-recent" : undefined}>
             <Link to={item.href}>
-              {recent ? <RecentPreview key={item.id} login={login} item={item}/> :
+              {recent && item.local ? <RecentPreview key={item.id} login={login} item={item}/> :
                 <span className="ws-icon" data-local={item.local}><Presentation size={23}/></span>}
               <div className="ws-name">{recent && <small>Продолжить работу</small>}<strong>{title}</strong></div>
               <span>{item.local ? <><Laptop size={16}/>В браузере</> : <><Cloud size={17}/>Studio</>}</span>

@@ -1,7 +1,8 @@
 import { artworkUrl } from "../handoff/artwork";
 import { useEffect, useState } from "react";
-import { Check, Copy, Download, ExternalLink, FileArchive, KeyRound, Radio, RotateCw } from "lucide-react";
-import { Link } from "react-router-dom";
+import { Check, Copy, Download, FileArchive, KeyRound, Radio, RotateCw } from "lucide-react";
+import { AgentFileCheck } from "./AgentFileCheck";
+import "./agentSetup.css";
 import { api, useTeam, type Session } from "./api";
 import type { useTeamSettings } from "./useTeamSettings";
 
@@ -93,12 +94,18 @@ function Connection() {
 export function AgentSetup({s}:{s:ReturnType<typeof useTeamSettings>}) {
   const active = !!s.user?.hasMcpToken;
   const [studio,setStudio] = useState(active);
+  const [client,setClient] = useState("codex");
+  const install = "python3 install.py --client " + client;
   const config = JSON.stringify({command:"node",args:["/путь/к/server.mjs"],env:{CUESTAGE_URL:location.origin}}, null, 2);
   return <div className="ts-agent">
     <div className="ts-hero">
       <div><h1>Подключить агента</h1>
-        <p>Подготовьте черновик из своих материалов или дайте агенту доступ к проектам в Studio.</p></div>
+        <p>Для черновика на компьютере хватит навыка CueStage. Чтобы агент работал с проектами команды, подключите Studio через MCP.</p></div>
       <img src={artworkUrl("illus/skill")} alt=""/>
+    </div>
+    <div className="ag-status" role="status">
+      <Radio size={18}/>
+      {!active ? "MCP · ключ не создан" : s.user?.mcpLastUsedAt ? "MCP · последний запрос " + timestamp.format(s.user.mcpLastUsedAt) : "MCP · ключ создан, запросов пока нет"}
     </div>
     <div className="ts-switch" role="group" aria-label="Режим работы">
       <button aria-pressed={!studio} onClick={() => setStudio(false)}>На компьютере</button>
@@ -108,7 +115,7 @@ export function AgentSetup({s}:{s:ReturnType<typeof useTeamSettings>}) {
       <section><h2>Добавьте навык CueStage</h2>
         <p>Скачайте и распакуйте архив на компьютере с агентом. Для работы с локальным черновиком ключ не нужен.</p>
         <a className="ts-btn ts-primary" download href="/api/team/skill.zip"><Download size={17}/>Скачать навык</a>
-        <details><summary>Как установить навык</summary>
+        <details open><summary>Как установить навык</summary>
           <p>Откройте терминал в распакованной папке рядом с файлом <code>install.py</code>. Выполните одну команду для вашего клиента.</p>
           <p><strong>Codex</strong></p>
           <CopyBox value="python3 install.py --client codex" label="Скопировать для Codex"/>
@@ -124,22 +131,30 @@ export function AgentSetup({s}:{s:ReturnType<typeof useTeamSettings>}) {
         <CopyBox label="Скопировать запрос" value={request}/>
       </section>
       <section><h2>Проверьте черновик</h2>
-        <p>Откройте файл агента в редакторе. Изменения сохранятся в этом браузере.</p>
-        <Link to="/local?import=1" className="ts-btn"><ExternalLink size={17}/>Открыть .cue.json</Link>
+        <AgentFileCheck/>
         <details><summary>Работа без сети</summary>
           <p>Распакуйте архив и выполните <code>python3 start.py</code> в его папке. Шрифты и иллюстрации предназначены для команды.</p>
           <a className="ts-btn" download href="/api/team/brand.zip"><FileArchive size={17}/>Скачать редактор</a>
         </details>
       </section>
     </div> : <div className="ts-steps">
-      <section><h2>Настройте MCP-сервер</h2>
-        <p>Распакуйте архив. Нужен Node.js 22 или новее. В настройках агента создайте сервер CueStage с транспортом <code>stdio</code>.</p>
-        <a className="ts-btn" download href="/api/team/mcp.zip"><Download size={17}/>Скачать MCP-сервер</a>
-        <p>В аргументах замените путь на полный путь к распакованному файлу. Адрес этой Studio уже указан.</p>
-        <CopyBox value={config} label="Скопировать настройки"/>
+      <section><h2>Скачайте навык и MCP-сервер</h2>
+        <p>Выберите клиент на компьютере с macOS или Linux. Понадобятся его командная строка (CLI), Python 3.9+ и Node.js 22+.</p>
+        <div className="ag-client" role="group" aria-label="Клиент агента">
+          <button aria-pressed={client === "codex"} onClick={() => setClient("codex")}>Codex</button>
+          <button aria-pressed={client === "claude"} onClick={() => setClient("claude")}>Claude Code</button>
+        </div>
+        <a className="ts-btn ts-primary" download href="/api/team/agent.zip"><Download size={17}/>Скачать Skill и MCP</a>
+        <p>Распакуйте архив. Откройте терминал в папке с файлом <code>install.py</code>.</p>
+        <details><summary>Другой клиент или ручная настройка</summary>
+          <p>Установите навык по инструкции на вкладке «На компьютере». Распакуйте MCP-сервер и создайте в клиенте сервер CueStage с транспортом <code>stdio</code>. Укажите полный путь к файлу <code>server.mjs</code>.</p>
+          <a className="ts-btn" download href="/api/team/mcp.zip"><Download size={17}/>Скачать MCP-сервер</a>
+          <CopyBox value={config} label="Скопировать настройки"/>
+          <p>Передайте личный ключ через переменную окружения процесса <code>CUESTAGE_TOKEN</code> из хранилища секретов. Пропустите шаг 3.</p>
+        </details>
       </section>
-      <section><h2>Выдайте личный ключ</h2>
-        <p>Агент получит доступ к проектам от вашего имени. Передайте <code>CUESTAGE_TOKEN</code> из хранилища секретов в окружение процесса. Не вставляйте ключ в чат или репозиторий.</p>
+      <section><h2>Подготовьте личный ключ</h2>
+        <p>Агент получит доступ к проектам от вашего имени. Сохраните ключ в хранилище секретов. Не вставляйте его в чат или команду.</p>
         <div className="ts-key">
           <KeyRound size={24}/><div><h3>Личный ключ</h3><p>{active ? s.user?.mcpTokenCreatedAt ?
             "Создан " + timestamp.format(s.user.mcpTokenCreatedAt) : "Ключ действует" : "Ключ не создан"}</p></div>
@@ -153,8 +168,19 @@ export function AgentSetup({s}:{s:ReturnType<typeof useTeamSettings>}) {
           </div>
         </div>
       </section>
+      <section><h2>Запустите установку</h2>
+        <p>Выполните команду в терминале и вставьте ключ только по запросу. Ввод скрыт. Установщик сохранит ключ без шифрования в <code>~/.cuestage/{client}/</code> с доступом только для владельца.</p>
+        <CopyBox key={client} value={install + " --url " + location.origin} label="Скопировать команду установки"/>
+        <p>Установщик проверит доступ к стилям, добавит навык и зарегистрирует сервер в {client === "codex" ? "Codex" : "Claude Code"}.</p>
+        <details key={"help-" + client}><summary>Уже установили или заменили ключ?</summary>
+          <p>Для проверки установки выполните команду из той же папки.</p>
+          <CopyBox value={install + " --check"} label="Скопировать диагностику"/>
+          <p>Если заменили ключ, обновите его в каждом подключённом клиенте. Выберите клиент в первом шаге и выполните команду.</p>
+          <CopyBox value={install + " --renew"} label="Скопировать команду замены"/>
+        </details>
+      </section>
       <section><h2>Проверьте подключение</h2>
-        <p>Перезапустите клиент агента. Проверка отслеживает новые обращения к Studio по вашему ключу.</p>
+        <p>Перезапустите клиент. Нажмите «Проверить подключение», дождитесь начала проверки и отправьте запрос в новом чате. Сверьте список стилей в ответе. Studio видит время обращения по ключу.</p>
         <CopyBox value={checkRequest} label="Скопировать команду"/>
         {active ? <Connection key={s.user?.mcpTokenCreatedAt}/> : <p>Проверка станет доступна после создания ключа.</p>}
         <details><summary>Команды агента</summary>
@@ -166,6 +192,11 @@ export function AgentSetup({s}:{s:ReturnType<typeof useTeamSettings>}) {
             <dt>cuestage_start_broadcast</dt><dd>Запустить эфир по отдельной команде.</dd>
           </dl>
         </details>
+      </section>
+      <section><h2>Соберите первый черновик</h2>
+        <p>Приложите текст или таблицу к сообщению для агента.</p>
+        <CopyBox label="Скопировать запрос" value={request}/>
+        <AgentFileCheck/>
       </section>
     </div>}
   </div>;

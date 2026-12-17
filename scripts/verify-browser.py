@@ -41,6 +41,56 @@ def create_page(browser, mobile=False):
     return page
 
 
+def capture(page, name):
+    # Only test accounts and synthetic projects. Never capture the token or invitation dialogs.
+    directory = os.getenv("CUESTAGE_QA_DIR")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), name
+    if directory:
+        target = Path(directory)
+        target.mkdir(parents=True, exist_ok=True)
+        page.screenshot(path=target / (name + ".png"), full_page=True)
+
+
+def check_agent(page, base):
+    page.goto(base + "/", wait_until="networkidle")
+    capture(page, "01-home")
+    first = page.get_by_role("link", name="Начать с агентом")
+    first.wait_for()
+    assert first.bounding_box()["y"] < page.viewport_size["height"]
+    first.click()
+    page.wait_for_url(base + "/agent")
+    page.get_by_role("heading", name="Подключить агента").wait_for()
+    capture(page, "02-agent")
+    with page.expect_download() as example:
+        click(page, "Скачать пример")
+    with page.expect_file_chooser() as chooser:
+        click(page, "Проверить .cue.json")
+    chooser.value.set_files({"name": "example.cue.json", "mimeType": "application/json",
+                             "buffer": example.value.path().read_bytes()})
+    click(page, "Открыть в редакторе")
+    page.wait_for_url("**/local?id=*")
+    page.locator(".le-name").wait_for()
+    page.set_viewport_size({"width": 354, "height": 740})
+    page.goto(base + "/", wait_until="networkidle")
+    capture(page, "01-home-mobile")
+    page.get_by_role("link", name="Начать с агентом").click()
+    page.wait_for_url(base + "/agent")
+    page.get_by_role("heading", name="Подключить агента").wait_for()
+    capture(page, "02-agent-mobile")
+    click(page, "Studio через MCP")
+    page.get_by_text("python3 install.py --client codex --url " + base, exact=True).wait_for()
+    click(page, "Claude Code")
+    page.get_by_text("python3 install.py --client claude --url " + base, exact=True).wait_for()
+    link = page.get_by_role("link", name="Скачать Skill и MCP")
+    assert link.get_attribute("href") == "/api/team/agent.zip"
+    with page.expect_download() as download:
+        link.click()
+    assert download.value.suggested_filename == "cuestage-agent.zip"
+    assert download.value.failure() is None
+    capture(page, "02-mcp-mobile")
+    page.set_viewport_size({"width": 1440, "height": 900})
+
+
 def check_team(browser, base, entry):
     owner = create_page(browser)
     owner.goto(entry.as_uri(), wait_until="commit")
@@ -53,6 +103,7 @@ def check_team(browser, base, entry):
     owner.get_by_role("button", name="Собрать слайды").wait_for()
     owner.goto(base + "/studio")
     onboard(owner)
+    check_agent(owner, base)
 
     owner.goto(base + "/admin")
     click(owner, "Пригласить")
