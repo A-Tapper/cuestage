@@ -13,7 +13,7 @@ export function EditorDialog({
   title: string;
   close: () => void;
   children: ReactNode;
-  footer: ReactNode;
+  footer?: ReactNode;
   busy?: boolean;
   wide?: boolean;
 }) {
@@ -41,7 +41,7 @@ export function EditorDialog({
         </button>
       </header>
       <div className="le-dialog-body">{children}</div>
-      <footer>{footer}</footer>
+      {footer && <footer>{footer}</footer>}
     </dialog>
   );
 }

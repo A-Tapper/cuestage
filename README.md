@@ -4,6 +4,14 @@
 
 > CueStage — collaborative live presentation studio, stage director console & real-time audience interaction platform (foundation for multi-team SaaS workspaces).
 
+## Локальное демо для команды
+
+Для запуска нужны Node.js 22 или новее и npm. В корне репозитория выполните `npm ci`, `npm run build:team` и `npm run start:team`. При первом запуске откройте файл `data/team-demo/Open CueStage.html` на том же устройстве. Одноразовая ссылка создаёт первого администратора. Не пересылайте файл.
+
+[Сценарий демо и тесты](docs/product/LOCAL-DEMO.md) · [Карта пути продакта и администратора](docs/product/CueStage-journeys.md) · [План работ](docs/product/CueStage-plan.md) · [Навык для личного агента](skills/cuestage/SKILL.md)
+
+Командное демо работает на порту 3010 в отдельной базе. У него своя авторизация по приглашениям. Инструкция по запуску исходной Studio приведена ниже.
+
 ---
 
 ## Ключевые возможности

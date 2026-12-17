@@ -1,3 +1,4 @@
+import { artworkUrl, sampleArt } from "./artwork";
 import { type CSSProperties, type ReactNode } from "react";
 import { Check, ImageIcon } from "lucide-react";
 import type { BentoItem, DesignId, ImageFitMode, Product, Slide } from "@annual/shared";
@@ -84,10 +85,10 @@ function Cover({ story, design, statement }: {story: Story; design: DesignId; st
     {hasArt && <div data-art={artwork} className={"ho-art" + (imageUrl ? " ho-user-art" : "")}>
       <div className="ho-pop">
         <img className={imageUrl ? "" : "ho-float"} alt="" style={{ objectFit: imageFit ?? "contain" }}
-          src={imageUrl || "/brand/" + artwork + ".webp"} />
+          src={imageUrl || artworkUrl(artwork!)} />
       </div>
     </div>}
-    {!statement && design !== "juicy" && <img className="ho-logo ho-up" src="/brand/logo-yellow.png" alt="Т-Мобайл" />}
+    {!statement && design !== "juicy" && <img className="ho-logo ho-up" src={artworkUrl("logo-yellow")} alt={sampleArt ? "CueStage" : "Т-Мобайл"} />}
     <div className="ho-cover-copy" style={{ width: hasArt ? "50%" : "83%" }}>
       <Heading text={headline} badge={badge} lead={lead} large={Math.max(46, titleSize)} />
     </div>
@@ -108,8 +109,8 @@ function StorySlide({ design, slide, stepIndex, story }: Props & {story: Story})
   const active = spotlight && stepIndex > 0 && stepIndex <= items.length ? stepIndex - 1 : -1;
   const reveal = quiz && typeof quizCorrectIndex === "number" && stepIndex > 0;
   const sideArt = imageUrl || (quiz
-    ? design === "juicy" ? "/brand/illus/rehearsal.webp" : "/brand/spot/question.webp"
-    : rows && design === "juicy" && items.length < 5 ? "/brand/illus/prep.webp" : undefined);
+    ? design === "juicy" ? artworkUrl("illus/rehearsal") : artworkUrl("spot/question")
+    : rows && design === "juicy" && items.length < 5 ? artworkUrl("illus/prep") : undefined);
 
   return <div className={"ho-content ho-story" + (quiz ? " ho-quiz" : "") + (dense ? " ho-dense" : "")}>
     <Heading text={headline} badge={badge} lead={lead} />
@@ -160,7 +161,7 @@ function content(props: Props): ReactNode {
       const valueSize = Math.min(design === "brand" ? 370 : 300, (design === "juicy" ? 1540 : 2120) / length);
       return <div className="ho-metric">
         {design === "juicy" && <div className="ho-art">
-          <div className="ho-pop"><img src="/brand/illus/fogger-tamed.webp" alt="" /></div>
+          <div className="ho-pop"><img src={artworkUrl("illus/fogger-tamed")} alt="" /></div>
         </div>}
         <div className="ho-metric-copy">
           <Heading text={d.headline} badge={d.eyebrow || badge}

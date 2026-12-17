@@ -40,18 +40,29 @@ export class InteractiveEngine {
       return;
     }
     if (slide.data.interactiveType === "poll") {
-      this.activePollId = slide.data.interactiveId;
+      this.setActivePoll(slide.data.interactiveId);
     } else if (slide.data.interactiveType === "quiz") {
-      this.activeQuizId = slide.data.interactiveId;
+      this.setActiveQuiz(slide.data.interactiveId);
     }
   }
 
   setActivePoll(pollId: string | null): void {
     this.activePollId = pollId;
+    this.activeQuizId = null;
   }
 
   setActiveQuiz(quizId: string | null): void {
     this.activeQuizId = quizId;
+    this.activePollId = null;
+  }
+
+  lockOthers(keep?: { kind:"poll"|"quiz"; id:string }): void {
+    for(const poll of Object.values(this.poll.getStates())) {
+      if(poll.phase==="open" && !(keep?.kind==="poll" && keep.id===poll.id)) this.poll.setPhase(poll.id,"locked");
+    }
+    for(const quiz of Object.values(this.quiz.getStates())) {
+      if(quiz.phase==="open" && !(keep?.kind==="quiz" && keep.id===quiz.id)) this.quiz.setPhase(quiz.id,"locked");
+    }
   }
 
   getSnapshot(currentSlide: Slide | undefined): InteractiveSnapshot {
@@ -62,8 +73,10 @@ export class InteractiveEngine {
     if (currentSlide?.layout === "interactive") {
       if (currentSlide.data.interactiveType === "poll") {
         slidePollId = currentSlide.data.interactiveId;
+        slideQuizId = null;
       } else {
         slideQuizId = currentSlide.data.interactiveId;
+        slidePollId = null;
       }
     }
 
@@ -72,7 +85,7 @@ export class InteractiveEngine {
       polls: this.poll.getStates(),
       activeQuizId: slideQuizId,
       quizzes: this.quiz.getStates(),
-      leaderboard: this.quiz.getLeaderboard(),
+      leaderboard: this.quiz.getLeaderboard(true),
       qa: qaData.list,
       featuredQaId: qaData.featuredQaId,
       reactionsEnabled: this.reactions.isEnabled()

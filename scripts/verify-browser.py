@@ -90,26 +90,35 @@ def check_team(browser, base, entry):
     for slide in result["deck"]["slides"]:
         assert slide["design"] == "bets" and not slide.get("speakerNotes") and "comment" not in slide
 
-    assert product.request.post(deck_api + "/broadcast/start", data={}).ok
+    assert owner.request.get(deck_api).status == 403
     product.goto(base + "/director/" + deck_id)
+    click(product, "Начать вещание")
+    product.get_by_role("button", name="Остановить вещание").wait_for()
+    product.get_by_role("button", name="Пригласить зрителей").click()
+    viewer_link = product.locator("dialog").get_by_role("link", name="Открыть как зритель")
+    viewer_link.wait_for()
+    assert viewer_link.get_attribute("href") == base + "/join/" + deck_id
+    product.keyboard.press("Escape")
     guest = create_page(browser, mobile=True)
     stage = create_page(browser)
     stage.goto(base + "/stage/" + deck_id)
     guest.goto(base + "/join/" + deck_id, wait_until="networkidle")
     guest.locator("#aud-name").fill("Алексей")
     click(guest, "Войти и участвовать")
-    product.locator("button").filter(has_text="interactive").first.click()
+    product.locator("button[data-layout=interactive]").first.click()
     click(product, "Запустить раунд")
     guest.get_by_text("Ответить можно один раз.").wait_for()
     guest.locator(".aud-options button").nth(1).click()
     product.get_by_text("Ответов: 1", exact=True).first.wait_for()
-    click(product, "Стоп-приём")
-    click(product, "Ответ + Рейтинг")
+    click(product, "Закрыть приём")
+    click(product, "Показать итоги")
     guest.get_by_text("Ваш ответ верный").wait_for()
     guest.get_by_text("Вы на 1-м месте").wait_for()
     assert guest.evaluate("document.documentElement.scrollWidth <= innerWidth")
     stage.get_by_text("100%", exact=True).first.wait_for()
-    assert product.request.post(deck_api + "/broadcast/stop", data={}).ok
+    click(product, "Остановить вещание")
+    product.locator("dialog").get_by_role("button", name="Остановить вещание").click()
+    product.get_by_role("button", name="Начать вещание").wait_for()
     guest.locator(".aud-gate").wait_for()
 
     owner.reload()

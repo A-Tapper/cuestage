@@ -12,6 +12,8 @@ export interface ConnectedSpeakerInfo {
 }
 
 export interface PresentationSnapshot {
+  broadcastLive?: boolean;
+  broadcastStartedAt?: number | null;
   activeDeckId: string;
   currentSlideIndex: number;
   currentStepIndex: number;

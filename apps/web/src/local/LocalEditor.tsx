@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import {
   CheckCheck,
+  MessageSquareText,
+  ListChecks,
+  ArrowRight,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -22,7 +25,16 @@ import {
   Palette,
   RefreshCw,
 } from "lucide-react";
-import { getSlideGuardrailWarnings, toStudioDeck, MOOD_THEME_LIST } from "@annual/shared";
+import { ProjectImport, readLocalProject } from "./ProjectImport";
+import { PresentationCheck } from "./PresentationCheck";
+import { EditorDialog } from "./EditorDialog";
+import {
+  checkPresentation,
+  type PresentationIssue,
+  getSlideGuardrailWarnings,
+  toStudioDeck,
+  MOOD_THEME_LIST,
+} from "@annual/shared";
 import {
   blank,
   demo,
@@ -60,6 +72,8 @@ export default function LocalEditor() {
   const login = team.user?.login || "";
   const navigate = useNavigate();
   const [entry] = useState(() => new URL(window.location.href));
+  const [importing, setImporting] = useState(() => entry.searchParams.get("import") === "1");
+  const [issues, setIssues] = useState<PresentationIssue[]>();
   const [draftId, setDraftId] = useState("");
   const [incoming, setIncoming] = useState<Project>();
   const [reviewMode, setReviewMode] = useState(false);
@@ -95,15 +109,25 @@ export default function LocalEditor() {
   useEffect(() => {
     let alive = true;
     document.title = "CueStage · Локальный редактор";
+    if (importing) return;
     async function openDraft() {
       const q = entry.searchParams;
       const design = q.get("design") as DesignId;
       const fresh = q.get("new") === "1" || !!design || !!bridgeKey;
       const id = fresh ? crypto.randomUUID() : q.get("id") || (await listDrafts(login))[0]?.id || "current";
       const prior = fresh ? undefined : await draft(undefined, login, id);
+      if (!fresh && q.get("id") && !prior) {
+        if (alive) {
+          setNotice(
+            "Такого черновика нет в этом браузере. Откройте сохранённый файл или вернитесь к своим проектам.",
+          );
+          setImporting(true);
+        }
+        return;
+      }
       const approved = team.catalog.enabledPackIds;
       const picked = approved.includes(design) ? design : approved.includes("bets") ? "bets" : approved[0];
-      const example: Project = { ...demo, design: picked };
+      const example: Project = { ...demo, design: q.get("design") === "classic" ? undefined : picked };
       const project = bridgeKey
         ? await readBridge()
         : prior ||
@@ -152,8 +176,22 @@ export default function LocalEditor() {
     };
   }, [project, ready, draftId, login]);
   useEffect(() => {
-    active.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [selected, playing]);
+    function reveal() {
+      const thumb = active.current;
+      const list = thumb?.parentElement;
+      if (!thumb || !list) return;
+      const box = list.getBoundingClientRect();
+      const item = thumb.getBoundingClientRect();
+      const delta = (start: number, end: number) => Math.min(0, start) + Math.max(0, end);
+      list.scrollBy(
+        delta(item.left - box.left, item.right - box.right),
+        delta(item.top - box.top, item.bottom - box.bottom),
+      );
+    }
+    reveal();
+    window.addEventListener("resize", reveal);
+    return () => window.removeEventListener("resize", reveal);
+  }, [selected, playing, ready]);
   useEffect(() => {
     if (!menu) return;
     const close = (e: PointerEvent) => {
@@ -211,7 +249,14 @@ export default function LocalEditor() {
     const list = slides.filter((s) => s.id !== selected);
     commit({ ...project, slides: list }, list[Math.min(index, list.length - 1)].id);
   }
-  function present() {
+  function check(explicit = false) {
+    const result = checkPresentation(toStudioDeck(project, true, false));
+    if (!explicit && !result.length) present();
+    else setIssues(result);
+  }
+  function present(fromStart = false) {
+    setIssues(undefined);
+    if (fromStart) select(0);
     setMenu("");
     setStep(0);
     setPlaying(true);
@@ -238,6 +283,7 @@ export default function LocalEditor() {
   }
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
+      if (document.querySelector("dialog[open]")) return;
       if (e.key === "Escape") {
         if (playing) exit();
         else if (incoming) setIncoming(undefined);
@@ -247,7 +293,7 @@ export default function LocalEditor() {
       if (
         incoming ||
         (e.target as HTMLElement).closest("input,textarea,select,[contenteditable=true],[role=dialog]") ||
-        document.querySelector("dialog[open]")
+        !ready
       )
         return;
       if (!playing && e.key.toLowerCase() === "z" && (e.metaKey || e.ctrlKey)) {
@@ -281,16 +327,30 @@ export default function LocalEditor() {
     };
   });
 
-  function replace(p: Project) {
-    if (!window.confirm("Открыть другой проект вместо текущего? Предыдущий можно вернуть кнопкой отмены."))
-      return;
+  async function openCopy(p: Project) {
     const id = crypto.randomUUID();
+    try {
+      await draft(p, login, id);
+    } catch {
+      throw new Error("Не удалось сохранить новый черновик. Проверьте доступное место в браузере.");
+    }
+    saved.current = p;
     setDraftId(id);
+    setReady(true);
+    setStatus("Сохранено локально");
+    setImporting(false);
     navigate(entry.pathname + "?id=" + id, { replace: true });
-    commit(p, p.slides[0].id);
+    undo.current = [];
+    redo.current = [];
+    setRev(start(p));
     setTab("Слайд");
     setNotice("");
   }
+  function replace(p: Project) {
+    setMenu("");
+    void openCopy(p).catch((e) => setNotice(message(e)));
+  }
+  if (importing) return <ProjectImport open={openCopy} notice={notice} />;
   if (!ready) return <main className="le-loading">{status}</main>;
   if (playing)
     return (
@@ -317,6 +377,7 @@ export default function LocalEditor() {
   const styleName = project.design
     ? team.catalog.packs.find((p) => p.id === project.design)?.name
     : MOOD_THEME_LIST.find((t) => t.id === project.theme)?.name;
+  const comments = slides.map((s, i) => ({ ...s, i })).filter((s) => s.comment.trim());
   const notes = (
     <label className="le-notes">
       <span>
@@ -389,7 +450,16 @@ export default function LocalEditor() {
                 <Download />
                 Скачать проект
               </button>
-              <button onClick={() => replace(structuredClone(demo))}>
+              <button
+                onClick={() =>
+                  replace({
+                    ...structuredClone(demo),
+                    design: team.catalog.enabledPackIds.includes("bets")
+                      ? "bets"
+                      : team.catalog.enabledPackIds[0],
+                  })
+                }
+              >
                 <Monitor />
                 Открыть демопример
               </button>
@@ -405,18 +475,11 @@ export default function LocalEditor() {
               e.target.value = "";
               if (!f) return;
               try {
-                if (f.size > 100 * 1024 * 1024) {
-                  setTab("Слайд");
-                  setNotice("Файл больше 100 МБ.");
-                  return;
-                }
-                const parsed = projectSchema.safeParse(JSON.parse(await f.text()));
-                if (!parsed.success) throw new Error();
-                if (reviewMode) setIncoming(parsed.data);
-                else replace(parsed.data);
-              } catch {
-                setTab("Слайд");
-                setNotice("Проверьте формат файла. Поддерживаются проекты CueStage Local версии 1.");
+                const parsed = await readLocalProject(f);
+                if (reviewMode) setIncoming(parsed);
+                else await openCopy(parsed);
+              } catch (e) {
+                setNotice(message(e));
               }
             }}
           />
@@ -454,7 +517,7 @@ export default function LocalEditor() {
           </button>
           <ExportButton getDeck={() => toStudioDeck(project, true, false)} />
           {team.teamMode && <SendButton project={project} />}
-          <button className="le-button le-play" onClick={present}>
+          <button className="le-button le-play" onClick={() => check()}>
             <Play size={15} fill="currentColor" />
             Показ
           </button>
@@ -520,6 +583,15 @@ export default function LocalEditor() {
                 <span>{styleName}</span>
               </button>
               <button
+                className="le-icon le-verify"
+                onClick={() => check(true)}
+                title="Проверить презентацию"
+                aria-label="Проверить презентацию"
+              >
+                <ListChecks />
+                <span>Проверить</span>
+              </button>
+              <button
                 className="le-icon"
                 title="Переместить вверх"
                 disabled={!index}
@@ -568,8 +640,9 @@ export default function LocalEditor() {
               aria-pressed={tab === t}
               onClick={() => setTab(t)}
             >
+              {t === "Агент" && <MessageSquareText size={15} />}
               {t}
-              {t === "Агент" && page.comment && " •"}
+              {t === "Агент" && comments.length > 0 && <span>{comments.length}</span>}
             </button>
           ))}
         </div>
@@ -613,20 +686,37 @@ export default function LocalEditor() {
               <label className="le-field">
                 <span>Комментарий к слайду {index + 1}</span>
                 <textarea
-                  rows={6}
+                  rows={4}
                   value={page.comment}
-                  placeholder="Что поменять, а что оставить?"
+                  placeholder="Например, сравни с прошлым кварталом и сохрани заголовок"
                   onChange={(e) => edit({ ...page, comment: e.target.value })}
                 />
               </label>
-              <p>
-                Скачайте проект и передайте файл своему агенту. Комментарии, заметки и изображения войдут в
-                файл. Автоматической отправки нет.
-              </p>
-              <button className="le-button" onClick={() => download(project)}>
-                <Download />
-                Скачать .cue.json
+              {comments.length > 0 && (
+                <div className="le-comments">
+                  <strong>Все комментарии</strong>
+                  {comments.map((s) => (
+                    <button
+                      type="button"
+                      key={s.id}
+                      onClick={() => select(s.i)}
+                      aria-current={s.id === selected}
+                    >
+                      <span>{s.i + 1}</span>
+                      <span>{s.comment}</span>
+                      <ArrowRight size={14} />
+                    </button>
+                  ))}
+                </div>
+              )}
+              <button className="le-button le-play" onClick={() => download(project)}>
+                <Download /> Скачать .cue.json
               </button>
+              <p>
+                Передайте файл агенту в своём чате. Внутри будут слайды, заметки, изображения и комментарии.
+              </p>
+              <h2>Ответ агента</h2>
+              <p>Выберите полученный файл и отметьте правки, которые хотите принять.</p>
               {bridgeKey && (
                 <button
                   className="le-button"
@@ -656,6 +746,47 @@ export default function LocalEditor() {
           )}
         </div>
       </aside>
+      {issues && (
+        <EditorDialog
+          title="Перед показом"
+          close={() => setIssues(undefined)}
+          footer={
+            <>
+              <button className="le-button" onClick={() => setIssues(undefined)}>
+                К правкам
+              </button>
+              {!issues.some((i) => i.severity === "error") && (
+                <>
+                  {index > 0 && (
+                    <button className="le-button" onClick={() => present(true)}>
+                      С начала
+                    </button>
+                  )}
+                  <button className="le-button le-play" onClick={() => present()}>
+                    <Play />
+                    {index > 0 ? "Со слайда " + (index + 1) : "Начать показ"}
+                  </button>
+                </>
+              )}
+            </>
+          }
+        >
+          {issues.length > 0 ? (
+            <PresentationCheck
+              issues={issues}
+              ids={slides.map((s) => s.id)}
+              jump={(id) => {
+                select(slides.findIndex((s) => s.id === id));
+                setTab("Слайд");
+                setIssues(undefined);
+              }}
+            />
+          ) : (
+            <p>Готово к показу. Проверено слайдов — {slides.length}.</p>
+          )}
+          <p className="le-hint">Стрелки переключают слайды и шаги. Esc завершает показ.</p>
+        </EditorDialog>
+      )}
       {incoming && (
         <ReviewDialog
           current={project}

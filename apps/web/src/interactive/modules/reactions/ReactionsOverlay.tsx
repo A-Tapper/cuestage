@@ -4,7 +4,7 @@ export function ReactionsOverlay() {
   const reactions = usePresentationStore((s) => s.reactions);
 
   return (
-    <div className="absolute right-12 bottom-[72px] w-[220px] h-[240px] pointer-events-none z-20 overflow-hidden">
+    <div className="absolute right-[322px] bottom-[36px] w-[220px] h-[240px] pointer-events-none z-20 overflow-hidden">
       {reactions.map((r) => (
         <span
           key={r.id}

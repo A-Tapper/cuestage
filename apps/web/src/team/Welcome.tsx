@@ -1,3 +1,4 @@
+import { artworkUrl } from "../handoff/artwork";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { designArt } from "../handoff/coverArt";
 import { NotebookPen, ArrowRight, Check, ChevronLeft, ChevronRight, Eye, EyeOff, FileSpreadsheet, LogOut, Play, X } from "lucide-react";
@@ -12,9 +13,9 @@ type WelcomeProps = {
   session: Session;
   invite: string;
   bootstrap: string;
-  onUser(user: TeamUser): Promise<void>;
+  onUser(user: TeamUser, allowed?:DesignId[]): Promise<DesignId[]>;
   replay: boolean;
-  onFinish(): void;
+  onFinish(style?:DesignId | "classic", unavailable?:boolean): void;
 };
 
 const chart = demo.slides.find(s => s.kind === "chart")!;
@@ -31,7 +32,7 @@ function AuthArt() {
         <path d="M512 154q0 28-28 28 28 0 28 28 0-28 28-28-28 0-28-28M115 275q0 16-16 16 16 0 16 16 0-16 16-16-16 0-16-16" fill="#ffdf4d"/>
         <path d="M192 18q0 20-20 20 20 0 20 20 0-20 20-20-20 0-20-20M487 360q0 14-14 14 14 0 14 14 0-14 14-14-14 0-14-14" fill="white"/>
       </svg>
-      <img src="/brand/illus/skill.webp" alt=""/>
+      <img src={artworkUrl("illus/skill")} alt=""/>
       <div className="cw-art-chart">
         <b>Конверсия</b>
         <div>{chart.points.map(p => <i key={p.label} style={{height:(p.value-14)*9+"%"}}/>)}</div>
@@ -71,7 +72,7 @@ function SignIn({session, invite, bootstrap, onUser}: WelcomeProps) {
     try {
       const next = await api<Session>("/api/auth/" + endpoint, "POST", body);
       if (!next.user) throw new Error("Попробуйте войти ещё раз.");
-      await onUser(next.user);
+      await onUser(next.user,next.enabledPackIds);
     } catch (e) {
       setError(e instanceof TypeError ? "Не удалось связаться с сервером. Проверьте соединение." : message(e));
     } finally { setPending(false); }
@@ -81,11 +82,14 @@ function SignIn({session, invite, bootstrap, onUser}: WelcomeProps) {
     <div className="cw-login-main">
       <Logo/>
       <form onSubmit={submit}>
-        <img className="cw-mascot" alt="" src="/brand/illus/skill.webp"/>
+        <img className="cw-mascot" alt="" src={artworkUrl("illus/skill")}/>
         <h1>{title}</h1>
         <p>{invite ? "Придумайте пароль, чтобы присоединиться к команде." : creating
           ? "Создайте профиль администратора. Позже вы сможете пригласить коллег."
           : "Используйте логин и пароль вашей команды."}</p>
+        {invite && session.user && <div className="cw-switch-user">
+          Сейчас вы вошли как <strong>@{session.user.login}</strong>. После принятия приглашения откроется новый профиль.
+        </div>}
         {creating && !bootstrap && <label>Ключ настройки
           <input type="password" autoComplete="off" name="token" placeholder="Ключ из терминала" required/>
         </label>}
@@ -109,7 +113,7 @@ function SignIn({session, invite, bootstrap, onUser}: WelcomeProps) {
         {error && <div role="alert">{error}</div>}
         <button className="cw-primary" disabled={pending}>{pending ? "Открываем…" : invite ?
           "Принять приглашение" : creating ? "Создать профиль" : "Войти"}<ArrowRight size={19}/></button>
-        {invite ? <a className="cw-login-link" href="/">Вернуться ко входу</a> :
+        {invite ? <a className="cw-login-link" href="/">{session.user ? "Остаться в своём профиле" : "Вернуться ко входу"}</a> :
           !creating && <small>Нет доступа? Попросите администратора прислать приглашение.</small>}
       </form>
     </div>
@@ -131,7 +135,7 @@ function ChartData() {
   </div>;
 }
 
-function Lesson({onUser, replay, onFinish, user}: WelcomeProps & {user:TeamUser}) {
+function Lesson({session, onUser, replay, onFinish, user}: WelcomeProps & {user:TeamUser}) {
   const {logout} = useTeam();
   const [repeatStep, setRepeatStep] = useState(0);
   const step = replay ? repeatStep : user.onboarding.completedSteps.length;
@@ -142,14 +146,18 @@ function Lesson({onUser, replay, onFinish, user}: WelcomeProps & {user:TeamUser}
   const [playing, setPlaying] = useState(false);
   const [answer, setAnswer] = useState<number>();
   const choiceKey = "cuestage:demo:" + user.login;
-  const [design, setDesign] = useState<DesignId | undefined>(() => {
-    if (step === 2) {
-      try { return DESIGN_IDS.find(id => id === sessionStorage.getItem(choiceKey)) ?? demo.design; }
-      catch { return demo.design; }
-    }
+  const allowed = session.enabledPackIds ?? [...DESIGN_IDS];
+  const styles = allowed.length ? DESIGN_PACKS.filter(p => allowed.includes(p.id)) :
+    [{id:"classic" as const, name:"Стандартный"}];
+  const [selection, setDesign] = useState<DesignId | "classic" | undefined>(() => {
+    if (step !== 2) return;
+    try { return styles.find(s => s.id === sessionStorage.getItem(choiceKey))?.id; }
+    catch { return undefined; }
   });
+  const design = styles.find(s => s.id === selection)?.id;
+  const style = styles.find(s => s.id === design) ?? styles[0];
   const heading = useRef<HTMLHeadingElement>(null);
-  const project = {...demo, design: design ?? "juicy" as const};
+  const project = {...demo, design:style.id === "classic" ? undefined : style.id};
   const building = step === 0 && built > 0 && built < count;
   const stage = step === 2 && playing;
   const question = stage && index === quizIndex;
@@ -168,7 +176,7 @@ function Lesson({onUser, replay, onFinish, user}: WelcomeProps & {user:TeamUser}
     return () => window.clearTimeout(id);
   }, [building, built]);
 
-  async function advance() {
+  async function advance(openCopy=false) {
     if (disabled) return;
     if (step === 0 && !built) {
       setBuilt(matchMedia("(prefers-reduced-motion: reduce)").matches ? count : 1);
@@ -179,14 +187,18 @@ function Lesson({onUser, replay, onFinish, user}: WelcomeProps & {user:TeamUser}
     setBusy(true);
     setError("");
     try {
+      let currentPacks = allowed;
       if (!replay) {
         if (step === 1 && design) {
           try { sessionStorage.setItem(choiceKey,design); } catch { /* The demo also works without browser storage. */ }
         }
         const result = await api<{user:TeamUser}>("/api/onboarding/progress","POST",{step:step + 1});
-        await onUser(result.user);
+        currentPacks = await onUser(result.user);
       }
-      if (step === 2) onFinish();
+      if (step === 2) {
+        const available = style.id === "classic" || currentPacks.includes(style.id);
+        onFinish(openCopy && available ? style.id : undefined, openCopy && !available);
+      }
       else {
         if (replay) setRepeatStep(step + 1);
         setIndex(0);
@@ -213,13 +225,14 @@ function Lesson({onUser, replay, onFinish, user}: WelcomeProps & {user:TeamUser}
   const intro = step === 0 ? built === count ?
     "Шесть слайдов готовы. Откройте миниатюру, чтобы проверить результат." :
     "Возьмём учебные данные о регистрации. Посмотрим, как из них получатся график, выводы и квиз." :
-    step === 1 ? "Выберите стиль и сравните, как выглядят те же шесть слайдов." :
+    step === 1 ? styles.length < 2 ? "Примените доступный стиль ко всем шести слайдам." :
+    "Выберите стиль и сравните, как выглядят те же шесть слайдов." :
     "Переключайте слайды кнопками или стрелками на клавиатуре. Цифры на графике пригодятся для квиза.";
 
   const preview = <div className="cw-stage" key={design + "-" + index}>
     <Preview project={project} index={index} small={!stage} step={question && answer !== undefined ? 1 : 0}/>
   </div>;
-  const button = <button className="cw-primary" disabled={disabled} onClick={() => void advance()}>
+  const button = <button className={stage && finalSlide ? "cw-return" : "cw-primary"} disabled={disabled} onClick={() => void advance()}>
     {step === 2 && !playing && <Play size={18} fill="currentColor"/>}{action}
     {!(step === 2 && !playing) && <ArrowRight size={19}/>}
   </button>;
@@ -237,7 +250,11 @@ function Lesson({onUser, replay, onFinish, user}: WelcomeProps & {user:TeamUser}
     {stage ? <section className="cw-player">
       <h1 ref={heading} tabIndex={-1} className="sr-only">Показ презентации</h1>
       {preview}
-      {!question && <div className="cw-notes"><strong><NotebookPen size={17}/>Заметки спикера</strong>{project.slides[index].notes}</div>}
+      {finalSlide && <div className="cw-finish">
+        <div><h2>Демо пройдено</h2><p>Откройте копию в стиле «{style.name}», чтобы заменить учебные данные своими.</p></div>
+        <button className="cw-primary" disabled={busy} onClick={() => void advance(true)}>Открыть в редакторе<ArrowRight size={18}/></button>
+      </div>}
+      {!question && !finalSlide && <div className="cw-notes"><strong><NotebookPen size={17}/>Заметки спикера</strong>{project.slides[index].notes}</div>}
       {question && <div className="cw-quiz">
         <h2>{quiz.title}</h2>
         <div>{quiz.choices.map((choice, i) => <button key={choice} aria-pressed={answer === i}
@@ -253,7 +270,7 @@ function Lesson({onUser, replay, onFinish, user}: WelcomeProps & {user:TeamUser}
       {error && <div role="alert">{error}</div>}
     </section> : <section className="cw-tutorial">
       <div className="cw-description">
-        <span>Шаг {step + 1} из 3</span>
+        <span>Шаг {step + 1} из 3{building && " · Слайд " + built + " из " + count}</span>
         <h1 ref={heading} tabIndex={-1}>{titles[step]}</h1>
         <p aria-live="polite">{intro}</p>
       </div>
@@ -271,8 +288,8 @@ function Lesson({onUser, replay, onFinish, user}: WelcomeProps & {user:TeamUser}
       </div>
       <div className="cw-actions">
         {step === 1 && <div role="group" aria-label="Выберите стиль" className="cw-designs">
-          {DESIGN_PACKS.map(pack => <button aria-pressed={design === pack.id} key={pack.id} disabled={busy} onClick={() => setDesign(pack.id)}>
-            <img src={"/brand/" + designArt[pack.id] + ".webp"} alt=""/>{pack.name}
+          {styles.map(pack => <button aria-pressed={design === pack.id} key={pack.id} disabled={busy} onClick={() => setDesign(pack.id)}>
+            <img src={artworkUrl((pack.id === "classic" ? "illus/prep" : designArt[pack.id]))} alt=""/>{pack.name}
             {design === pack.id ? <Check size={20}/> : <ChevronRight size={18}/>}
           </button>)}
         </div>}

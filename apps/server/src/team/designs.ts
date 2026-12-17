@@ -40,7 +40,7 @@ export class DesignRegistry {
     private readonly teamMode: boolean,
   ) {}
 
-  private enabledPackIds(): DesignId[] {
+  enabledPackIds(): DesignId[] {
     const allIds = DESIGN_PACKS.map(({ id }) => id);
     return this.teamMode ? this.db.getKv("team:enabled-design-packs", allIds) : allIds;
   }

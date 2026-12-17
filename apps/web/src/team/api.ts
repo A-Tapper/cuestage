@@ -15,12 +15,17 @@ export type TeamUser = {
   active: boolean;
   pending: boolean;
   hasMcpToken: boolean;
+  mcpLastUsedAt: number | null;
+  mcpTokenCreatedAt: number | null;
+  inviteExpiresAt: number | null;
   onboarding: { completedSteps: number[]; complete: boolean };
 };
-export type Session = { teamMode: boolean; user: TeamUser | null; bootstrapAvailable: boolean };
+export type Session = { enabledPackIds?: DesignId[]; teamMode: boolean; user: TeamUser | null; bootstrapAvailable: boolean };
 export type Preset = {
   shared?: boolean;
   packVersion?: string;
+  description?: string;
+  updatedAt?: string;
   id: string;
   name: string;
   packId: DesignId;
@@ -60,20 +65,26 @@ export function inviteUrl(token: string) {
   return location.origin + "/#invite=" + encodeURIComponent(token);
 }
 
+// Keep the same request ID on a transport retry. A later explicit publication creates
+// a fresh private copy, even if the author edited the previous copy online.
+const pendingPublications = new Map<string, string>();
+
 export async function sendProject(project: LocalProject, includeNotes = false) {
   const config = toStudioDeck(project, includeNotes);
   const bytes = new TextEncoder().encode(JSON.stringify(config));
   const digest = await crypto.subtle.digest("SHA-256", bytes);
-  const requestId =
-    "local-" +
-    Array.from(new Uint8Array(digest))
+  const fingerprint = Array.from(new Uint8Array(digest))
       .map((v) => v.toString(16).padStart(2, "0"))
       .join("");
-  return api<{ deck: { id: string } }>("/api/studio/decks/import-json", "POST", {
+  const requestId = pendingPublications.get(fingerprint) ?? "local-" + crypto.randomUUID();
+  pendingPublications.set(fingerprint,requestId);
+  const response = await api<{ deck: { id: string } }>("/api/studio/decks/import-json", "POST", {
     config,
     isPublic: false,
     requestId,
   });
+  pendingPublications.delete(fingerprint);
+  return response;
 }
 export function downloadFile(blob: Blob, name: string) {
   const a = document.createElement("a");

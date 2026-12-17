@@ -1,6 +1,22 @@
+import { artworkUrl } from "../handoff/artwork";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { Copy, Download, FileUp, Globe, Lock, MoreHorizontal, Plus, Presentation, Radio, Search, Share2, Trash2, Upload, X } from "lucide-react";
+import {
+  Copy,
+  Download,
+  FileUp,
+  Globe,
+  Lock,
+  MoreHorizontal,
+  Plus,
+  Presentation,
+  Radio,
+  Search,
+  Share2,
+  Trash2,
+  Upload,
+  X,
+} from "lucide-react";
 import { toStudioDeck, type DeckSummary, type DesignId } from "@annual/shared";
 import { HandoffSlide } from "../handoff/HandoffSlide";
 import { downloadFile, message, useTeam } from "./api";
@@ -8,215 +24,471 @@ import { Logo, TeamHeader } from "./Logo";
 import "./studio-dashboard.css";
 
 type Filter = "all" | "mine" | "shared" | "public";
-type Request = {kind:"new"; design?:DesignId} | {kind:"pptx"} | {kind:"json";file:File} | {kind:"copy"; deck:DeckSummary};
+type Request =
+  | { kind: "new"; design?: DesignId }
+  | { kind: "pptx" }
+  | { kind: "json"; file: File }
+  | { kind: "copy"; deck: DeckSummary };
 interface Props {
   login: string;
   logout: () => void;
-  headers: Record<string,string>;
+  headers: Record<string, string>;
   decks: DeckSummary[];
   loading: boolean;
+  listError: string;
   filter: Filter;
-  setFilter: (value:Filter) => void;
+  setFilter: (value: Filter) => void;
   query: string;
-  setQuery: (s:string) => void;
-  title:string;
-  setTitle:(s:string) => void;
-  isPublic:boolean;
-  setPublic:(b:boolean) => void;
-  reload:() => Promise<void>;
-  openDeck:(id:string, pptx:boolean) => void;
-  share:(deck:DeckSummary) => void;
-  broadcast:(deck:DeckSummary) => void;
-  fileRef:React.RefObject<HTMLInputElement | null>;
+  setQuery: (s: string) => void;
+  title: string;
+  setTitle: (s: string) => void;
+  isPublic: boolean;
+  setPublic: (b: boolean) => void;
+  reload: () => Promise<void>;
+  openDeck: (id: string, pptx: boolean) => void;
+  share: (deck: DeckSummary) => void;
+  broadcast: (deck: DeckSummary) => void;
+  fileRef: React.RefObject<HTMLInputElement | null>;
 }
 
-const date = new Intl.DateTimeFormat("ru", {day:"numeric",month:"short",year:"numeric"});
-const filters = [["all","Все"],["mine","Мои"],["shared","Доступны мне"],["public","Открытые"]] as const;
-const labels = {new:"Новая презентация", copy:"Копия презентации", pptx:"Импорт из PowerPoint или PDF", json:"Импорт из JSON"};
+const date = new Intl.DateTimeFormat("ru", { day: "numeric", month: "short", year: "numeric" });
+const filters = [
+  ["all", "Все"],
+  ["mine", "Мои"],
+  ["shared", "Доступны мне"],
+  ["public", "Открытые"],
+] as const;
+const labels = {
+  new: "Новая презентация",
+  copy: "Копия презентации",
+  pptx: "Импорт из PowerPoint или PDF",
+  json: "Импорт из JSON",
+};
 
-function starter(title:string,design:DesignId) {
-  return toStudioDeck({format:"cuestage-local-1", title, design, theme:"royal-violet", slides:[{
-    kind:"story", id:"cover", designLayout:"cover", title, body:"", items:[], notes:"", comment:""
-  }]});
-}
-
-export function StudioDashboard(props:Props) {
-  const {catalog,teamMode,user} = useTeam();
-  const packs = catalog.packs.filter(pack=>catalog.enabledPackIds.includes(pack.id));
-  const [request,setRequest] = useState<Request|null>(null);
-  const [busy,setBusy] = useState(false);
-  const [error,setError] = useState("");
-  const [actions,setActions] = useState<string|null>(null);
-  const dialog = useRef<HTMLDialogElement>(null);
-  const {headers,login,filter,setFilter,query,setQuery,decks,title,setTitle,isPublic,setPublic} = props;
-  const chosen = request?.kind === "new" ? request.design : undefined;
-  const filtered = decks.filter(d => {
-    if(filter === "mine" && d.ownerLogin !== login) return false;
-    if(filter === "shared" && (d.ownerLogin === login || !d.sharedWith.includes(login))) return false;
-    if(filter === "public" && !d.isPublic) return false;
-    return [d.title,d.subtitle,d.ownerLogin].some(s => s.toLowerCase().includes(query.trim().toLowerCase()));
+function starter(title: string, design: DesignId) {
+  return toStudioDeck({
+    format: "cuestage-local-1",
+    title,
+    design,
+    theme: "royal-violet",
+    slides: [
+      {
+        kind: "story",
+        id: "cover",
+        designLayout: "cover",
+        title,
+        body: "",
+        items: [],
+        notes: "",
+        comment: "",
+      },
+    ],
   });
+}
+
+export function StudioDashboard(props: Props) {
+  const { catalog, teamMode, user } = useTeam();
+  const packs = catalog.packs.filter((pack) => catalog.enabledPackIds.includes(pack.id));
+  const [request, setRequest] = useState<Request | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [actions, setActions] = useState<string | null>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const { headers, login, filter, setFilter, query, setQuery, decks, title, setTitle, isPublic, setPublic } =
+    props;
+  const chosen = request?.kind === "new" ? request.design : undefined;
+  const filtered = [...decks]
+    .sort((a, b) => b.updatedAt - a.updatedAt)
+    .filter((d) => {
+      if (filter === "mine" && d.ownerLogin !== login) return false;
+      if (filter === "shared" && (d.ownerLogin === login || !d.sharedWith.includes(login))) return false;
+      if (filter === "public" && !d.isPublic) return false;
+      return [d.title, d.subtitle, d.ownerLogin].some((s) =>
+        s.toLowerCase().includes(query.trim().toLowerCase()),
+      );
+    });
 
   useEffect(() => {
     document.title = "Studio · CueStage";
-    const close = (event:Event) => {
+    const close = (event: Event) => {
       if (!(event.target as Element)?.closest(".sd-actions")) setActions(null);
     };
-    const escape = (event:KeyboardEvent) => { if(event.key === "Escape") setActions(null); };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setActions(null);
+    };
     document.addEventListener("pointerdown", close);
     document.addEventListener("focusin", close);
     document.addEventListener("keydown", escape);
     return () => {
-      document.removeEventListener("pointerdown",close);
-      document.removeEventListener("focusin",close);
-      document.removeEventListener("keydown",escape);
+      document.removeEventListener("pointerdown", close);
+      document.removeEventListener("focusin", close);
+      document.removeEventListener("keydown", escape);
     };
   }, []);
 
   function begin(action: Request) {
-    setError(""); setActions(null); setRequest(action); setPublic(false);
-    setTitle(action.kind === "copy" ? action.deck.title+" (копия)" : "");
+    setError("");
+    setActions(null);
+    setRequest(action);
+    setPublic(false);
+    setTitle(action.kind === "copy" ? action.deck.title + " (копия)" : "");
     dialog.current?.showModal();
+    requestAnimationFrame(() => dialog.current?.querySelector<HTMLInputElement>("input[type=text]")?.focus());
   }
   function close() {
     if (busy) return;
     dialog.current?.close();
-    setRequest(null); setError(""); setPublic(false); setTitle("");
+    setRequest(null);
+    setError("");
+    setPublic(false);
+    setTitle("");
   }
 
   async function create() {
     if (!request || busy) return;
-    setBusy(true); setError("");
+    setBusy(true);
+    setError("");
     try {
       const name = title.trim() || labels[request.kind];
-      const config = chosen ? starter(name,chosen) : request.kind === "json" ? JSON.parse(await request.file.text()) : undefined;
-      if (request.kind === "json" && (!config || !Array.isArray(config.slides))) {
+      if (request.kind === "json" && request.file.size > 65 * 1024 ** 2)
+        throw new Error("Выберите файл до 65 МБ.");
+      const config = chosen
+        ? starter(name, chosen)
+        : request.kind === "json"
+          ? JSON.parse(await request.file.text())
+          : undefined;
+      if (config?.format === "cuestage-local-1")
+        throw new Error("Это локальный проект .cue.json. Откройте его в браузере, затем нажмите «В Studio».");
+      if (
+        request.kind === "json" &&
+        (!config ||
+          !Array.isArray(config.slides) ||
+          config.slides.some(
+            (s: unknown) => typeof s !== "object" || !s || !("layout" in s) || !("data" in s),
+          ))
+      ) {
         throw new Error("Выберите презентацию Studio в формате JSON.");
       }
-      const response = await fetch("/api/studio/decks"+(config ? "/import-json" : ""), {
-        method:"POST", headers:{"Content-Type":"application/json",...headers},
-        body: JSON.stringify(config ? {config, isPublic}
-          : {title:name, cloneFromId:request.kind==="copy"? request.deck.id : undefined, isPublic})
+      const response = await fetch("/api/studio/decks" + (config ? "/import-json" : ""), {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...headers },
+        body: JSON.stringify(
+          config
+            ? { config, isPublic }
+            : { title: name, cloneFromId: request.kind === "copy" ? request.deck.id : undefined, isPublic },
+        ),
       });
       const payload = await response.json();
-      if (!response.ok || !payload.ok || !payload.deck?.id) throw new Error(payload.error || "Не удалось создать презентацию");
+      if (!response.ok || !payload.ok || !payload.deck?.id)
+        throw new Error(payload.error || "Не удалось создать презентацию");
       dialog.current?.close();
-      setPublic(false); setTitle(""); setRequest(null);
-      if (request.kind === "json") {
-        setFilter("all"); setQuery(""); await props.reload();
-      } else props.openDeck(payload.deck.id,request.kind === "pptx");
+      setPublic(false);
+      setTitle("");
+      setRequest(null);
+      setFilter("all");
+      setQuery("");
+      props.openDeck(payload.deck.id, request.kind === "pptx");
     } catch (err) {
       setError(err instanceof SyntaxError ? "Проверьте формат JSON." : message(err));
-    } finally { setBusy(false); }
+    } finally {
+      setBusy(false);
+    }
   }
-  async function deckAction(d:DeckSummary, action:"delete"|"download") {
-    setActions(null); setError("");
-    if (action === "delete" && !window.confirm("Удалить «"+d.title+"» из Studio? Восстановить презентацию будет нельзя.")) return;
+  async function deckAction(d: DeckSummary, action: "delete" | "download") {
+    setActions(null);
+    setError("");
+    if (
+      action === "delete" &&
+      !window.confirm("Удалить «" + d.title + "» из Studio? Восстановить презентацию будет нельзя.")
+    )
+      return;
     try {
-      const response = await fetch("/api/studio/decks/"+encodeURIComponent(d.id)+(action==="download"?"/export":""), {
-        headers, method:action==="download"?"GET":"DELETE"
-      });
-      if(!response.ok) throw new Error((await response.json()).error || "Не удалось выполнить действие");
-      if(action==="download") downloadFile(await response.blob(),d.id+".json");
+      const response = await fetch(
+        "/api/studio/decks/" + encodeURIComponent(d.id) + (action === "download" ? "/export" : ""),
+        {
+          headers,
+          method: action === "download" ? "GET" : "DELETE",
+        },
+      );
+      if (!response.ok) throw new Error((await response.json()).error || "Не удалось выполнить действие");
+      if (action === "download") downloadFile(await response.blob(), d.id + ".json");
       else await props.reload();
-    } catch(err) {setError(message(err));}
+    } catch (err) {
+      setError(message(err));
+    }
   }
 
-  return <div className="studio-home">
-    {teamMode ? <TeamHeader/> : <header className="sd-simple">
-      <Link to="/"><Logo/></Link><span>@{login}</span><button onClick={props.logout}>Сменить логин</button>
-    </header>}
-    <main>
-      <div className="sd-title">
-        <h1>Studio</h1>
-        <div>
-          <input hidden ref={props.fileRef} type="file" accept=".json,application/json"
-            onChange={e=>{const file=e.target.files?.[0]; if(file) begin({kind:"json",file}); e.target.value="";}} />
-          <button onClick={()=>props.fileRef.current?.click()}><Upload size={18}/>Импорт JSON</button>
-          <button onClick={()=>begin({kind:"pptx"})}><FileUp size={18}/>PowerPoint и PDF</button>
-        </div>
-      </div>
-      <section>
-        <h2>Создать презентацию</h2>
-        <div className="sd-start">
-          <button onClick={()=>begin({kind:"new"})}>
-            <span className="sd-thumb sd-blank"><Plus size={38} strokeWidth={1.6}/></span>
-            Классическая
-          </button>
-          {packs.map(pack=><button key={pack.id} onClick={()=>begin({kind:"new",design:pack.id})}>
-            <span className="sd-thumb" aria-hidden="true">
-              <HandoffSlide design={pack.id} slide={starter(pack.name,pack.id).slides[0]} stepIndex={0} staticFrame/>
-            </span>
-            {pack.name}
-          </button>)}
-        </div>
-      </section>
-      <section>
+  return (
+    <div className="studio-home">
+      {teamMode ? (
+        <TeamHeader />
+      ) : (
+        <header className="sd-simple">
+          <Link to="/">
+            <Logo />
+          </Link>
+          <span>@{login}</span>
+          <button onClick={props.logout}>Сменить логин</button>
+        </header>
+      )}
+      <main>
         <div className="sd-title">
-          <h2>Презентации <small>{filtered.length}</small></h2>
-          <label className="sd-search"><Search size={18}/><input type="search" placeholder="Название или владелец" aria-label="Поиск презентаций"
-            value={query} onChange={e=>setQuery(e.target.value)}/></label>
+          <h1>Studio</h1>
+          <div>
+            <input
+              hidden
+              ref={props.fileRef}
+              type="file"
+              accept=".json,application/json"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) begin({ kind: "json", file });
+                e.target.value = "";
+              }}
+            />
+            <button onClick={() => props.fileRef.current?.click()}>
+              <Upload size={18} />
+              Импорт JSON
+            </button>
+            <button onClick={() => begin({ kind: "pptx" })}>
+              <FileUp size={18} />
+              PowerPoint и PDF
+            </button>
+          </div>
         </div>
-        <div className="sd-filter">
-          {filters.map(([key,text])=><button key={key} aria-pressed={filter===key} onClick={()=>setFilter(key)}>{text}</button>)}
-        </div>
-        {error && !request && <p role="alert">{error}</p>}
-        {props.loading ? <p role="status">Загружаем презентации…</p>
-          : !filtered.length ? <div className="sd-empty">
-            <img src="/brand/illus/prep.webp" alt=""/>
-            {query || filter !== "all" ? <div><h3>Ничего не нашлось</h3>
-              <button onClick={()=>{setFilter("all"); setQuery("");}}>Сбросить фильтры</button></div>
-              : <div><h3>Здесь появятся презентации Studio</h3><p>Выберите стиль выше или импортируйте файл.</p></div>}
-          </div> : <ul className="sd-list">
-            {filtered.map(d=>{
-              const owner = !d.ownerLogin || d.ownerLogin===login || user?.role==="admin";
-              return <li key={d.id}>
-                <Link to={"/studio/"+encodeURIComponent(d.id)} title={"Открыть редактор · "+d.title}>
-                  <i><Presentation size={23}/></i>
-                  <div><h3>{d.title}</h3><p>{d.subtitle && d.subtitle+" · "}Слайдов {d.slidesCount} · Разделов {d.productsCount}</p></div>
-                  <div><p>{d.ownerLogin?"@"+d.ownerLogin:"Общая"}{d.sharedWith.length>0?" · +"+d.sharedWith.length:""}</p>
-                    <p>{d.isPublic?<Globe size={14}/>:<Lock size={14}/>}{d.isPublic?"Открытая":"По приглашению"}</p></div>
-                  <time>{date.format(d.updatedAt)}</time>
-                </Link>
-                <div className="sd-tools">
-                  <button onClick={()=>props.share(d)} title="Доступ"><Share2 size={17}/><span>Доступ</span></button>
-                  <button onClick={()=>props.broadcast(d)} aria-label={d.broadcastLive?"В эфире":"Вещание"} data-live={!!d.broadcastLive}>
-                    <Radio size={18}/><span>{d.broadcastLive ? "В эфире · "+(d.broadcastAudienceCount||0) : "Вещание"}</span>
+        <section>
+          <h2>Создать презентацию</h2>
+          <div className="sd-start">
+            <button onClick={() => begin({ kind: "new" })}>
+              <span className="sd-thumb sd-blank">
+                <Plus size={38} strokeWidth={1.6} />
+              </span>
+              Классическая
+            </button>
+            {packs.map((pack) => (
+              <button key={pack.id} onClick={() => begin({ kind: "new", design: pack.id })}>
+                <span className="sd-thumb" aria-hidden="true">
+                  <HandoffSlide
+                    design={pack.id}
+                    slide={starter(pack.name, pack.id).slides[0]}
+                    stepIndex={0}
+                    staticFrame
+                  />
+                </span>
+                {pack.name}
+              </button>
+            ))}
+          </div>
+        </section>
+        <section>
+          <div className="sd-title">
+            <h2>
+              Презентации <small>{filtered.length}</small>
+            </h2>
+            <label className="sd-search">
+              <Search size={18} />
+              <input
+                type="search"
+                placeholder="Название или владелец"
+                aria-label="Поиск презентаций"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+              />
+            </label>
+          </div>
+          <div className="sd-filter">
+            {filters.map(([key, text]) => (
+              <button key={key} aria-pressed={filter === key} onClick={() => setFilter(key)}>
+                {text}
+              </button>
+            ))}
+          </div>
+          {error && !request && <p role="alert">{error}</p>}
+          {props.listError && (
+            <div role="alert">
+              {props.listError} <button onClick={() => void props.reload()}>Повторить</button>
+            </div>
+          )}
+          {props.loading && !decks.length ? (
+            <p role="status">Загружаем презентации…</p>
+          ) : props.listError && !decks.length ? null : !filtered.length ? (
+            <div className="sd-empty">
+              <img src={artworkUrl("illus/prep")} alt="" />
+              {query || filter !== "all" ? (
+                <div>
+                  <h3>Ничего не нашлось</h3>
+                  <button
+                    onClick={() => {
+                      setFilter("all");
+                      setQuery("");
+                    }}
+                  >
+                    Сбросить фильтры
                   </button>
-                  <div className="sd-actions">
-                    <button aria-expanded={actions===d.id} aria-label={"Ещё · "+d.title} onClick={()=>setActions(actions===d.id?null:d.id)}>
-                      <MoreHorizontal size={21}/>
-                    </button>
-                    {actions===d.id && <div>
-                      <button onClick={()=>begin({kind:"copy",deck:d})}><Copy size={17}/>Дублировать</button>
-                      <button onClick={()=>void deckAction(d,"download")}><Download size={17}/>Скачать JSON</button>
-                      {owner && !d.broadcastLive && <button className="sd-delete" onClick={()=>void deckAction(d,"delete")}>
-                        <Trash2 size={17}/>Удалить
-                      </button>}
-                    </div>}
-                  </div>
                 </div>
-              </li>;
-            })}
-          </ul>}
-      </section>
-    </main>
-    <dialog ref={dialog} aria-labelledby="sd-heading" onCancel={e=>{e.preventDefault(); close();}}>
-      <form onSubmit={e=>{e.preventDefault(); void create();}}>
-        <div className="sd-title"><h2 id="sd-heading">{request && labels[request.kind]}</h2>
-          <button disabled={busy} aria-label="Закрыть" type="button" onClick={close}><X size={22}/></button></div>
-        {chosen && <div className="sd-thumb" aria-hidden="true">
-          <HandoffSlide design={chosen} slide={starter(title.trim()||"Новая презентация",chosen).slides[0]} stepIndex={0} staticFrame/>
-        </div>}
-        {request?.kind==="json" ? <p>{request.file.name}</p> : <label>Название
-          <input type="text" value={title} placeholder={request && labels[request.kind] || ""} onChange={e=>setTitle(e.target.value)}/>
-        </label>}
-        <label className="sd-public"><input type="checkbox" checked={isPublic} onChange={e=>setPublic(e.target.checked)}/>
-          Открыть доступ всем {teamMode?"в команде":"пользователям"}</label>
-        {error && <p role="alert">{error}</p>}
-        <button className="sd-submit" disabled={busy}>{busy?"Создаём…":request?.kind==="json"?"Импортировать":
-          request?.kind==="pptx"?"Создать и выбрать файл":"Создать презентацию"}</button>
-      </form>
-    </dialog>
-  </div>;
+              ) : (
+                <div>
+                  <h3>Здесь появятся презентации Studio</h3>
+                  <p>Выберите стиль выше или импортируйте файл.</p>
+                </div>
+              )}
+            </div>
+          ) : (
+            <ul className="sd-list">
+              {filtered.map((d) => {
+                const owner = !d.ownerLogin || d.ownerLogin === login || user?.role === "admin";
+                return (
+                  <li key={d.id}>
+                    <Link to={"/studio/" + encodeURIComponent(d.id)} title={"Открыть редактор · " + d.title}>
+                      {d.firstSlideDesign ? (
+                        <div className="sd-cover" aria-hidden="true">
+                          <HandoffSlide
+                            design={d.firstSlideDesign}
+                            slide={starter(d.title, d.firstSlideDesign).slides[0]}
+                            stepIndex={0}
+                            staticFrame
+                          />
+                        </div>
+                      ) : (
+                        <i>
+                          <Presentation size={23} />
+                        </i>
+                      )}
+                      <div>
+                        <h3>{d.title}</h3>
+                        <p>
+                          {d.subtitle && d.subtitle + " · "}Слайдов · {d.slidesCount}
+                          {d.productsCount ? " · Разделов " + d.productsCount : ""}
+                        </p>
+                      </div>
+                      <div>
+                        <p>
+                          {d.ownerLogin ? "@" + d.ownerLogin : "Общая"}
+                          {d.sharedWith.length > 0 ? " · +" + d.sharedWith.length : ""}
+                        </p>
+                        <p>
+                          {d.isPublic ? <Globe size={14} /> : <Lock size={14} />}
+                          {d.isPublic
+                            ? "Открытая"
+                            : d.sharedWith.length
+                              ? "По приглашению"
+                              : d.ownerLogin === login
+                                ? "Только я"
+                                : "Закрытая"}
+                        </p>
+                      </div>
+                      <time dateTime={new Date(d.updatedAt).toISOString()}>{date.format(d.updatedAt)}</time>
+                    </Link>
+                    <div className="sd-tools">
+                      <button onClick={() => props.share(d)} title="Доступ">
+                        <Share2 size={17} />
+                        <span>Доступ</span>
+                      </button>
+                      <button
+                        onClick={() => props.broadcast(d)}
+                        aria-label={d.broadcastLive ? "В эфире" : "Вещание"}
+                        data-live={!!d.broadcastLive}
+                      >
+                        <Radio size={18} />
+                        <span>
+                          {d.broadcastLive ? "В эфире · " + (d.broadcastAudienceCount || 0) : "Вещание"}
+                        </span>
+                      </button>
+                      <div className="sd-actions">
+                        <button
+                          aria-expanded={actions === d.id}
+                          aria-label={"Ещё · " + d.title}
+                          onClick={() => setActions(actions === d.id ? null : d.id)}
+                        >
+                          <MoreHorizontal size={21} />
+                        </button>
+                        {actions === d.id && (
+                          <div>
+                            <button onClick={() => begin({ kind: "copy", deck: d })}>
+                              <Copy size={17} />
+                              Дублировать
+                            </button>
+                            <button onClick={() => void deckAction(d, "download")}>
+                              <Download size={17} />
+                              Скачать JSON
+                            </button>
+                            {owner && !d.broadcastLive && (
+                              <button className="sd-delete" onClick={() => void deckAction(d, "delete")}>
+                                <Trash2 size={17} />
+                                Удалить
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+      </main>
+      <dialog
+        ref={dialog}
+        aria-labelledby="sd-heading"
+        onCancel={(e) => {
+          e.preventDefault();
+          close();
+        }}
+      >
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void create();
+          }}
+        >
+          <div className="sd-title">
+            <h2 id="sd-heading">{request && labels[request.kind]}</h2>
+            <button disabled={busy} aria-label="Закрыть" type="button" onClick={close}>
+              <X size={22} />
+            </button>
+          </div>
+          {chosen && (
+            <div className="sd-thumb" aria-hidden="true">
+              <HandoffSlide
+                design={chosen}
+                slide={starter(title.trim() || "Новая презентация", chosen).slides[0]}
+                stepIndex={0}
+                staticFrame
+              />
+            </div>
+          )}
+          {request?.kind === "json" ? (
+            <p>{request.file.name}</p>
+          ) : (
+            <label>
+              Название
+              <input
+                type="text"
+                value={title}
+                placeholder={(request && labels[request.kind]) || ""}
+                onChange={(e) => setTitle(e.target.value)}
+              />
+            </label>
+          )}
+          <label className="sd-public">
+            <input type="checkbox" checked={isPublic} onChange={(e) => setPublic(e.target.checked)} />
+            Открыть доступ всем {teamMode ? "в команде" : "пользователям"}
+          </label>
+          {error && <p role="alert">{error}</p>}
+          {error.includes(".cue.json") && <Link to="/local?import=1">Открыть локальный проект</Link>}
+          <button className="sd-submit" disabled={busy}>
+            {busy
+              ? "Создаём…"
+              : request?.kind === "json"
+                ? "Импортировать"
+                : request?.kind === "pptx"
+                  ? "Создать и выбрать файл"
+                  : "Создать презентацию"}
+          </button>
+        </form>
+      </dialog>
+    </div>
+  );
 }

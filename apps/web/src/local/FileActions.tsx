@@ -171,8 +171,8 @@ function SendDialog({ project, close }: { project: Project; close: () => void })
   const disabled = project.design && !catalog.enabledPackIds.includes(project.design);
   const bytes = useMemo(() => {
     const config = toStudioDeck(project, notes);
-    // sendProject uses "local-" plus a 64-character SHA-256 digest.
-    return new Blob([JSON.stringify({ config, isPublic: false, requestId: "local-" + "0".repeat(64) })]).size;
+    // sendProject uses "local-" plus a 36-character UUID.
+    return new Blob([JSON.stringify({ config, isPublic: false, requestId: "local-" + "0".repeat(36) })]).size;
   }, [project, notes]);
   const large = bytes > 65 * 1024 ** 2;
   async function send() {

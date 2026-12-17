@@ -33,6 +33,7 @@ async function save(zip, name) {
 try {
   const skill = new JSZip();
   await collect(path.join(root, "skills/cuestage"), skill.folder("cuestage"));
+  skill.file("install.py", await readFile(path.join(root, "scripts/install-skill.py")));
   await save(skill, "cuestage-skill.zip");
   const mcp = new JSZip();
   const bundled = await bundle({
@@ -60,7 +61,6 @@ try {
   );
   await save(mcp, "cuestage-mcp.zip");
   const kit = new JSZip();
-  await readFile(path.join(web, "public/brand/fonts/t-sans-700.woff2"));
   await build({
     root: web,
     mode: "offline",

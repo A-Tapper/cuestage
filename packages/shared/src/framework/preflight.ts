@@ -1,0 +1,102 @@
+import { getSlideGuardrailWarnings } from "./archetypes.js";
+import type { PublicPresentationConfig } from "../types/deck.js";
+
+export type PresentationIssue = {
+  slideId?: string;
+  code: string;
+  message: string;
+  severity: "warning" | "error";
+};
+
+const blank = (s?: string) => !s?.trim();
+const normalize = (s: string) => s.trim().replace(/\s+/gu, " ").toLocaleLowerCase("ru");
+const repeated = (strings: string[]) => new Set(strings.map(normalize)).size !== strings.length;
+
+// Checks the structured deck only. Verifying factual claims and pixel overflow are separate tasks.
+export function checkPresentation(deck: PublicPresentationConfig): PresentationIssue[] {
+  const issues: PresentationIssue[] = [];
+  if (blank(deck.title)) issues.push({ code: "untitled", severity: "warning", message: "Дайте презентации название, чтобы её было проще найти." });
+  if (!deck.slides.length) issues.push({ code: "empty", severity: "error", message: "Добавьте хотя бы один слайд." });
+  const ids = new Set<string>();
+  for (const slide of deck.slides) {
+    const issue = (code: string, message: string, severity: PresentationIssue["severity"] = "warning") => {
+      issues.push({ slideId: slide.id, severity, code, message });
+    };
+    const error = (code: string, message: string) => issue(code, message, "error");
+    if (!slide.id || ids.has(slide.id)) error("id", "У слайда отсутствует или повторяется идентификатор. Создайте отдельную копию.");
+    ids.add(slide.id);
+    try {
+      const data = slide.data;
+      if ("headline" in data && !["canvas", "sandbox", "media"].includes(slide.layout)) {
+        if (blank(data.headline)) issue("title", "Добавьте заголовок с основной мыслью.");
+        else if (data.headline?.trim() === "Новый слайд") issue("placeholder", "Замените «Новый слайд» своим заголовком.");
+      }
+      for (const warning of getSlideGuardrailWarnings(slide)) issue("density", warning);
+      const checkQuestion = (text: string, options: string[], correct?: number | null) => {
+        if (blank(text)) error("question", "Сформулируйте вопрос для зала.");
+        if (options.length < 2 || options.some(blank)) error("options", "Заполните минимум два варианта ответа и уберите пустые.");
+        else if (repeated(options)) error("duplicate-answer", "Два варианта ответа совпадают. Оставьте разные варианты.");
+        if (correct !== null && (!Number.isInteger(correct) || correct! < 0 || correct! >= options.length)) error("correct", "Выберите верный ответ из списка.");
+        if (options.some(s=>s.length>72)) issue("option-length", "Сократите длинные ответы, чтобы их можно было прочитать на телефоне.");
+      };
+      switch(slide.layout) {
+        case "interactive": {
+          const {interactiveType,interactiveId} = slide.data;
+          if (interactiveType === "quiz") {
+            const q = deck.quizzes[interactiveId];
+            if (!q) error("missing-quiz", "Привяжите квиз к слайду заново.");
+            else {
+              checkQuestion(q.question,q.options,q.correctIndex);
+              if (!(q.durationSec>0 && Number.isFinite(q.durationSec))) error("timer","Задайте длительность раунда в секундах.");
+            }
+          } else {
+            const q = deck.polls[interactiveId];
+            if(!q) error("missing-poll", "Привяжите опрос к слайду заново.");
+            else checkQuestion(q.question,q.options,null);
+          }
+          break;
+        }
+        case "hero": {
+          const h=slide.data;
+          if(h.quizCorrectIndex!==undefined) checkQuestion(h.headline,h.highlights.map((v,i)=>v.replace(new RegExp("^"+(i+1)+"[.] +"),"")),h.quizCorrectIndex);
+          else if (h.highlights.some(blank)) issue("empty-item","Уберите пустой тезис или добавьте текст.");
+          if(slide.designLayout==="tiles" && h.imageUrl) issue("tiles-art","Для слайда с изображением выберите список или перенесите изображение на отдельный слайд.");
+          break;
+        }
+        case "media":
+          if(blank(slide.data.imageUrl)) error("image", "Добавьте изображение или выберите другой тип слайда.");
+          break;
+        case "anchor":
+          if(blank(slide.data.bigValue)) error("value","Укажите ключевое значение.");
+          else if (blank(slide.data.subtext) && /\d/.test(slide.data.bigValue)) issue("context", "Проверьте, понятны ли период и база сравнения для этой цифры.");
+          break;
+        case "bento":
+          if(!slide.data.items.length || slide.data.items.some(i=>blank(i.title)&&blank(i.value)&&blank(i.detail))) error("empty-card","Заполните пустые карточки.");
+          if(slide.data.items.some(i=>i.title.length>80)) issue("card-length","Сократите заголовок карточки или перенесите детали в заметки.");
+          break;
+        case "chart": {
+          const {points,unit,chartType} = slide.data;
+          if(points.length<2) issue("points","Для сравнения нужны хотя бы две точки. Для одной лучше подойдёт ключевая цифра.");
+          if(points.some(p=>blank(p.label))) error("labels","Подпишите каждую точку графика.");
+          else if(repeated(points.map(p=>p.label))) issue("duplicates","Проверьте одинаковые подписи на графике.");
+          if(points.some(p=>!Number.isFinite(p.value) || (p.secondaryValue!==undefined && !Number.isFinite(p.secondaryValue)))) error("number","Проверьте числовые значения на графике.");
+          if(chartType==="donut" && (points.some(p=>p.value<0)||points.every(p=>p.value===0))) error("fractions","Для кольцевой диаграммы нужны неотрицательные значения с суммой больше нуля.");
+          if(chartType==="donut" && unit?.trim()==="%" && Math.abs(points.reduce((sum,p)=>sum+p.value,0)-100)>0.5) issue("total","Сумма долей отличается от 100%. Проверьте, все ли категории учтены.");
+          break;
+        }
+        case "gallery":
+          if(!slide.data.items.length || slide.data.items.some(i=>blank(i.url))) error("gallery","Добавьте недостающие изображения в галерею.");
+          break;
+        case "sandbox": {
+          const d=slide.data;
+          if(blank(d.mode==="html"?d.htmlCode:d.mode==="embed"?d.embedUrl:d.mediaUrl)) error("embed","Добавьте содержимое для демонстрации.");
+          else if(d.mode!=="image") issue("offline","Проверьте статичный кадр при экспорте. Интерактивность и видео требуют отдельной проверки.");
+          break;
+        }
+      }
+    } catch {
+      error("structure","Данные слайда неполные. Проверьте поля и тип слайда перед показом.");
+    }
+  }
+  return issues;
+}

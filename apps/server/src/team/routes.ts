@@ -47,12 +47,12 @@ function cookieHeader(token: string, maxAge: number, req: FastifyRequest): strin
   return `${SESSION_COOKIE}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${secure ? "; Secure" : ""}`;
 }
 
-function sendSession(access: TeamAccess, login: string, req: FastifyRequest, reply: FastifyReply) {
+function sendSession(access: TeamAccess, login: string, req: FastifyRequest, reply: FastifyReply, enabledPackIds: string[]) {
   const session = access.createSession(login);
   if (!session) return reply.code(403).send({ error: "Доступ к команде закрыт" });
   access.endSession(readSessionCookie(req.headers));
   reply.header("Set-Cookie", cookieHeader(session.token, SESSION_AGE / 1000, req));
-  return { teamMode: true, user: session.user, bootstrapAvailable: false };
+  return { teamMode: true, user: session.user, enabledPackIds, bootstrapAvailable: false };
 }
 
 function isProtected(path: string): boolean {
@@ -75,7 +75,8 @@ export function registerTeamAccess(
   access: TeamAccess | undefined,
   disconnectUser: (login: string) => void,
   disconnectSession: (token: string) => void,
-  isLive: (deckId: string) => boolean
+  isLive: (deckId: string) => boolean,
+  enabledPacks: () => string[]
 ): void {
   app.decorateRequest("teamUser", null);
   if (!access) {
@@ -150,6 +151,7 @@ export function registerTeamAccess(
   app.get("/api/auth/session", async (req) => ({
     teamMode: true,
     user: req.teamUser,
+    enabledPackIds: req.teamUser ? enabledPacks() : undefined,
     bootstrapAvailable: localBootstrapRequest(req) && access.bootstrapAvailable()
   }));
 
@@ -167,7 +169,7 @@ export function registerTeamAccess(
     if (!(await access.bootstrap(token, login, name, password))) {
       return reply.code(403).send({ error: "Первичная настройка с этим ключом недоступна" });
     }
-    return sendSession(access, login, req, reply);
+    return sendSession(access, login, req, reply, enabledPacks());
   });
 
   app.post("/api/auth/login", { bodyLimit: 4096 }, async (req, reply) => {
@@ -177,7 +179,7 @@ export function registerTeamAccess(
     if (!login || !validPassword(password) || !(await access.checkPassword(login, password))) {
       return reply.code(401).send({ error: "Логин или пароль не подошли" });
     }
-    return sendSession(access, login, req, reply);
+    return sendSession(access, login, req, reply, enabledPacks());
   });
 
   app.post("/api/auth/accept", { bodyLimit: 4096 }, async (req, reply) => {
@@ -188,7 +190,7 @@ export function registerTeamAccess(
     }
     const login = await access.acceptInvite(token, password);
     if (!login) return reply.code(403).send({ error: "Приглашение недействительно или истекло" });
-    return sendSession(access, login, req, reply);
+    return sendSession(access, login, req, reply, enabledPacks());
   });
 
   app.post("/api/auth/logout", async (req, reply) => {

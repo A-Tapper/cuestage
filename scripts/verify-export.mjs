@@ -100,10 +100,12 @@ try {
     deck.publicUrl = 'https://PRIVATE_URL_MARKER.invalid';
     const progress = [];
     for (const format of ['html', 'pdf', 'pptx']) await exportPresentation(format, deck, (p) => progress.push(p));
-    if (progress.filter((p) => p === 1).length !== 3) throw Error('Incomplete export progress');
+    await exportPresentation('pptx', { ...deck, title: 'Exact' }, p => progress.push(p), true, false);
+    if (progress.filter((p) => p === 1).length !== 4) throw Error('Incomplete export progress');
   })()`);
 
   const names = Object.fromEntries(["html", "pdf", "pptx"].map((ext) => [ext, join(output, `Export fixture.${ext}`)]));
+  names.exact = join(output, "Exact.pptx");
   await poll(async () => (await Promise.all(Object.values(names).map((file) => readFile(file)))).every((file) => file.length > 0), "export files");
   const html = await readFile(names.html, "utf8");
   const expected = Array.from(html.matchAll(/<template data-slide=/g)).length;
@@ -118,6 +120,13 @@ try {
   const pptxText = execFileSync("unzip", ["-p", names.pptx, ...pptxSlides], { encoding: "utf8", maxBuffer: 5_000_000 });
   assert.match(pptxText, /<a:t>[^<]+<\/a:t>/);
   assert.doesNotMatch(pptxText, /PRIVATE_.+?_MARKER/);
+
+  const exactItems = execFileSync("unzip", ["-Z1", names.exact], { encoding: "utf8" });
+  const exactSlides = exactItems.split("\n").filter((file) => /^ppt\/slides\/slide\d+\.xml$/.test(file));
+  assert.equal(exactSlides.length, expected);
+  const exactXml = execFileSync("unzip", ["-p", names.exact, ...exactSlides], { encoding: "utf8", maxBuffer: 5_000_000 });
+  assert.equal((exactXml.match(/<p:pic>/g) ?? []).length, expected);
+  assert.doesNotMatch(exactXml, /<a:t>[^<]+<\/a:t>|PRIVATE_.+?_MARKER/);
 
   requests.length = 0;
   await cdp("Network.emulateNetworkConditions", { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 });

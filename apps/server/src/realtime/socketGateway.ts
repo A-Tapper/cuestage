@@ -1,4 +1,5 @@
 import type {
+  ActivityAck,
   ClientRole,
   ClientToServerEvents,
   ServerToClientEvents,
@@ -6,7 +7,7 @@ import type {
 } from "@annual/shared";
 import type { Server, Socket } from "socket.io";
 import { normalizeLogin, type DeckStore } from "../state/deckStore.js";
-import type { BroadcastManager } from "../state/broadcastManager.js";
+import type { BroadcastManager, BroadcastRoom } from "../state/broadcastManager.js";
 import { digest, readSessionCookie, type TeamAccess } from "../team/access.js";
 
 interface SocketData {
@@ -20,7 +21,6 @@ interface SocketData {
   userLogin?: string;
   studioDeckId?: string;
   teamSessionDigest?: string;
-  teamAdmin?: boolean;
 }
 
 const COLLABORATOR_COLORS = [
@@ -78,7 +78,6 @@ export function attachSocketGateway(
     const recordTeamSession = () => {
       if (!user || !sessionToken) return;
       socket.data.userLogin = user.login;
-      socket.data.teamAdmin = user.role === "admin";
       socket.data.teamSessionDigest = digest(sessionToken);
     };
 
@@ -99,7 +98,7 @@ export function attachSocketGateway(
     if (!targetDeckId) {
       return next(new Error("Укажите презентацию для подключения к вещанию"));
     }
-    const teamControls = Boolean(user && deckStore.canAccessDeck(targetDeckId, user.login, user.role === "admin"));
+    const teamControls = Boolean(user && deckStore.canAccessDeck(targetDeckId, user.login));
     if (teamAccess) {
       if ((role === "director" || role === "speaker") && !teamControls) {
         return next(new Error("Нет доступа к управлению эфиром"));
@@ -147,7 +146,7 @@ export function attachSocketGateway(
 
     if (role === "stage") {
       socket.data.role = "stage";
-      socket.data.stageFailsafe = !teamAccess && Boolean(
+      socket.data.stageFailsafe = teamAccess ? teamControls : Boolean(
         (auth.pin && auth.pin === directorPin) ||
           (auth.directorKey && auth.directorKey === room.directorKey)
       );
@@ -160,7 +159,10 @@ export function attachSocketGateway(
     }
 
     socket.data.role = "audience";
-    socket.data.audienceId = auth.audienceId;
+    const identity = typeof auth.audienceId==="string" && auth.audienceId.trim()
+      ? auth.audienceId.trim().slice(0,80) : socket.id;
+    // A public ranking ID is scoped to the room. The private browser identifier stays off the wire to other viewers.
+    socket.data.audienceId = teamAccess ? digest(JSON.stringify([targetDeckId,identity])) : identity;
     socket.data.audienceName = cleanName;
     return next();
   });
@@ -193,6 +195,38 @@ export function attachSocketGateway(
     emitCollaborators(prevDeckId);
   };
 
+  type LiveSocket = Socket<ClientToServerEvents, ServerToClientEvents, Record<string, never>, SocketData>;
+  const expiryTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  const snapshot = (room: BroadcastRoom) => {
+    room.interactive.quiz.expireDue();
+    return {...room.store.getSnapshot(), broadcastLive:room.isLive, broadcastStartedAt:room.startedAt};
+  };
+  type Snapshot = ReturnType<typeof snapshot>;
+  function publicSnapshot(state: Snapshot) {
+    const qa=state.interactive.qa.filter(question=>!question.hidden);
+    return {...state, interactive:{...state.interactive,qa}};
+  }
+  function scheduleExpiry(room: BroadcastRoom, state: Snapshot) {
+    const previous=expiryTimers.get(room.deckId);
+    if(previous) clearTimeout(previous);
+    expiryTimers.delete(room.deckId);
+    const ends=Math.min(...Object.values(state.interactive.quizzes).flatMap(q =>
+      q.phase==="open" && q.endsAt!==null ? [q.endsAt] : []));
+    if(!Number.isFinite(ends)) return;
+    const timer=setTimeout(()=>{
+      expiryTimers.delete(room.deckId);
+      if (!closed && broadcastManager.getRoomIfLoaded(room.deckId)===room) broadcastSnapshotNow(room.deckId);
+    },Math.max(1,Math.min(2147483647,ends-Date.now())));
+    timer.unref?.();
+    expiryTimers.set(room.deckId,timer);
+  }
+  function emitState(room: BroadcastRoom) {
+    const state=snapshot(room);
+    scheduleExpiry(room,state);
+    const key=`live:${room.deckId}`;
+    io.to(key+":director").emit("session:snapshot",state);
+    io.to(key).except(key+":director").emit("session:snapshot",publicSnapshot(state));
+  }
   const broadcastSnapshotNow = (deckId: string) => {
     if (closed) return;
     const timer = coalesceTimers.get(deckId);
@@ -202,7 +236,7 @@ export function attachSocketGateway(
     }
     const room = broadcastManager.getOrCreateRoom(deckId);
     if (!room) return;
-    io.to(`live:${deckId}`).emit("session:snapshot", room.store.getSnapshot());
+    emitState(room);
   };
 
   const scheduleBroadcastSnapshot = (deckId: string) => {
@@ -212,7 +246,7 @@ export function attachSocketGateway(
       if (closed) return;
       const room = broadcastManager.getOrCreateRoom(deckId);
       if (!room) return;
-      io.to(`live:${deckId}`).emit("session:snapshot", room.store.getSnapshot());
+      emitState(room);
     }, SNAPSHOT_COALESCE_MS);
     timer.unref?.();
     coalesceTimers.set(deckId, timer);
@@ -236,8 +270,8 @@ export function attachSocketGateway(
     const exists = deckStore.getRawConfigById(deckId) !== null;
     for (const socket of io.sockets.sockets.values()) {
       if (socket.data.deckId !== deckId && socket.data.studioDeckId !== deckId) continue;
-      const { userLogin, teamAdmin } = socket.data;
-      if (!exists || userLogin && !deckStore.canAccessDeck(deckId, userLogin, teamAdmin)) {
+      const { userLogin } = socket.data;
+      if (!exists || userLogin && !deckStore.canAccessDeck(deckId, userLogin)) {
         socket.disconnect(true);
       }
     }
@@ -263,7 +297,7 @@ export function attachSocketGateway(
       socket.use((_packet, next) => {
         const user = teamAccess.authenticateSession(readSessionCookie(socket.handshake.headers));
         const hasValidSession = user?.onboarding.complete && user.login === userLogin;
-        const hasDeckAccess = !deckId || hasValidSession && deckStore.canAccessDeck(deckId, user.login, user.role === "admin");
+        const hasDeckAccess = !deckId || hasValidSession && deckStore.canAccessDeck(deckId, user.login);
         if (teamSessionDigest ? !hasValidSession || !hasDeckAccess : !broadcastManager.getRoomIfLoaded(deckId)?.isLive) {
           socket.disconnect(true);
           return;
@@ -275,7 +309,7 @@ export function attachSocketGateway(
     if (role === "studio") {
       socket.on("studio:join", ({ deckId }) => {
         const login = socket.data.userLogin || "";
-        if (!deckStore.canAccessDeck(deckId, login, socket.data.teamAdmin)) {
+        if (!deckStore.canAccessDeck(deckId, login)) {
           reject(socket, "STUDIO_FORBIDDEN", "Нет доступа к этой презентации");
           return;
         }
@@ -313,7 +347,7 @@ export function attachSocketGateway(
 
       socket.on("studio:patchSlide", ({ deckId, slideId, slide }) => {
         const login = socket.data.userLogin || "";
-        if (!deckStore.canAccessDeck(deckId, login, socket.data.teamAdmin)) {
+        if (!deckStore.canAccessDeck(deckId, login)) {
           reject(socket, "STUDIO_FORBIDDEN", "Нет доступа к презентации");
           return;
         }
@@ -333,7 +367,7 @@ export function attachSocketGateway(
 
       socket.on("studio:patchProduct", ({ deckId, productId, product }) => {
         const login = socket.data.userLogin || "";
-        if (!deckStore.canAccessDeck(deckId, login, socket.data.teamAdmin)) {
+        if (!deckStore.canAccessDeck(deckId, login)) {
           reject(socket, "STUDIO_FORBIDDEN", "Нет доступа к презентации");
           return;
         }
@@ -353,7 +387,7 @@ export function attachSocketGateway(
 
       socket.on("studio:patchMeta", ({ deckId, patch }) => {
         const login = socket.data.userLogin || "";
-        if (!deckStore.canAccessDeck(deckId, login, socket.data.teamAdmin)) {
+        if (!deckStore.canAccessDeck(deckId, login)) {
           reject(socket, "STUDIO_FORBIDDEN", "Нет доступа к презентации");
           return;
         }
@@ -372,7 +406,7 @@ export function attachSocketGateway(
 
       socket.on("studio:patchInteractive", ({ deckId, kind, id, config }) => {
         const login = socket.data.userLogin || "";
-        if (!deckStore.canAccessDeck(deckId, login, socket.data.teamAdmin)) {
+        if (!deckStore.canAccessDeck(deckId, login)) {
           reject(socket, "STUDIO_FORBIDDEN", "Нет доступа к презентации");
           return;
         }
@@ -382,7 +416,7 @@ export function attachSocketGateway(
           return;
         }
         const r = broadcastManager.syncDeckIfLoaded(deckId);
-        if (r) broadcastSnapshotNow(deckId);
+        if (r) broadcastDeckAndSnapshot(deckId);
         io.to(`studio:${deckId}`).emit("studio:interactivePatched", {
           deckId,
           kind,
@@ -395,7 +429,7 @@ export function attachSocketGateway(
 
       socket.on("studio:structureOp", ({ deckId, op }) => {
         const login = socket.data.userLogin || "";
-        if (!deckStore.canAccessDeck(deckId, login, socket.data.teamAdmin)) {
+        if (!deckStore.canAccessDeck(deckId, login)) {
           reject(socket, "STUDIO_FORBIDDEN", "Нет доступа к презентации");
           return;
         }
@@ -404,7 +438,7 @@ export function attachSocketGateway(
           reject(socket, "STUDIO_OP_ERROR", res.message);
           return;
         }
-        broadcastManager.syncDeckIfLoaded(deckId);
+        if(broadcastManager.syncDeckIfLoaded(deckId)) broadcastDeckAndSnapshot(deckId);
         io.to(`studio:${deckId}`).emit("studio:deckSynced", {
           deckId,
           deck: res.deck,
@@ -428,6 +462,7 @@ export function attachSocketGateway(
 
     socket.join(`live:${deckId}`);
     socket.join(`live:${deckId}:${role}`);
+    socket.emit("session:access", {stageCanControl:Boolean(stageFailsafe),stageCanUnlock: !teamAccess && role==="stage",participantId:socket.data.audienceId ?? ""});
     if (teamAccess) {
       const privileged = Boolean(socket.data.teamSessionDigest);
       socket.join(`live:${deckId}:${privileged ? "team" : "viewers"}`);
@@ -435,17 +470,34 @@ export function attachSocketGateway(
         ? deckStore.getPublicConfigById(deckId, process.env.PUBLIC_URL)
         : deckStore.getAudienceConfigById(deckId, process.env.PUBLIC_URL);
       if (config) socket.emit("deck:updated", config);
+    } else {
+      const config=role==="audience" ? deckStore.getAudienceConfigById(deckId,process.env.PUBLIC_URL) :
+        deckStore.getPublicConfigById(deckId,process.env.PUBLIC_URL);
+      if(config) socket.emit("deck:updated",config);
     }
+    function sendChoices(target: LiveSocket) {
+      const id=target.data.audienceId;
+      if(id) target.emit("audience:choices",{polls:interactive.poll.choicesFor(id),quizzes:interactive.quiz.choicesFor(id)});
+    }
+    function clearRound() {
+      for (const socketId of io.sockets.adapter.rooms.get(`live:${deckId}:audience`) ?? []) {
+        const target=io.sockets.sockets.get(socketId);
+        if(target) sendChoices(target);
+      }
+    }
+    const entered=snapshot(room);
+    scheduleExpiry(room,entered);
 
     if (role === "speaker" && speakerId && speakerName) {
       store.registerSpeakerSocket(socket.id, speakerId, speakerName);
       broadcastSnapshotNow(deckId);
     } else if (role === "audience") {
       store.registerAudienceSocket(socket.id);
-      socket.emit("session:snapshot", store.getSnapshot());
+      sendChoices(socket);
+      socket.emit("session:snapshot", publicSnapshot(entered));
       scheduleBroadcastSnapshot(deckId);
     } else {
-      socket.emit("session:snapshot", store.getSnapshot());
+      socket.emit("session:snapshot", role==="director" ? entered : publicSnapshot(entered));
     }
 
     const assertCanControl = (): boolean => {
@@ -536,38 +588,39 @@ export function attachSocketGateway(
         reject(socket, "POLL_ERROR", res.message);
         return;
       }
+      if (phase==="open") interactive.lockOthers({kind:"poll",id:pollId});
+      if (phase==="idle") clearRound();
       interactive.setActivePoll(pollId);
       broadcastSnapshotNow(deckId);
     });
 
-    socket.on("poll:vote", ({ pollId, optionIndex, audienceId }) => {
-      const res = interactive.poll.vote(pollId, optionIndex, audienceId);
-      if (!res.ok) {
-        reject(socket, "POLL_VOTE_ERROR", res.message);
-        return;
-      }
+    const participant=socket.data.audienceId || "";
+    const viewerName=socket.data.audienceName || "";
+    const replyToActivity=(result:{ok:true}|{ok:false;message:string},code:string,ack?:ActivityAck,choices=false)=>{
+      if(choices) sendChoices(socket);
+      if(typeof ack==="function") ack(result);
+      if(!result.ok) { reject(socket,code,result.message); return; }
       scheduleBroadcastSnapshot(deckId);
+    };
+
+    socket.on("poll:vote", (payload, ack) => {
+      const res=interactive.poll.vote(payload?.pollId,payload?.optionIndex,participant);
+      replyToActivity(res,"POLL_VOTE_ERROR",ack,true);
     });
 
-    socket.on("qa:submit", (payload) => {
-      const res = interactive.qa.submit({
-        ...payload,
-        author: payload.author?.trim() || socket.data.audienceName || ""
+    socket.on("qa:submit", (payload,ack) => {
+      const res=interactive.qa.submit({
+        productId: typeof payload?.productId==="string"?payload.productId:null,
+        text: typeof payload?.text==="string"?payload.text:"",
+        author:viewerName,
+        audienceId:participant
       });
-      if (!res.ok) {
-        reject(socket, "QA_SUBMIT_ERROR", res.message);
-        return;
-      }
-      scheduleBroadcastSnapshot(deckId);
+      replyToActivity(res,"QA_SUBMIT_ERROR",ack);
     });
 
-    socket.on("qa:upvote", ({ questionId, audienceId }) => {
-      const res = interactive.qa.toggleUpvote(questionId, audienceId);
-      if (!res.ok) {
-        reject(socket, "QA_UPVOTE_ERROR", res.message);
-        return;
-      }
-      scheduleBroadcastSnapshot(deckId);
+    socket.on("qa:upvote", (payload,ack) => {
+      const res=interactive.qa.toggleUpvote(typeof payload?.questionId==="string"?payload.questionId:"",participant);
+      replyToActivity(res,"QA_UPVOTE_ERROR",ack);
     });
 
     socket.on("qa:feature", ({ questionId }) => {
@@ -604,20 +657,18 @@ export function attachSocketGateway(
         reject(socket, "QUIZ_ERROR", res.message);
         return;
       }
+      if (phase==="open") interactive.lockOthers({kind:"quiz",id:quizId});
+      if (phase==="idle") clearRound();
       interactive.setActiveQuiz(quizId);
       broadcastSnapshotNow(deckId);
     });
 
-    socket.on("quiz:answer", (payload) => {
+    socket.on("quiz:answer", (payload,ack) => {
       const res = interactive.quiz.answer({
-        ...payload,
-        name: payload.name?.trim() || socket.data.audienceName || ""
+        quizId:payload?.quizId, optionIndex:payload?.optionIndex,
+        audienceId:participant, name:viewerName
       });
-      if (!res.ok) {
-        reject(socket, "QUIZ_ANSWER_ERROR", res.message);
-        return;
-      }
-      scheduleBroadcastSnapshot(deckId);
+      replyToActivity(res,"QUIZ_ANSWER_ERROR",ack,true);
     });
 
     socket.on("reactions:toggle", ({ enabled }) => {
@@ -663,6 +714,8 @@ export function attachSocketGateway(
         clearTimeout(t);
       }
       coalesceTimers.clear();
+      for (const timer of expiryTimers.values()) clearTimeout(timer);
+      expiryTimers.clear();
     }
   };
 }

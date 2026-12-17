@@ -61,8 +61,8 @@ try {
   // 3. Tools inventory
   const toolList = await mcpClient.listTools();
   const toolNames = toolList.tools.map((t) => t.name);
-  assert.equal(toolNames.length, 12);
-  for (const expected of [
+  const expectedTools = [
+    "cuestage_check_project",
     "cuestage_health",
     "cuestage_get_design_guide",
     "cuestage_list_decks",
@@ -75,7 +75,9 @@ try {
     "cuestage_update_deck_meta",
     "cuestage_share_deck",
     "cuestage_start_broadcast"
-  ]) {
+  ];
+  assert.equal(toolNames.length, expectedTools.length);
+  for (const expected of expectedTools) {
     assert.ok(toolNames.includes(expected), `Missing tool ${expected}`);
   }
 

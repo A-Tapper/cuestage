@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { checkPresentation, toStudioDeck } from "@annual/shared";
 import {
   blank,
   demo,
@@ -78,4 +79,19 @@ assert.deepEqual(
 assert.equal(all.slides.at(-2)?.comment, p.slides[0].comment);
 assert(!projectSchema.safeParse({ ...p, design: "external" }).success);
 assert(!projectSchema.safeParse({ ...p, slides: [{ ...story, designLayout: "<script>" }] }).success);
+const preflightDeck = toStudioDeck(structuredClone(demo), true, false);
+assert.deepEqual(checkPresentation(preflightDeck).filter(i => i.severity === "error"), []);
+const chart = preflightDeck.slides.find(s => s.layout === "chart");
+assert(chart && chart.layout === "chart");
+chart.data.chartType = "donut";
+chart.data.unit = "%";
+chart.data.points = [{ label: " ", value: -1 }, { label: "Б", value: 93 }];
+const chartIssues = checkPresentation(preflightDeck).filter(i => i.slideId === chart.id);
+assert(chartIssues.some(i => i.code === "labels" && i.severity === "error"));
+assert(chartIssues.some(i => i.code === "fractions" && i.severity === "error"));
+assert(chartIssues.some(i => i.code === "total" && i.severity === "warning"));
+chart.data.points = [{ label: "Москва", value: 40 }, { label: " москва ", value: 60 }];
+assert(checkPresentation(preflightDeck).some(i => i.code === "duplicates"));
+preflightDeck.slides.push(structuredClone(chart));
+assert(checkPresentation(preflightDeck).some(i => i.code === "id"));
 console.log("LOCAL_PROJECT_OK");

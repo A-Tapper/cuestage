@@ -78,6 +78,9 @@ export class QaPlugin implements ServerInteractivePlugin<QaQuestion[]> {
     const cleanAudience = audienceId.trim().slice(0, 80);
     if (!cleanAudience) return { ok: false, message: "Не задан идентификатор зрителя" };
 
+    if (!this.db.db.prepare("SELECT 1 FROM qa_questions WHERE id = ? AND deck_id = ? AND hidden = 0").get(questionId, this.scopeKey)) {
+      return {ok:false, message:"Вопрос уже недоступен"};
+    }
     const exists = this.db.db
       .prepare("SELECT 1 FROM qa_upvotes WHERE question_id = ? AND audience_id = ?")
       .get(questionId, cleanAudience);
@@ -144,8 +147,8 @@ export class QaPlugin implements ServerInteractivePlugin<QaQuestion[]> {
     }[];
 
     const upvoteRows = this.db.db
-      .prepare("SELECT question_id, audience_id FROM qa_upvotes")
-      .all() as { question_id: string; audience_id: string }[];
+      .prepare("SELECT question_id, audience_id FROM qa_upvotes u JOIN qa_questions q ON q.id=u.question_id WHERE q.deck_id = ?")
+      .all(this.scopeKey) as { question_id: string; audience_id: string }[];
 
     const upvotersMap = new Map<string, string[]>();
     for (const ur of upvoteRows) {

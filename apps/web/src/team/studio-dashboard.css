@@ -94,3 +94,27 @@
   .sd-start .sd-thumb {transition:transform .2s ease,box-shadow .2s ease}
   .sd-start button:hover .sd-thumb {transform:translateY(-3px)}
 }
+.sd-list a {grid-template-columns:88px minmax(0,1fr) 22% 128px}
+.sd-list i,.sd-cover {width:88px; aspect-ratio:16/9; height:auto; position:relative; border-radius:8px; overflow:hidden; background:#eeebfa}
+.sd-list .sd-cover :is(h3,p) {white-space:normal; margin:0; overflow:visible}
+.studio-home [role=alert] button,.studio-home dialog a {color:#5936d7; font-weight:500}
+.sd-title > div > button:last-child {background:#f4f3f8; color:#211d31}
+.sd-title > div > button:last-child:hover {background:#eeecf6}
+.sd-filter button {display:flex; align-items:center; gap:6px}
+.sd-tools button:hover {color:#5133be}
+@media(max-width:1040px){
+  .sd-list a {grid-template-columns:84px minmax(0,1fr) 29%}
+  .sd-list i,.sd-cover {width:84px}
+}
+@media(max-width:750px){
+  .sd-list a {grid-template-columns:82px minmax(0,1fr)}
+  .sd-list i,.sd-cover {width:82px; grid-row:1/3}
+  .sd-tools {justify-content:flex-end; gap:2px; margin-top:8px}
+  .sd-tools button {font-size:14px; min-height:39px}
+  .sd-list > li {padding:16px 0 12px}
+}
+@media(max-width:380px){
+  .sd-title > div {width:100%; flex-wrap:wrap}
+  .sd-title > div button {flex:auto; font-size:13px; padding:0 7px}
+  .sd-filter button {padding-inline:6px}
+}
