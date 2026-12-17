@@ -73,7 +73,10 @@ export function attachSocketGateway(
       return next();
     }
 
-    const targetDeckId = (auth.deckId || "").trim() || deckStore.getActiveDeckId();
+    const targetDeckId = (auth.deckId || "").trim();
+    if (!targetDeckId) {
+      return next(new Error("Укажите презентацию для подключения к вещанию"));
+    }
     const room = broadcastManager.getOrCreateRoom(targetDeckId);
     if (!room) {
       return next(new Error("Презентация для вещания не найдена"));
@@ -311,12 +314,8 @@ export function attachSocketGateway(
           reject(socket, "STUDIO_PATCH_ERROR", res.message);
           return;
         }
-        if (deckId === deckStore.getActiveDeckId()) {
-          const r = broadcastManager.syncDeckIfLoaded(deckId);
-          if (r) broadcastSnapshotNow(deckId);
-        } else {
-          broadcastManager.syncDeckIfLoaded(deckId);
-        }
+        const r = broadcastManager.syncDeckIfLoaded(deckId);
+        if (r) broadcastSnapshotNow(deckId);
         io.to(`studio:${deckId}`).emit("studio:interactivePatched", {
           deckId,
           kind,

@@ -455,10 +455,10 @@ server.registerTool(
 );
 
 server.registerTool(
-  "cuestage_activate_deck",
+  "cuestage_start_broadcast",
   {
-    title: "Вывести презентацию в эфир",
-    description: "Активирует презентацию на экране трансляции (/stage) и пульте режиссёра (/director)",
+    title: "Запустить вещание презентации",
+    description: "Запускает изолированное вещание презентации и возвращает ссылки на экран (/stage/:deckId), пульт режиссёра (/director/:deckId) и вход зрителей (/join/:deckId)",
     inputSchema: {
       deckId: z.string().min(2).describe("ID презентации")
     }
@@ -467,7 +467,7 @@ server.registerTool(
     try {
       const res = await api.request(
         "POST",
-        `/api/studio/decks/${encodeURIComponent(deckId)}/activate`
+        `/api/studio/decks/${encodeURIComponent(deckId)}/broadcast/start`
       );
       return okJson(res);
     } catch (err) {

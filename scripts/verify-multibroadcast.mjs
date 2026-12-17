@@ -279,7 +279,46 @@ async function run() {
     assert.ok(exp2.qa.some((q) => q.text === "Вопрос только для Деки 2"));
     assert.ok(!exp2.qa.some((q) => q.text === "Вопрос только для Деки 1"));
 
-    console.log("PASS: simultaneous independent live broadcasts isolated completely");
+    // Check legacy global endpoints are removed and per-deck curtain is isolated
+    const legacyDeckRes = await fetch(`${baseUrl}/api/deck`);
+    assert.equal(legacyDeckRes.status, 404, "Legacy GET /api/deck must return 404");
+
+    const legacyExportRes = await fetch(`${baseUrl}/api/export/json`);
+    assert.equal(legacyExportRes.status, 404, "Legacy GET /api/export/json must return 404");
+
+    const curtainPut = await fetch(`${baseUrl}/api/decks/${deck1Id}/curtain`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", "x-director-key": key1 },
+      body: JSON.stringify({ title: "Curtain Only Deck 1" })
+    });
+    assert.equal(curtainPut.status, 200);
+    const curtainJson = await curtainPut.json();
+    assert.equal(curtainJson.ok, true);
+    assert.equal(curtainJson.deck.curtain.title, "Curtain Only Deck 1");
+
+    const deck2Pub = await fetch(`${baseUrl}/api/decks/${deck2Id}/public`).then((r) => r.json());
+    assert.notEqual(deck2Pub.curtain.title, "Curtain Only Deck 1");
+
+    // Socket.IO connection without deckId must fail with connect_error
+    await new Promise((resolve, reject) => {
+      const noDeckSock = io(baseUrl, { transports: ["websocket"], auth: { role: "stage" } });
+      const timer = setTimeout(() => {
+        noDeckSock.disconnect();
+        reject(new Error("Expected socket without deckId to fail"));
+      }, 3000);
+      noDeckSock.once("connect", () => {
+        clearTimeout(timer);
+        noDeckSock.disconnect();
+        reject(new Error("Socket without deckId should not connect"));
+      });
+      noDeckSock.once("connect_error", () => {
+        clearTimeout(timer);
+        noDeckSock.disconnect();
+        resolve();
+      });
+    });
+
+    console.log("PASS: simultaneous independent live broadcasts isolated completely (legacy globals removed)");
   } finally {
     for (const s of socketsToClose) {
       s.disconnect();

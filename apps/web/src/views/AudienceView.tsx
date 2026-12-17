@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { useParams } from "react-router-dom";
+import { Navigate, useParams } from "react-router-dom";
 import { MessageSquare, Sparkles, UserCheck } from "lucide-react";
 import { connectPresentationSocket } from "../app/socketClient";
 import { QaAudienceWidget } from "../interactive/modules/qa/QaAudienceWidget";
@@ -27,11 +27,12 @@ export function AudienceView() {
   const hasValidName = normalizedName.length >= 2;
 
   useEffect(() => {
+    if (!deckId) return;
     loadDeckConfig(deckId).catch(() => {});
   }, [deckId]);
 
   useEffect(() => {
-    if (!hasValidName) return;
+    if (!deckId || !hasValidName) return;
     const disconnect = connectPresentationSocket({
       role: "audience",
       deckId,
@@ -39,6 +40,10 @@ export function AudienceView() {
     });
     return disconnect;
   }, [deckId, hasValidName, normalizedName]);
+
+  if (!deckId) {
+    return <Navigate to="/studio" replace />;
+  }
 
   const handleJoinSubmit = (e: FormEvent) => {
     e.preventDefault();

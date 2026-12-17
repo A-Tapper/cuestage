@@ -39,7 +39,6 @@ import {
   Globe,
   Lock,
   LogOut,
-  Monitor,
   Plus,
   Radio,
   RefreshCw,
@@ -731,18 +730,6 @@ export function DeckStudioView() {
               >
                 <LogOut className="w-3.5 h-3.5" /> Сменить логин
               </button>
-              <Link
-                to="/stage"
-                className="px-3 py-1.5 rounded-xl text-xs font-medium bg-white/8 border border-white/15 text-slate-200 hover:bg-white/15 inline-flex items-center gap-1.5"
-              >
-                <Monitor className="w-3.5 h-3.5" /> Экран
-              </Link>
-              <Link
-                to="/director"
-                className="px-3 py-1.5 rounded-xl text-xs font-medium bg-white/8 border border-white/15 text-slate-200 hover:bg-white/15 inline-flex items-center gap-1.5"
-              >
-                <Radio className="w-3.5 h-3.5" /> Пульт
-              </Link>
             </div>
           </header>
 

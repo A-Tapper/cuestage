@@ -1,4 +1,3 @@
-import { useEffect } from "react";
 import { Link } from "react-router-dom";
 import {
   ArrowRight,
@@ -7,7 +6,6 @@ import {
   FolderKanban,
   GitMerge,
   Layers,
-  MessageSquare,
   Mic2,
   Monitor,
   QrCode,
@@ -16,14 +14,8 @@ import {
   Sparkles,
   Users
 } from "lucide-react";
-import { loadDeckConfig, usePresentationStore } from "../store/presentationStore";
 
 export function HubView() {
-  const deck = usePresentationStore((s) => s.deck);
-
-  useEffect(() => {
-    void loadDeckConfig().catch(() => {});
-  }, []);
 
   return (
     <div className="aurora-bg min-h-screen text-white relative overflow-x-hidden">
@@ -53,13 +45,6 @@ export function HubView() {
           </nav>
 
           <div className="flex items-center gap-2.5">
-            <Link
-              to="/stage"
-              className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-medium text-slate-200 hover:text-white bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 transition"
-            >
-              <Monitor className="w-3.5 h-3.5 text-violet-300" />
-              Открыть эфир
-            </Link>
             <Link
               to="/studio"
               className="reflect-btn-primary inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold"
@@ -98,13 +83,12 @@ export function HubView() {
               Приступить
               <ArrowRight className="w-4 h-4" />
             </Link>
-            <Link
-              to="/stage"
+            <a
+              href="#workflow"
               className="inline-flex items-center gap-2 px-5 py-3.5 rounded-2xl text-sm font-medium text-slate-200 hover:text-white bg-white/[0.04] hover:bg-white/[0.09] border border-white/10 transition"
             >
-              <Monitor className="w-4 h-4 text-violet-300" />
-              Открыть эфир
-            </Link>
+              Как это работает
+            </a>
           </div>
 
           {/* Reflect-style dark floating application showcase */}
@@ -117,7 +101,7 @@ export function HubView() {
                   <span className="w-2.5 h-2.5 rounded-full bg-amber-300/70" />
                   <span className="w-2.5 h-2.5 rounded-full bg-emerald-400/70" />
                   <span className="ml-2 text-xs text-slate-400 font-mono">
-                    cuestage / studio / {deck?.id || "annual-2026"}
+                    cuestage / studio / annual-2026
                   </span>
                 </div>
                 <div className="flex items-center gap-2">
@@ -165,7 +149,7 @@ export function HubView() {
                   </div>
                   <div className="my-4">
                     <div className="text-xl sm:text-2xl font-bold text-white leading-snug">
-                      {deck?.title || "Годовая презентация продуктов"}
+                      Годовая презентация продуктов
                     </div>
                     <p className="text-xs text-slate-300 mt-1.5">
                       Управляйте слайдами, суфлёром и интерактивом в реальном времени — для каждой презентации своя комната.
@@ -339,7 +323,7 @@ export function HubView() {
                 Запустите свою следующую презентацию в CueStage
               </h2>
               <p className="mt-3 text-sm sm:text-base text-slate-300">
-                Создайте проект в Студии или сразу проверьте активный эфир, пульт режиссёра и экран зрителя.
+                Создайте проект в Студии — каждая презентация получает свои изолированные ссылки на экран, пульт режиссёра и QR-вход для зрителей.
               </p>
 
               <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
@@ -349,20 +333,6 @@ export function HubView() {
                 >
                   Приступить
                   <ArrowRight className="w-4 h-4" />
-                </Link>
-                <Link
-                  to="/director"
-                  className="inline-flex items-center gap-1.5 px-4 py-3 rounded-xl text-sm font-medium bg-white/[0.04] hover:bg-white/[0.09] border border-white/10 text-slate-200 transition"
-                >
-                  <Sliders className="w-4 h-4 text-violet-300" />
-                  Пульт режиссёра
-                </Link>
-                <Link
-                  to="/join"
-                  className="inline-flex items-center gap-1.5 px-4 py-3 rounded-xl text-sm font-medium bg-white/[0.04] hover:bg-white/[0.09] border border-white/10 text-slate-200 transition"
-                >
-                  <MessageSquare className="w-4 h-4 text-violet-300" />
-                  Вход зрителя
                 </Link>
               </div>
             </div>

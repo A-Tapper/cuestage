@@ -83,10 +83,8 @@ export class BroadcastManager {
     if (!cfg) return null;
 
     const meta = this.loadMeta(deckId);
-    const isDefaultLegacy = deckId === this.deckStore.getActiveDeckId();
-    // Scope non-legacy rooms strictly by deckId so broadcasts are 100% isolated
-    const scopeKey = isDefaultLegacy ? "" : deckId;
-    const navKey = isDefaultLegacy ? "session_nav" : `session_nav:${deckId}`;
+    const scopeKey = deckId;
+    const navKey = `session_nav:${deckId}`;
 
     const getConfig = (): PresentationConfig => {
       return this.deckStore.getRawConfigById(deckId) ?? cfg;

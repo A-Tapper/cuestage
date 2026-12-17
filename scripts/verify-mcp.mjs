@@ -74,7 +74,7 @@ try {
     "cuestage_delete_slide",
     "cuestage_update_deck_meta",
     "cuestage_share_deck",
-    "cuestage_activate_deck"
+    "cuestage_start_broadcast"
   ]) {
     assert.ok(toolNames.includes(expected), `Missing tool ${expected}`);
   }
@@ -183,6 +183,14 @@ try {
     fetched.deck.slides.find((s) => s.id === kpiSlideId).data.headline,
     "Ключевые KPI AI Platform"
   );
+
+  const started = parseToolJson(
+    await mcpClient.callTool({ name: "cuestage_start_broadcast", arguments: { deckId } })
+  );
+  assert.equal(started.ok, true);
+  assert.ok(started.broadcast?.stageUrl?.includes(`/stage/${deckId}`));
+  assert.ok(started.broadcast?.directorUrl?.includes(`/director/${deckId}`));
+  assert.ok(started.broadcast?.joinUrl?.includes(`/join/${deckId}`));
 
   console.log("CUESTAGE_MCP_VERIFY_OK", {
     toolsCount: toolNames.length,

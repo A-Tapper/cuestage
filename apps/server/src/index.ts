@@ -21,7 +21,6 @@ import {
   type CurtainConfig,
   type PresentationConfig,
   type Product,
-  type ProductUpdatePayload,
   type PublicPresentationConfig,
   type ServerToClientEvents,
   type Slide,
@@ -94,7 +93,6 @@ export async function startPresentationServer(options: ServerOptions = {}) {
   const db = createDatabase(dbPath);
   const deckStore = new DeckStore(db);
   const broadcastManager = new BroadcastManager(db, deckStore);
-  const getLegacyRoom = () => broadcastManager.getOrCreateRoom(deckStore.getActiveDeckId())!;
 
   const app = Fastify({ logger: false, bodyLimit: 65 * 1024 * 1024 });
   await app.register(cors, { origin: true });
@@ -182,35 +180,28 @@ export async function startPresentationServer(options: ServerOptions = {}) {
   };
 
   app.get("/api/health", async () => {
-    const cfg = deckStore.getConfig();
+    const statuses = broadcastManager.listLiveStatuses();
+    let liveBroadcastsCount = 0;
+    for (const st of statuses.values()) {
+      if (st.isLive) liveBroadcastsCount += 1;
+    }
     return {
       ok: true,
-      activeDeckId: deckStore.getActiveDeckId(),
-      year: cfg.year,
-      productsCount: cfg.products.length,
-      speakersCount: cfg.speakers.length,
-      slidesCount: cfg.slides.length
+      decksCount: deckStore.listDecks().length,
+      liveBroadcastsCount
     };
   });
 
-  app.get("/api/deck", async (): Promise<PublicPresentationConfig> => {
-    return deckStore.getPublicConfig(process.env.PUBLIC_URL);
-  });
-
-  // Upload image or short MP4/WebM video (studio login, speaker token, or director PIN)
+  // Upload image or short MP4/WebM video (studio login or director PIN)
   app.post("/api/uploads", async (req, reply) => {
-    const speakerToken = req.headers["x-speaker-token"];
     const pinHeader = req.headers["x-director-pin"];
     const userLogin = getStudioLogin(req.headers["x-user-login"]);
-    const cfg = deckStore.getConfig();
 
     const validDirector = isDirectorHeader(pinHeader);
-    const validSpeaker =
-      typeof speakerToken === "string" && cfg.speakers.some((s) => s.token === speakerToken);
     const validUser = userLogin.length >= 2;
 
-    if (!validDirector && !validSpeaker && !validUser) {
-      return reply.code(401).send({ error: "Требуется логин или авторизация спикера/режиссёра" });
+    if (!validDirector && !validUser) {
+      return reply.code(401).send({ error: "Требуется логин или авторизация режиссёра" });
     }
 
     const body = (req.body ?? {}) as { filename?: string; mimeType?: string; dataBase64?: string };
@@ -280,55 +271,6 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     return fs.createReadStream(filePath);
   });
 
-  // Speaker Studio API: load own products & slides
-  app.get<{ Params: { token: string } }>("/api/speaker/:token/studio", async (req, reply) => {
-    const cfg = deckStore.getConfig();
-    const speaker = cfg.speakers.find((s) => s.token === req.params.token);
-    if (!speaker) {
-      return reply.code(401).send({ error: "Недействительная ссылка спикера" });
-    }
-
-    const ownProducts = cfg.products.filter((p) => speaker.productIds.includes(p.id));
-    const slidesByProduct: Record<string, typeof cfg.slides> = {};
-    for (const p of ownProducts) {
-      slidesByProduct[p.id] = cfg.slides.filter((s) => s.productId === p.id);
-    }
-
-    return {
-      speaker,
-      products: ownProducts,
-      slidesByProduct,
-      polls: cfg.polls,
-      quizzes: cfg.quizzes
-    };
-  });
-
-  // Speaker Studio API: save product slides & theme
-  app.put<{ Params: { token: string; productId: string } }>(
-    "/api/speaker/:token/product/:productId",
-    async (req, reply) => {
-      const cfg = deckStore.getConfig();
-      const speaker = cfg.speakers.find((s) => s.token === req.params.token);
-      if (!speaker) {
-        return reply.code(401).send({ error: "Недействительная ссылка спикера" });
-      }
-      if (!speaker.productIds.includes(req.params.productId)) {
-        return reply.code(403).send({ error: "Нет прав на редактирование чужого продукта" });
-      }
-
-      const payload = req.body as ProductUpdatePayload;
-      const res = deckStore.updateProductDeck(req.params.productId, payload);
-      if (!res.ok) {
-        return reply.code(400).send({ error: res.message });
-      }
-
-      const legacyId = deckStore.getActiveDeckId();
-      broadcastManager.syncDeckIfLoaded(legacyId);
-      const publicDeck = broadcastDeckAndSnapshot(legacyId);
-      return { ok: true, deck: publicDeck };
-    }
-  );
-
   // Collaborative Login-Based Studio APIs (no password required)
   app.get("/api/studio/capabilities", async () => {
     const caps = await detectExactCapabilities();
@@ -375,7 +317,6 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     });
     return {
       login,
-      activeDeckId: deckStore.getActiveDeckId(),
       decks
     };
   });
@@ -516,33 +457,6 @@ export async function startPresentationServer(options: ServerOptions = {}) {
       return reply.code(res.status).send({ error: res.message });
     }
     return { ok: true, meta: res.meta };
-  });
-
-  app.post<{ Params: { deckId: string } }>("/api/studio/decks/:deckId/activate", async (req, reply) => {
-    const login = getStudioLogin(req.headers["x-user-login"]);
-    const isDirector = isDirectorHeader(req.headers["x-director-pin"]);
-    if (login.length < 2 && !isDirector) {
-      return reply.code(401).send({ error: "Введите логин" });
-    }
-    if (!deckStore.canAccessDeck(req.params.deckId, login, isDirector)) {
-      return reply.code(403).send({ error: "Нет доступа к презентации" });
-    }
-    const alreadyActive = deckStore.getActiveDeckId() === req.params.deckId;
-    const res = deckStore.activateDeck(req.params.deckId);
-    if (!res.ok) {
-      return reply.code(404).send({ error: res.message });
-    }
-    const room = broadcastManager.getOrCreateRoom(req.params.deckId);
-    if (room) {
-      room.interactive.syncConfig(deckStore.getConfig());
-      if (!alreadyActive) {
-        room.store.resetForDeckSwitch();
-      } else {
-        room.store.clampCurrentSlide();
-      }
-    }
-    const publicDeck = broadcastDeckAndSnapshot(req.params.deckId);
-    return { ok: true, deck: publicDeck };
   });
 
   app.delete<{ Params: { deckId: string } }>("/api/studio/decks/:deckId", async (req, reply) => {
@@ -1029,143 +943,28 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     }
   });
 
-  // Director Multi-Deck & Full Studio APIs (preserved)
-  app.get("/api/director/decks", async (req, reply) => {
-    if (!isDirectorHeader(req.headers["x-director-pin"])) {
-      return reply.code(401).send({ error: "Неверный PIN-код режиссёра" });
-    }
-    return {
-      activeDeckId: deckStore.getActiveDeckId(),
-      decks: deckStore.listDecks()
-    };
-  });
+  // Per-deck broadcast curtain update
+  app.put<{ Params: { deckId: string } }>("/api/decks/:deckId/curtain", async (req, reply) => {
+    const { deckId } = req.params;
+    const pin = typeof req.headers["x-director-pin"] === "string" ? req.headers["x-director-pin"] : undefined;
+    const directorKey = typeof req.headers["x-director-key"] === "string" ? req.headers["x-director-key"] : undefined;
+    const login = getStudioLogin(req.headers["x-user-login"]) || undefined;
 
-  app.post("/api/director/decks", async (req, reply) => {
-    if (!isDirectorHeader(req.headers["x-director-pin"])) {
-      return reply.code(401).send({ error: "Неверный PIN-код режиссёра" });
-    }
-    const body = (req.body ?? {}) as { title?: string; subtitle?: string; cloneFromId?: string };
-    const created = deckStore.createDeck({
-      title: body.title || "Новая презентация",
-      subtitle: body.subtitle,
-      cloneFromId: body.cloneFromId
-    });
-    return { ok: true, deck: created };
-  });
-
-  app.post<{ Params: { deckId: string } }>("/api/director/decks/:deckId/activate", async (req, reply) => {
-    if (!isDirectorHeader(req.headers["x-director-pin"])) {
-      return reply.code(401).send({ error: "Неверный PIN-код режиссёра" });
-    }
-    const res = deckStore.activateDeck(req.params.deckId);
-    if (!res.ok) {
-      return reply.code(404).send({ error: res.message });
-    }
-    const room = broadcastManager.getOrCreateRoom(req.params.deckId);
-    if (room) {
-      room.interactive.syncConfig(deckStore.getConfig());
-      room.store.resetForDeckSwitch();
-    }
-    const publicDeck = broadcastDeckAndSnapshot(req.params.deckId);
-    return { ok: true, deck: publicDeck };
-  });
-
-  app.delete<{ Params: { deckId: string } }>("/api/director/decks/:deckId", async (req, reply) => {
-    if (!isDirectorHeader(req.headers["x-director-pin"])) {
-      return reply.code(401).send({ error: "Неверный PIN-код режиссёра" });
-    }
-    const res = deckStore.deleteDeck(req.params.deckId);
-    if (!res.ok) {
-      return reply.code(400).send({ error: res.message });
-    }
-    return { ok: true };
-  });
-
-  app.put("/api/director/deck", async (req, reply) => {
-    if (!isDirectorHeader(req.headers["x-director-pin"])) {
-      return reply.code(401).send({ error: "Неверный PIN-код режиссёра" });
-    }
-    const patch = (req.body ?? {}) as Partial<PresentationConfig>;
-    const res = deckStore.saveFullDeck(patch);
-    if (!res.ok) {
-      return reply.code(400).send({ error: res.message });
-    }
-    const activeId = deckStore.getActiveDeckId();
-    broadcastManager.syncDeckIfLoaded(activeId);
-    const publicDeck = broadcastDeckAndSnapshot(activeId);
-    return { ok: true, deck: publicDeck };
-  });
-
-  app.post("/api/director/decks/import", async (req, reply) => {
-    if (!isDirectorHeader(req.headers["x-director-pin"])) {
-      return reply.code(401).send({ error: "Неверный PIN-код режиссёра" });
-    }
-    const body = (req.body ?? {}) as { config?: Partial<PresentationConfig>; title?: string };
-    if (!body.config || typeof body.config !== "object") {
-      return reply.code(400).send({ error: "Некорректный JSON-файл презентации" });
-    }
-    const summary = deckStore.importDeck(body.config, body.title);
-    return { ok: true, deck: summary };
-  });
-
-  app.get<{ Params: { deckId: string } }>("/api/director/decks/:deckId/export", async (req, reply) => {
-    if (!isDirectorHeader(req.headers["x-director-pin"])) {
-      return reply.code(401).send({ error: "Неверный PIN-код режиссёра" });
-    }
-    const exported = deckStore.exportDeck(req.params.deckId);
-    if (!exported) {
-      return reply.code(404).send({ error: "Презентация не найдена" });
-    }
-    reply.header("Content-Type", "application/json; charset=utf-8");
-    reply.header("Content-Disposition", `attachment; filename="${req.params.deckId}.json"`);
-    return exported;
-  });
-
-  // Director API: update curtain title/subtitle/effect
-  app.put("/api/director/curtain", async (req, reply) => {
-    if (!isDirectorHeader(req.headers["x-director-pin"])) {
-      return reply.code(401).send({ error: "Неверный PIN-код режиссёра" });
+    if (!broadcastManager.isValidDirectorAuth(deckId, { pin, directorKey, login }, directorPin)) {
+      return reply.code(401).send({ error: "Нет доступа к управлению эфиром" });
     }
 
     const patch = (req.body ?? {}) as Partial<CurtainConfig>;
-    deckStore.updateCurtain(patch);
-    const activeId = deckStore.getActiveDeckId();
-    const room = broadcastManager.getOrCreateRoom(activeId);
+    const updated = deckStore.updateCurtainForDeck(deckId, patch, process.env.PUBLIC_URL);
+    if (!updated) {
+      return reply.code(404).send({ error: "Презентация не найдена" });
+    }
+    const room = broadcastManager.getOrCreateRoom(deckId);
     if (room && patch.effect) {
       room.store.setCurtainEffect(patch.effect);
     }
-    const publicDeck = broadcastDeckAndSnapshot(activeId);
-    return { ok: true, deck: publicDeck };
-  });
-
-  // Director API: edit any product deck
-  app.put<{ Params: { productId: string } }>("/api/director/product/:productId", async (req, reply) => {
-    if (!isDirectorHeader(req.headers["x-director-pin"])) {
-      return reply.code(401).send({ error: "Неверный PIN-код режиссёра" });
-    }
-    const payload = req.body as ProductUpdatePayload;
-    const res = deckStore.updateProductDeck(req.params.productId, payload);
-    if (!res.ok) {
-      return reply.code(400).send({ error: res.message });
-    }
-    const activeId = deckStore.getActiveDeckId();
-    broadcastManager.syncDeckIfLoaded(activeId);
-    const publicDeck = broadcastDeckAndSnapshot(activeId);
-    return { ok: true, deck: publicDeck };
-  });
-
-  app.get("/api/export/json", async (_req, reply) => {
-    const bundle = getLegacyRoom().interactive.getExportBundle();
-    reply.header("Content-Type", "application/json; charset=utf-8");
-    reply.header("Content-Disposition", "attachment; filename=\"annual-2026-interactive.json\"");
-    return bundle;
-  });
-
-  app.get("/api/export/csv", async (_req, reply) => {
-    const bomCsv = buildInteractiveCsv(getLegacyRoom().interactive);
-    reply.header("Content-Type", "text/csv; charset=utf-8");
-    reply.header("Content-Disposition", "attachment; filename=\"annual-2026-interactive.csv\"");
-    return bomCsv;
+    broadcastDeckAndSnapshot(deckId);
+    return { ok: true, deck: updated };
   });
 
   app.get<{ Params: { deckId: string } }>("/api/decks/:deckId/export/json", async (req, reply) => {
@@ -1209,9 +1008,6 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     db,
     deckStore,
     broadcastManager,
-    get store() {
-      return getLegacyRoom().store;
-    },
     port,
     close: async () => {
       disposeGateway();

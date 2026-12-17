@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useParams } from "react-router-dom";
+import { Navigate, useParams } from "react-router-dom";
 import { Clock, Keyboard, Maximize2, Minimize2, ShieldAlert } from "lucide-react";
 import { connectPresentationSocket, getSocket } from "../app/socketClient";
 import { StageCanvas } from "../design-system/StageCanvas";
@@ -26,10 +26,12 @@ export function StageView() {
   const containerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    if (!deckId) return;
     loadDeckConfig(deckId).catch(() => {});
   }, [deckId]);
 
   useEffect(() => {
+    if (!deckId) return;
     let savedPin: string | undefined;
     if (failsafeEnabled) {
       try {
@@ -55,6 +57,10 @@ export function StageView() {
     const disconnect = connectPresentationSocket({ role: "stage", deckId, pin: savedPin });
     return disconnect;
   }, [deckId, failsafeEnabled]);
+
+  if (!deckId) {
+    return <Navigate to="/studio" replace />;
+  }
 
   const currentSlide = deck && snapshot ? deck.slides[snapshot.currentSlideIndex] : undefined;
   const currentProductId = currentSlide?.productId ?? null;

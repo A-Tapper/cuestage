@@ -1,11 +1,12 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useParams, useSearchParams } from "react-router-dom";
 import { getSlideMaxStep, type CurtainEffect, type FloorControlMode, type Slide } from "@annual/shared";
 import {
   ChevronLeft,
   ChevronRight,
   Download,
   Lock,
+  Monitor,
   PencilLine,
   Radio,
   ScrollText,
@@ -65,9 +66,10 @@ export function DirectorView() {
   const [curtainSavedMsg, setCurtainSavedMsg] = useState<string | null>(null);
   const [notesLarge, setNotesLarge] = useState(false);
 
-  const canAutoConnect = Boolean(directorKey || (deckId && studioLogin));
+  const canAutoConnect = Boolean(directorKey || studioLogin);
 
   useEffect(() => {
+    if (!deckId) return;
     loadDeckConfig(deckId).catch(() => {});
   }, [deckId]);
 
@@ -103,7 +105,7 @@ export function DirectorView() {
   }, [deck?.curtain.title, deck?.curtain.subtitle]);
 
   useEffect(() => {
-    if (!savedPin && !canAutoConnect) return;
+    if (!deckId || (!savedPin && !canAutoConnect)) return;
     const disconnect = connectPresentationSocket({
       role: "director",
       deckId,
@@ -113,6 +115,10 @@ export function DirectorView() {
     });
     return disconnect;
   }, [deckId, savedPin, canAutoConnect, directorKey, studioLogin]);
+
+  if (!deckId) {
+    return <Navigate to="/studio" replace />;
+  }
 
   const submitPin = (e: FormEvent) => {
     e.preventDefault();
@@ -185,12 +191,14 @@ export function DirectorView() {
 
   const saveCurtainText = async () => {
     setCurtainSavedMsg(null);
-    const res = await fetch("/api/director/curtain", {
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (savedPin) headers["x-director-pin"] = savedPin;
+    if (directorKey) headers["x-director-key"] = directorKey;
+    if (studioLogin) headers["x-user-login"] = studioLogin;
+
+    const res = await fetch(`/api/decks/${encodeURIComponent(deckId)}/curtain`, {
       method: "PUT",
-      headers: {
-        "Content-Type": "application/json",
-        "x-director-pin": savedPin
-      },
+      headers,
       body: JSON.stringify({ title: curtainTitle, subtitle: curtainSubtitle })
     });
     if (res.ok) {
@@ -225,12 +233,21 @@ export function DirectorView() {
 
         <div className="flex flex-wrap items-center gap-2">
           <Link
-            to={deckId ? `/studio/${deckId}` : "/studio"}
+            to={`/studio/${deckId}`}
             className="px-3 py-1.5 rounded-lg text-xs font-bold reflect-btn-primary inline-flex items-center gap-1.5"
           >
             <PencilLine className="w-3.5 h-3.5" />
             Конструктор презентаций
           </Link>
+          <a
+            href={`/stage/${encodeURIComponent(deckId)}`}
+            target="_blank"
+            rel="noreferrer"
+            className="px-3 py-1.5 rounded-lg text-xs font-medium border border-white/15 bg-white/5 text-slate-200 hover:bg-white/10 inline-flex items-center gap-1.5"
+          >
+            <Monitor className="w-3.5 h-3.5 text-violet-300" />
+            Экран
+          </a>
           <button
             type="button"
             onClick={() => setShowZoomSafe((v) => !v)}
@@ -244,7 +261,7 @@ export function DirectorView() {
             Зона Zoom
           </button>
           <a
-            href={deckId ? `/api/decks/${encodeURIComponent(deckId)}/export/csv` : "/api/export/csv"}
+            href={`/api/decks/${encodeURIComponent(deckId)}/export/csv`}
             download
             className="px-3 py-1.5 rounded-lg text-xs font-medium border border-white/15 bg-white/5 text-slate-200 hover:bg-white/10 inline-flex items-center gap-1.5"
           >
@@ -252,7 +269,7 @@ export function DirectorView() {
             CSV
           </a>
           <a
-            href={deckId ? `/api/decks/${encodeURIComponent(deckId)}/export/json` : "/api/export/json"}
+            href={`/api/decks/${encodeURIComponent(deckId)}/export/json`}
             download
             className="px-3 py-1.5 rounded-lg text-xs font-medium border border-white/15 bg-white/5 text-slate-200 hover:bg-white/10 inline-flex items-center gap-1.5"
           >
