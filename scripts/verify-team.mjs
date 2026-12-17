@@ -93,7 +93,7 @@ function waitEvent(client,event,test=()=>true) {
   });
 }
 
-async function verifyRoom(openSocket, deckId, director) {
+async function verifyRoom(openSocket, deckId, director, memberAuth, adminAuth) {
   const quizId="activity-quiz";
   const pollId="activity-poll";
   const auth={role:"audience", deckId,name:"Анна",audienceId:"personal-test-browser"};
@@ -135,7 +135,7 @@ async function verifyRoom(openSocket, deckId, director) {
     await saved;
   }
   const question=waitEvent(director,"session:snapshot",s=>s.interactive.qa.length===1);
-  const submitted=await member.timeout(3000).emitWithAck("qa:submit",{text:"Какая база сравнения?",productId:null,author:auth.name,audienceId:auth.audienceId});
+  const submitted=await member.timeout(3000).emitWithAck("qa:submit",{text:"=1+1, какая база сравнения?",productId:null,author:auth.name,audienceId:auth.audienceId});
   assert.equal(submitted.ok,true);
   const panel=(await question).interactive;
   assert.deepEqual(panel.polls[pollId].counts,[0,1]);
@@ -146,6 +146,28 @@ async function verifyRoom(openSocket, deckId, director) {
   const hidden=waitEvent(stage,"session:snapshot",s=>!s.interactive.featuredQaId);
   director.emit("qa:hide",{questionId,hidden:true});
   assert.deepEqual((await hidden).interactive.qa,[]);
+  const burst = waitEvent(director, "reaction:burst", data => data.emoji === "👏");
+  member.emit("reactions:send", { emoji: "👏" });
+  await burst;
+  const report = `/api/decks/${deckId}/export/`;
+  await api(report + "json", 401);
+  await api(report + "json", 403, adminAuth);
+  const {data} = await api(report + "json", 200, memberAuth);
+  assert.equal(data.title, project.title);
+  assert.equal(data.deckId, deckId);
+  assert.equal(data.reactions.byEmoji["👏"], 1);
+  assert.equal(data.reactions.totalSent, 1);
+  assert.deepEqual(data.quiz.quizzes[0].counts, [1,0]);
+  assert.deepEqual(data.quiz.quizzes[0].options, project.slides[1].choices);
+  assert.equal(data.quiz.quizzes[0].correctIndex, 0);
+  assert.equal(data.polls[0].options[1].votes, 1);
+  assert(data.qa[0].hidden);
+  const response = await fetch(base + report + "csv", { headers: { Cookie: memberAuth.cookie } });
+  assert.equal(response.status, 200);
+  const csv = await response.text();
+  assert(csv.includes('"Квиз"') && csv.includes('"Верный ответ"'));
+  assert(csv.includes('"Реакция"') && csv.includes("👏"));
+  assert(csv.includes("'=1+1, какая база сравнения?"));
   const reset=waitEvent(member,"audience:choices",c=>c.quizzes[quizId]===undefined);
   director.emit("quiz:setPhase",{quizId,phase:"idle"});
   await reset;
@@ -325,7 +347,7 @@ try {
   const audience = openSocket({ role: "audience", deckId, name: "Зритель" });
   const [viewerDeck] = await once(audience, "deck:updated", { signal: AbortSignal.timeout(5000) });
   assert.equal(viewerDeck.slides[0].speakerNotes, "");
-  await verifyRoom(openSocket,deckId,director);
+  await verifyRoom(openSocket,deckId,director,memberAuth,adminAuth);
   const viewerLeft = once(audience, "disconnect", { signal: AbortSignal.timeout(5000) });
   await post(`/api/studio/decks/${deckId}/broadcast/stop`, 200, {}, memberAuth);
   await viewerLeft;
@@ -377,6 +399,9 @@ try {
   base = `http://127.0.0.1:${server.app.server.address().port}`;
   assert.equal((await api("/api/auth/session", 200, adminAuth)).data.user.onboarding.complete, true);
   await post("/api/auth/bootstrap", 404, bootstrap);
+  const persisted = await api(`/api/decks/${deckId}/export/json`, 200, {cookie: relogged.cookie.split(";")[0]});
+  assert.equal(persisted.data.reactions.byEmoji["👏"],1);
+  assert.equal(persisted.data.quiz.quizzes[0].totalAnswers,0);
   console.log(
     "PASS: team onboarding, revocable accounts and sockets, design catalog, MCP and isolated broadcast",
   );

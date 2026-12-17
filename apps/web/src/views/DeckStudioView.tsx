@@ -144,9 +144,10 @@ export function DeckStudioView() {
   const [pickerTargetProductId, setPickerTargetProductId] = useState<string | null | undefined>(
     undefined
   );
+  const [outline, setOutline] = useState(false);
   const [showPptxModal, setShowPptxModal] = useState(false);
   const [showAiModal, setShowAiModal] = useState(false);
-  const openPptxAfterCreate=useRef(false);
+
 
   const [loadedVersion, setLoadedVersion] = useState<number>(1);
   const [remoteVersion, setRemoteVersion] = useState<number>(1);
@@ -259,10 +260,6 @@ export function DeckStudioView() {
         });
         setSelectedCanvasElementId(null);
         setPreviewStep(0);
-        if (openPptxAfterCreate.current) {
-          setShowPptxModal(true);
-          openPptxAfterCreate.current=false;
-        }
       } catch (err) {
         if(request!==latestDeck.current)return;
         setDeckError(err instanceof Error ? err.message : "Не удалось открыть презентацию");
@@ -533,6 +530,8 @@ export function DeckStudioView() {
 
   const emitStructureOp = (op: StudioStructureOp) => {
     if (!draft) return;
+    if (op.type === "deleteProduct" && !window.confirm("Удалить раздел? Его слайды останутся среди общих.")) return;
+    if (op.type === "deleteSlide" && !window.confirm("Удалить слайд из презентации?")) return;
     setStructureDirty(true);
 
     setDraft((prev) => {
@@ -574,14 +573,16 @@ export function DeckStudioView() {
           n.delete(op.slideId);
           return n;
         });
-        setSelectedSlideId((cur) => (cur === op.slideId ? nextSlides[0]?.id ?? null : cur));
+        const idx = slides.findIndex(s => s.id === op.slideId);
+        setSelectedSlideId((cur) => cur === op.slideId
+          ? nextSlides[Math.min(idx, nextSlides.length - 1)]?.id ?? null : cur);
         return { ...prev, slides: nextSlides };
       } else if (op.type === "moveSlide") {
         const fromIdx = slides.findIndex((s) => s.id === op.slideId);
         const toIdx = slides.findIndex((s) => s.id === op.targetSlideId);
         if (fromIdx >= 0 && toIdx >= 0 && fromIdx !== toIdx) {
-          const [moved] = slides.splice(fromIdx, 1);
-          slides.splice(toIdx, 0, moved);
+          // Adjacent slides in one group can be separated by unrelated slides in playback.
+          [slides[fromIdx], slides[toIdx]] = [slides[toIdx], slides[fromIdx]];
         }
       } else if (op.type === "reassignSlide") {
         const idx = slides.findIndex((s) => s.id === op.slideId);
@@ -600,6 +601,13 @@ export function DeckStudioView() {
         if (idx >= 0 && nextIdx >= 0 && nextIdx < products.length) {
           const [moved] = products.splice(idx, 1);
           products.splice(nextIdx, 0, moved);
+          // Move the two chapters in playback as well, preserving other slides' positions.
+          const pair = products.slice(Math.min(idx, nextIdx), Math.max(idx, nextIdx) + 1);
+          const sequence = pair.flatMap(p => slides.filter(s => s.productId === p.id));
+          let cursor = 0;
+          slides.forEach((s, i) => {
+            if (pair.some(p => p.id === s.productId)) slides[i] = sequence[cursor++];
+          });
         }
       } else if (op.type === "deleteProduct") {
         const nextProducts = products.filter((p) => p.id !== op.productId);
@@ -682,9 +690,8 @@ export function DeckStudioView() {
           query={searchQuery} setQuery={setSearchQuery} title={newDeckTitle} setTitle={setNewDeckTitle}
           isPublic={newDeckPublic} setPublic={setNewDeckPublic} reload={fetchDecksList}
           share={setShareTargetDeck} broadcast={d => setBroadcastModalTarget({id:d.id,title:d.title})}
-          fileRef={importJsonRef} openDeck={(id, pptx) => {
-            if (pptx) openPptxAfterCreate.current=true;
-            navigate("/studio/" + encodeURIComponent(id));
+          fileRef={importJsonRef} openDeck={(id, replace) => {
+            navigate("/studio/" + encodeURIComponent(id), { replace });
           }} />
 
         {shareTargetDeck && (
@@ -745,6 +752,18 @@ export function DeckStudioView() {
   const maxStep = getSlideMaxStep(selectedSlide);
   const otherCollaborators: { socketId: string; login: string; color: string; activeSlideId: string | null }[] = [];
 
+  const switchPanel = (showOutline: boolean) => {
+    setOutline(showOutline);
+    if (window.matchMedia("(max-width:1023px)").matches)
+      window.scrollTo({ top: 0 });
+  };
+
+  const selectFromOutline = (slide: Slide) => {
+    setSelectedSlideId(slide.id);
+    setFocusedProductId(slide.productId);
+    switchPanel(false);
+  };
+
   const openPickerFor = (targetProductId?: string | null) => {
     setPickerTargetProductId(targetProductId);
     setShowPicker(true);
@@ -754,7 +773,7 @@ export function DeckStudioView() {
     const targetProductId =
       pickerTargetProductId !== undefined
         ? pickerTargetProductId
-        : selectedSlide?.productId ?? draft.products[0]?.id ?? null;
+        : selectedSlide ? selectedSlide.productId : draft.products[0]?.id ?? null;
     const { slide, newPoll, newQuiz } = createDefaultSlide(targetProductId, layout, kind);
     if(selectedSlide?.design && team.catalog.enabledPackIds.includes(selectedSlide.design)) slide.design=selectedSlide.design;
     const afterSlideId = pickerTargetProductId === undefined ? selectedSlide?.id ?? null : null;
@@ -768,6 +787,7 @@ export function DeckStudioView() {
 
     setSelectedSlideId(slide.id);
     setShowPicker(false);
+    switchPanel(false);
     setPickerTargetProductId(undefined);
     emitStructureOp({
       type: "addSlide",
@@ -803,6 +823,7 @@ export function DeckStudioView() {
     };
     const { slide } = createDefaultSlide(prodId, "chapter");
     setFocusedProductId(prodId);
+    setCollapsedGroups(prev => ({...prev, [prodId]:false}));
     setSelectedSlideId(slide.id);
     emitStructureOp({ type: "addProduct", product: newProd, initialSlide: slide });
   };
@@ -941,9 +962,13 @@ export function DeckStudioView() {
         <p>В презентации «{draft.title}» есть несохранённые изменения.</p>
         {errorMsg && <p role="alert">{errorMsg}</p>}
       </EditorDialog>}
-      <div inert={saving} className="le-studio-grid grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+      <div inert={saving} data-outline={outline} className="le-studio-grid grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
         {/* LEFT SIDEBAR: Section Settings + Nested Product -> Slides Tree */}
         <aside className="lg:col-span-4 space-y-4">
+          <div className="le-studio-nav">
+            <button onClick={() => switchPanel(false)}><ArrowLeft size={16}/>К слайду {selectedSlideIdx+1}</button>
+            <button onClick={handleAddChapter}><FolderPlus size={16}/>Новый раздел</button>
+          </div>
           <div className="le-studio-extra aurora-card">
             <button
               type="button"
@@ -1000,6 +1025,7 @@ export function DeckStudioView() {
               </span>
               <button
                 type="button"
+                data-desktop-chapter
                 onClick={handleAddChapter}
                 className="text-[11px] font-semibold text-amber-300 hover:text-amber-200 inline-flex items-center gap-1"
               >
@@ -1011,16 +1037,12 @@ export function DeckStudioView() {
               <div className="flex items-center gap-2">
                 <span className="text-[11px] text-slate-400 shrink-0">Раздел слайда</span>
                 <select
+                  aria-label="Раздел слайда"
                   value={selectedSlide.productId || ""}
                   onChange={(e) => {
                     const val = e.target.value || null;
-                    setDraft({
-                      ...draft,
-                      slides: draft.slides.map((s) =>
-                        s.id === selectedSlide.id ? { ...s, productId: val } : s
-                      )
-                    });
-                    if (val) setFocusedProductId(val);
+                    setFocusedProductId(val);
+                    setCollapsedGroups(prev => ({...prev, [val ?? "__general__"]:false}));
                     emitStructureOp({
                       type: "reassignSlide",
                       slideId: selectedSlide.id,
@@ -1044,6 +1066,7 @@ export function DeckStudioView() {
                 <div className="grid grid-cols-12 gap-2">
                   <input
                     type="text"
+                    aria-label="Название раздела"
                     value={selectedProduct.name}
                     onChange={(e) => {
                       const updated: Product = { ...selectedProduct, name: e.target.value };
@@ -1254,7 +1277,7 @@ export function DeckStudioView() {
                     {generalItems.length === 0 ? (
                       <div className="text-[11px] text-slate-500 px-2 py-1">Нет общих слайдов</div>
                     ) : (
-                      generalItems.map(({ slide: s }, localIdx) => {
+                      generalItems.map(({ slide: s, globalIdx }, localIdx) => {
                         const active = s.id === selectedSlide?.id;
                         const viewers = otherCollaborators.filter((c) => c.activeSlideId === s.id);
                         return (
@@ -1269,13 +1292,13 @@ export function DeckStudioView() {
                             <button
                               type="button"
                               aria-current={active}
-                              onClick={() => setSelectedSlideId(s.id)}
+                              onClick={() => selectFromOutline(s)}
                               className="le-slide-jump flex-1 text-left min-w-0"
                             >
                               <StudioMini slide={s}/>
                               <div className="text-xs font-semibold text-white truncate flex items-center gap-1.5">
                                 <span className="truncate">
-                                  {localIdx + 1}. {slideTitle(s)}
+                                  {globalIdx + 1}. {slideTitle(s)}
                                 </span>
                                 {viewers.map((v) => (
                                   <span
@@ -1466,7 +1489,7 @@ export function DeckStudioView() {
                             + Добавить первый слайд в раздел
                           </button>
                         ) : (
-                          entries.map(({ slide: s }, localIdx) => {
+                          entries.map(({ slide: s, globalIdx }, localIdx) => {
                             const active = s.id === selectedSlide?.id;
                             const viewers = otherCollaborators.filter(
                               (c) => c.activeSlideId === s.id
@@ -1482,14 +1505,14 @@ export function DeckStudioView() {
                               >
                                 <button
                                   type="button"
-                                  onClick={() => setSelectedSlideId(s.id)}
+                                  onClick={() => selectFromOutline(s)}
                                   aria-current={active}
                                   className="le-slide-jump flex-1 text-left min-w-0"
                                 >
                                   <StudioMini slide={s}/>
                                   <div className="text-xs font-semibold text-white truncate flex items-center gap-1.5">
                                     <span className="truncate">
-                                      {localIdx + 1}. {slideTitle(s)}
+                                      {globalIdx + 1}. {slideTitle(s)}
                                     </span>
                                     {viewers.map((v) => (
                                       <span
@@ -1578,7 +1601,8 @@ export function DeckStudioView() {
         {/* CENTER + RIGHT: Live 16:9 Stage Preview + Step Scrubber + Editor */}
         <section className="lg:col-span-8 space-y-4" data-design={selectedSlide?.design}>
           <div className="le-studio-nav">
-            <select aria-label="Выбрать слайд" value={selectedSlide?.id??""} onChange={e=>setSelectedSlideId(e.target.value)}>
+            <button onClick={() => switchPanel(true)} aria-label="Структура презентации" title="Слайды и разделы"><Folder size={17}/></button>
+            <select aria-label="Выбрать слайд" value={selectedSlide?.id??""} onChange={e=>selectFromOutline(draft.slides[e.target.selectedIndex])}>
               {draft.slides.map((slide,i)=><option key={slide.id} value={slide.id}>{i+1}. {slideTitle(slide)}</option>)}
             </select>
             <button type="button" onClick={()=>openPickerFor(undefined)}><Plus size={16}/>Слайд</button>
@@ -1697,7 +1721,7 @@ export function DeckStudioView() {
         authHeaders={authHeaders}
         onClose={() => setShowPptxModal(false)}
         onImport={({ productId, newProduct, slides }) => {
-          if (slides[0]) setSelectedSlideId(slides[0].id);
+          if (slides[0]) selectFromOutline(slides[0]);
           if (newProduct) {
             setFocusedProductId(newProduct.id);
             setCollapsedGroups((prev) => ({ ...prev, [newProduct.id]: false }));
@@ -1732,7 +1756,7 @@ export function DeckStudioView() {
           flashStatus("Слайд обновлён с помощью ИИ");
         }}
         onInsertSlides={({ productId, slides }) => {
-          if (slides[0]) setSelectedSlideId(slides[0].id);
+          if (slides[0]) selectFromOutline(slides[0]);
           if (productId) {
             setFocusedProductId(productId);
             setCollapsedGroups((prev) => ({ ...prev, [productId]: false }));
