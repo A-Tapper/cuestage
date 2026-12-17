@@ -1,9 +1,12 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
+import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
 import Fastify from "fastify";
 import cors from "@fastify/cors";
+import multipart from "@fastify/multipart";
 import fastifyStatic from "@fastify/static";
 import { Server } from "socket.io";
 import {
@@ -92,6 +95,14 @@ export async function startPresentationServer(options: ServerOptions = {}) {
 
   const app = Fastify({ logger: false, bodyLimit: 65 * 1024 * 1024 });
   await app.register(cors, { origin: true });
+  await app.register(multipart, {
+    limits: {
+      fileSize: 200 * 1024 * 1024,
+      files: 1,
+      fields: 20,
+      fieldSize: 256 * 1024
+    }
+  });
 
   const io = new Server<ClientToServerEvents, ServerToClientEvents>(app.server, {
     cors: { origin: true, credentials: true },
@@ -786,6 +797,66 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     if (login.length < 2 && !isDirector) {
       return reply.code(401).send({ error: "Введите логин для импорта" });
     }
+
+    if (req.isMultipart()) {
+      let tmpFilePath: string | null = null;
+      let filename = "presentation.pptx";
+      const fields: Record<string, string> = {};
+
+      try {
+        for await (const part of req.parts()) {
+          if (part.type === "file") {
+            if (tmpFilePath) {
+              part.file.resume();
+              continue;
+            }
+            filename = part.filename || "presentation.pptx";
+            const ext = path.extname(filename).toLowerCase();
+            if (ext !== ".pptx" && ext !== ".pdf") {
+              part.file.resume();
+              return reply.code(400).send({ error: "Поддерживаются файлы .pptx и .pdf" });
+            }
+            tmpFilePath = path.join(os.tmpdir(), `cuestage-upload-${crypto.randomUUID()}${ext}`);
+            await pipeline(part.file, fs.createWriteStream(tmpFilePath));
+            if (part.file.truncated) {
+              return reply.code(413).send({ error: "Максимальный размер файла — 200 МБ" });
+            }
+          } else {
+            fields[part.fieldname] = typeof part.value === "string" ? part.value : String(part.value ?? "");
+          }
+        }
+
+        if (!tmpFilePath) {
+          return reply.code(400).send({ error: "Файл не передан" });
+        }
+
+        const preview = await parseUploadedPresentation({
+          filename,
+          filePath: tmpFilePath,
+          uploadsDir,
+          generateExact: fields.generateExact === "true" || fields.generateExact === "1",
+          aiApiKey: fields.aiApiKey || undefined,
+          aiProvider: (fields.aiProvider as AiProviderType | undefined) || undefined,
+          aiBaseUrl: fields.aiBaseUrl || undefined,
+          aiModel: fields.aiModel || undefined,
+          aiCustomPrompt: fields.aiCustomPrompt || undefined,
+          aiUseVision: fields.aiUseVision !== undefined ? fields.aiUseVision !== "false" : undefined
+        });
+        return { ok: true, ...preview };
+      } catch (err) {
+        if ((err as { code?: string })?.code === "FST_REQ_FILE_TOO_LARGE") {
+          return reply.code(413).send({ error: "Максимальный размер файла — 200 МБ" });
+        }
+        return reply.code(400).send({
+          error: err instanceof Error ? err.message : "Не удалось разобрать презентацию"
+        });
+      } finally {
+        if (tmpFilePath) {
+          fs.rmSync(tmpFilePath, { force: true });
+        }
+      }
+    }
+
     const body = (req.body ?? {}) as {
       filename?: string;
       dataBase64?: string;
@@ -803,7 +874,7 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     }
     const buffer = Buffer.from(rawBase64, "base64");
     if (buffer.length === 0 || buffer.length > 50 * 1024 * 1024) {
-      return reply.code(400).send({ error: "Размер файла должен быть до 50 МБ" });
+      return reply.code(400).send({ error: "Размер файла для JSON-импорта должен быть до 50 МБ (используйте multipart до 200 МБ)" });
     }
 
     try {

@@ -428,10 +428,39 @@ try {
   });
   assert.equal(sawVisionPayload, true, "Vision image_url payload must reach router");
 
+  // 8. Streaming multipart/form-data PPTX upload (yauzl disk path)
+  const form = new FormData();
+  form.append("generateExact", "false");
+  form.append("aiProvider", "llm-router");
+  form.append("aiBaseUrl", mockBaseUrl);
+  form.append("aiModel", "codex/gpt-6.2-sol");
+  form.append("aiApiKey", VALID_KEY);
+  form.append("aiCustomPrompt", "Streaming multipart test");
+  const pptxBuf = Buffer.from(pptxBase64, "base64");
+  form.append(
+    "file",
+    new Blob([pptxBuf], {
+      type: "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+    }),
+    "streaming-sample.pptx"
+  );
+  const rMultipart = await fetch(`${apiBase}/api/studio/import-pptx/preview`, {
+    method: "POST",
+    headers: { "x-user-login": "verify_user" },
+    body: form
+  });
+  assert.equal(rMultipart.status, 200);
+  const mpJson = await rMultipart.json();
+  assert.equal(mpJson.ok, true);
+  assert.equal(mpJson.aiApplied, true);
+  assert.equal(mpJson.aiTransformedCount, 2);
+  assert.ok(String(mpJson.slides[1].transformSlide.data.imageUrl || "").startsWith("/uploads/"));
+
   console.log("AI_ROUTER_VERIFY_OK", {
     upstreamModelsHits,
     upstreamChatHits,
     sawVisionPayload,
+    multipartOk: mpJson.ok,
     seenChatModels,
     filteredModelIds: ids
   });

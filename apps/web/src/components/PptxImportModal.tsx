@@ -41,12 +41,34 @@ interface CapabilitiesInfo {
   pdfAvailable: boolean;
 }
 
-function fileToBase64(file: File): Promise<string> {
+function uploadMultipartWithProgress<T>(
+  url: string,
+  formData: FormData,
+  headers: Record<string, string>,
+  onProgress: (pct: number) => void
+): Promise<{ status: number; json: T }> {
   return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result || ""));
-    reader.onerror = () => reject(new Error("Не удалось прочитать файл"));
-    reader.readAsDataURL(file);
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", url, true);
+    for (const [k, v] of Object.entries(headers)) {
+      xhr.setRequestHeader(k, v);
+    }
+    xhr.upload.onprogress = (ev) => {
+      if (ev.lengthComputable && ev.total > 0) {
+        onProgress(Math.min(100, Math.round((ev.loaded / ev.total) * 100)));
+      }
+    };
+    xhr.onload = () => {
+      try {
+        const json = (xhr.responseText ? JSON.parse(xhr.responseText) : {}) as T;
+        resolve({ status: xhr.status, json });
+      } catch {
+        reject(new Error(`Некорректный ответ сервера (${xhr.status})`));
+      }
+    };
+    xhr.onerror = () => reject(new Error("Ошибка сети при загрузке файла"));
+    xhr.onabort = () => reject(new Error("Загрузка файла прервана"));
+    xhr.send(formData);
   });
 }
 
@@ -91,6 +113,7 @@ export function PptxImportModal({
   const [newSectionTheme, setNewSectionTheme] = useState<ThemeId>("aurora-gold");
 
   const [loading, setLoading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -125,38 +148,36 @@ export function PptxImportModal({
       setError("Поддерживаются презентации .pptx и .pdf");
       return;
     }
-    if (file.size > 48 * 1024 * 1024) {
-      setError("Максимальный размер файла — 48 МБ");
+    if (file.size > 200 * 1024 * 1024) {
+      setError("Максимальный размер файла — 200 МБ");
       return;
     }
 
     setLoading(true);
+    setUploadProgress(0);
     setAiWarning(null);
     setAiAppliedInfo(null);
     try {
-      const dataBase64 = await fileToBase64(file);
       const useAi = showAi && Boolean(aiConfig.apiKey.trim());
       const wantExact =
         defaultMode === "exact" ||
         generateExactToo ||
         lower.endsWith(".pdf") ||
         (useAi && aiUseVision);
-      const res = await fetch("/api/studio/import-pptx/preview", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", ...authHeaders },
-        body: JSON.stringify({
-          filename: file.name,
-          dataBase64,
-          generateExact: wantExact,
-          aiApiKey: useAi ? aiConfig.apiKey.trim() : undefined,
-          aiProvider: useAi ? aiConfig.provider : undefined,
-          aiBaseUrl: useAi ? aiConfig.baseUrl.trim() || undefined : undefined,
-          aiModel: useAi ? aiConfig.model.trim() || undefined : undefined,
-          aiCustomPrompt: useAi && aiCustomPrompt.trim() ? aiCustomPrompt.trim() : undefined,
-          aiUseVision: useAi ? aiUseVision : undefined
-        })
-      });
-      const json = (await res.json()) as {
+
+      const formData = new FormData();
+      formData.append("generateExact", String(wantExact));
+      if (useAi) {
+        formData.append("aiApiKey", aiConfig.apiKey.trim());
+        formData.append("aiProvider", aiConfig.provider);
+        if (aiConfig.baseUrl.trim()) formData.append("aiBaseUrl", aiConfig.baseUrl.trim());
+        if (aiConfig.model.trim()) formData.append("aiModel", aiConfig.model.trim());
+        if (aiCustomPrompt.trim()) formData.append("aiCustomPrompt", aiCustomPrompt.trim());
+        formData.append("aiUseVision", String(aiUseVision));
+      }
+      formData.append("file", file, file.name);
+
+      type PreviewResp = {
         ok?: boolean;
         suggestedProductName?: string;
         recommendedThemeId?: ThemeId;
@@ -168,8 +189,15 @@ export function PptxImportModal({
         aiWarning?: string;
         error?: string;
       };
-      if (!res.ok || !json.ok || !json.slides) {
-        throw new Error(json.error || "Ошибка разбора файла");
+
+      const { status, json } = await uploadMultipartWithProgress<PreviewResp>(
+        "/api/studio/import-pptx/preview",
+        formData,
+        authHeaders,
+        (pct) => setUploadProgress(pct)
+      );
+      if (status < 200 || status >= 300 || !json.ok || !json.slides) {
+        throw new Error(json.error || `Ошибка разбора файла (${status})`);
       }
 
       if (json.aiWarning) setAiWarning(json.aiWarning);
@@ -208,6 +236,7 @@ export function PptxImportModal({
       setError(err instanceof Error ? err.message : "Не удалось импортировать файл");
     } finally {
       setLoading(false);
+      setUploadProgress(null);
     }
   };
 
@@ -469,10 +498,20 @@ export function PptxImportModal({
                 <div className="flex flex-col items-center gap-2 text-amber-300">
                   <Loader2 className="w-8 h-8 animate-spin" />
                   <div className="text-sm font-semibold">
-                    Разбираю слайды, картинки, заметки и рендер 1-в-1...
+                    {uploadProgress !== null && uploadProgress < 100
+                      ? `Загрузка файла на сервер: ${uploadProgress}%`
+                      : "Разбираю слайды, картинки, заметки и рендер 1-в-1..."}
                   </div>
+                  {uploadProgress !== null && uploadProgress < 100 && (
+                    <div className="w-full max-w-xs h-2 rounded-full bg-white/10 overflow-hidden">
+                      <div
+                        className="h-full aurora-accent-gradient transition-all duration-150"
+                        style={{ width: `${uploadProgress}%` }}
+                      />
+                    </div>
+                  )}
                   <div className="text-xs text-slate-400">
-                    Для больших презентаций с рендером 1-в-1 это может занять 10–30 секунд
+                    Для больших презентаций с рендером 1-в-1 это может занять до 1–3 минут
                   </div>
                 </div>
               ) : (
@@ -481,6 +520,9 @@ export function PptxImportModal({
                   <div className="text-sm font-semibold text-white">
                     Перетащите файл <span className="text-amber-300">.pptx</span> или{" "}
                     <span className="text-amber-300">.pdf</span> сюда
+                  </div>
+                  <div className="text-[11px] text-slate-400">
+                    До 200 МБ · потоковая загрузка
                   </div>
                   <button
                     type="button"
