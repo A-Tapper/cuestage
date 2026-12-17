@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { checkPresentation, type BroadcastInfo, type PublicPresentationConfig } from "@annual/shared";
 import { QRCodeSVG } from "qrcode.react";
 import { Check, Copy, ExternalLink, Monitor, Play, Radio, SlidersHorizontal, Square } from "lucide-react";
+import { needsLocalViewer } from "../interactive/audienceLink";
 import { EditorDialog } from "../local/EditorDialog";
 import { PresentationCheck } from "../local/PresentationCheck";
 import { message } from "../team/api";
@@ -109,6 +110,7 @@ export function BroadcastModal({
     );
   }
   const live = info?.isLive;
+  const localViewer = info && needsLocalViewer(info.joinUrl);
   return (
     <EditorDialog
       title="Вещание"
@@ -199,23 +201,25 @@ export function BroadcastModal({
               </a>
             </div>
           )}
-          <div className="le-audience-invite">
-            <QRCodeSVG value={info.joinUrl} size={108} title="QR-код для зрителей" />
-            <div>
-              <strong>Ссылка для зрителей</strong>
-              <small>
-                {live
-                  ? "Покажите QR-код или отправьте ссылку в чат."
-                  : "Отправьте её заранее. Войти можно после запуска."}
-              </small>
-              {copyLink(info.joinUrl, "Копировать ссылку")}
-            </div>
-          </div>
-
-          {["localhost", "127.0.0.1", "[::1]"].includes(new URL(info.joinUrl, location.href).hostname) && (
+          {localViewer ? (
             <p className="le-hint">
-              В этой демоверсии ссылка и QR-код работают только на текущем компьютере.
+              {live
+                ? "Эфир доступен только на этом устройстве. В новой вкладке можно посмотреть эфир глазами зрителя."
+                : "Эфир будет доступен только на этом устройстве."}
             </p>
+          ) : (
+            <div className="le-audience-invite">
+              <QRCodeSVG value={info.joinUrl} size={108} title="QR-код для зрителей" />
+              <div>
+                <strong>Ссылка для зрителей</strong>
+                <small>
+                  {live
+                    ? "Покажите QR-код или отправьте ссылку в чат."
+                    : "Отправьте её заранее. Войти можно после запуска."}
+                </small>
+                {copyLink(info.joinUrl, "Копировать ссылку")}
+              </div>
+            </div>
           )}
           {live && (
             <div className="le-air-actions">
@@ -226,8 +230,11 @@ export function BroadcastModal({
             </div>
           )}
           <details className="le-air-team">
-            <summary>Ссылки для команды</summary>
-            <small>Ссылка на пульт даёт доступ к управлению эфиром. Передавайте её только соведущим.</small>
+            <summary>{localViewer ? "Ссылки для этого устройства" : "Ссылки для команды"}</summary>
+            <small>
+              Ссылка на пульт даёт доступ к управлению эфиром.
+              {!localViewer && " Передавайте её только соведущим."}
+            </small>
             {copyLink(info.stageUrl, "Экран")}
             {copyLink(info.directorUrl, "Пульт")}
           </details>

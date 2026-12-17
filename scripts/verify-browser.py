@@ -91,8 +91,20 @@ def check_team(browser, base, entry):
         assert slide["design"] == "bets" and not slide.get("speakerNotes") and "comment" not in slide
 
     assert owner.request.get(deck_api).status == 403
-    product.goto(base + "/director/" + deck_id)
+    click(product, "Вещание")
+    product.get_by_role("button", name="Начать вещание").wait_for()
+    # A QR pointing a phone to its own 127.0.0.1 is unusable.
+    assert product.locator(".le-audience-invite svg").count() == 0
+    assert product.get_by_role("link", name="Открыть как зритель").count() == 0
     click(product, "Начать вещание")
+    audience_link = product.get_by_role("link", name="Открыть как зритель", exact=True)
+    audience_link.wait_for()
+    assert audience_link.get_attribute("href") == base + "/join/" + deck_id
+    assert product.locator(".le-audience-invite svg").count() == 0
+    console_link = product.get_by_role("link", name="Открыть пульт", exact=True)
+    with product.expect_popup() as popup:
+        console_link.click()
+    product = popup.value
     product.get_by_role("button", name="Остановить вещание").wait_for()
     product.get_by_role("button", name="Пригласить зрителей").click()
     viewer_link = product.locator("dialog").get_by_role("link", name="Открыть как зритель")
