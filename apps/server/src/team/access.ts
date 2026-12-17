@@ -249,9 +249,23 @@ export class TeamAccess {
     if (Number(result.changes) === 1) return { token, user: toTeamUser(this.getUser(login)!) };
   }
 
-  revokeMcpToken(login: string): TeamUser {
-    this.db.prepare("UPDATE team_users SET mcp_digest = NULL, mcp_created_at = NULL, mcp_last_used_at = NULL WHERE login = ?").run(login);
-    return toTeamUser(this.getUser(login)!);
+  revokeMcpToken(login: string): TeamUser | undefined {
+    const result = this.db.prepare("UPDATE team_users SET mcp_digest = NULL, mcp_created_at = NULL, mcp_last_used_at = NULL WHERE login = ?").run(login);
+    if (Number(result.changes)) return toTeamUser(this.getUser(login)!);
+  }
+
+  setRole(login: string, role: Role): TeamUser | undefined {
+    // An outstanding link must never grant a different role from the one originally offered.
+    // Existing sessions fetch the current role from team_users on every request.
+    const result = this.db.prepare(`
+      UPDATE team_users SET role = ?, invite_digest = NULL, invite_expires = NULL
+      WHERE login = ? AND active = 1 AND role <> ?
+        AND (role = 'member' OR password IS NULL OR EXISTS (
+          SELECT 1 FROM team_users
+          WHERE login <> ? AND role = 'admin' AND active = 1 AND password IS NOT NULL AND step = 3
+        ))
+    `).run(role, login, role, login);
+    if (Number(result.changes)) return toTeamUser(this.getUser(login)!);
   }
 
   setActive(login: string, active: boolean): TeamUser | undefined {

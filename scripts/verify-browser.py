@@ -135,10 +135,58 @@ def check_import(page, base):
         page.set_viewport_size({"width": 1440, "height": 900})
 
 
+def check_admin(owner, member, base):
+    member.goto(base + "/agent")
+    click(member, "Studio через MCP")
+    click(member, "Создать ключ")
+    member.locator("dialog").wait_for()
+    click(member, "Готово")
+    owner.reload()
+    owner.get_by_text("Действует", exact=True).first.wait_for()
+    capture(owner, "07-admin")
+    owner.set_viewport_size({"width": 354, "height": 740})
+    for role, status in [("admin", 200), ("member", 403)]:
+        click(owner, "Управлять")
+        owner.locator("dialog select").select_option(role)
+        if role == "admin":
+            capture(owner, "07-role")
+        click(owner, "Подтвердить смену роли")
+        owner.locator("dialog").wait_for(state="hidden")
+        assert member.request.get(base + "/api/admin/users").status == status
+
+    click(owner, "Управлять")
+    click(owner, "Отозвать ключ MCP")
+    capture(owner, "07-revoke")
+    click(owner, "Подтвердить отзыв ключа")
+    owner.locator("dialog").wait_for(state="hidden")
+    session = member.request.get(base + "/api/auth/session").json()["user"]
+    assert session and not session["hasMcpToken"]
+    owner.set_viewport_size({"width": 1440, "height": 900})
+    click(owner, "Оформление")
+    click(owner, "Добавить макет")
+    owner.locator("input[name=name]").fill("Итоги квартала")
+    owner.locator("input[name=description]").fill("Сравнение результатов продуктовых команд")
+    owner.locator("select[name=layout]").select_option("tiles")
+    capture(owner, "07-preview")
+    click(owner, "Сохранить для команды")
+    click(owner, "Изменить макет «Итоги квартала»")
+    owner.locator("input[name=name]").fill("Рост регистраций")
+    owner.locator("select[name=layout]").select_option("statement")
+    click(owner, "Сохранить для команды")
+    owner.locator(".ts-edit").filter(has_text="Рост регистраций").wait_for()
+    capture(owner, "07-designs")
+    presets = member.request.get(base + "/api/design-packs").json()["presets"]
+    assert any(p["name"] == "Рост регистраций" and p["layout"] == "statement" for p in presets)
+    owner.goto(base + "/admin")
+
+
 def check_team(browser, base, entry):
     owner = create_page(browser)
+    owner.on("pageerror", lambda err: print("Browser error:", err.name, str(err).split("#")[0][:128]))
+    owner.on("response", lambda resp: print("HTTP", resp.status, resp.request.resource_type)
+             if resp.status >= 400 else None)
     owner.goto(entry.as_uri(), wait_until="commit")
-    owner.locator("input[name=login]").wait_for()
+    owner.locator("input[name=login]").wait_for(timeout=20000)
     owner.wait_for_load_state("networkidle")
     owner.locator("input[name=login]").fill("owner")
     owner.locator("input[name=displayName]").fill("Демо")
@@ -167,6 +215,8 @@ def check_team(browser, base, entry):
     member.goto(base + "/admin")
     member.wait_for_url(base + "/")
     assert member.get_by_role("button", name="Пригласить").count() == 0
+
+    check_admin(owner, member, base)
 
     # Use an ordinary member account to present and a fresh context to join.
     product = create_page(browser)
@@ -356,7 +406,7 @@ def main():
         finally:
             server.terminate()
             server.wait(timeout=10)
-    print("PASS: owner, member, mandatory demo, private draft, live quiz, audience, stage, revocation")
+    print("PASS: roles, MCP keys, layouts, mandatory demo, agent, editor, Studio, quiz, audience, stage, results, revocation")
 
 
 if __name__ == "__main__":

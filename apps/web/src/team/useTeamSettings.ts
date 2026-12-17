@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import type { Definition } from "./PresetCheck";
 import { useLocation } from "react-router-dom";
-import type { DesignId, DesignLayout } from "@annual/shared";
+import type { DesignId } from "@annual/shared";
 import { api, useTeam, type TeamUser, message, inviteUrl, downloadFile } from "./api";
 
 type Issued = { user: TeamUser; token: string };
@@ -99,11 +99,22 @@ export function useTeamSettings() {
       });
       await reloadCatalog();
     }, "Каталог обновлён");
-  const savePreset = (name: string, packId: DesignId, layout: DesignLayout) =>
+  const savePreset = (preset: Definition, id?: string) =>
     act(async () => {
-      await api("/api/design-presets", "POST", { name, packId, layout, shared: true });
+      if (id) await api("/api/admin/design-presets/" + encodeURIComponent(id), "PATCH", preset);
+      else await api("/api/admin/design-presets/import", "POST", {format:"cuestage-presets-1",presets:[preset]});
       await reloadCatalog();
-    }, "Макет добавлен в каталог команды");
+    }, id ? "Макет обновлён для всей команды" : "Макет добавлен в каталог команды");
+  const changeRole = (login: string, role: TeamUser["role"]) =>
+    act(async () => {
+      const result = await api<{user: TeamUser}>("/api/admin/users/" + encodeURIComponent(login), "PATCH", {role});
+      update(result.user);
+    }, "Роль изменена");
+  const revokeMemberKey = (login: string) =>
+    act(async () => {
+      const result = await api<{user: TeamUser}>("/api/admin/users/" + encodeURIComponent(login) + "/mcp-token", "DELETE");
+      update(result.user);
+    }, "Личный ключ отозван");
   const removePreset = (id: string) =>
     act(async () => {
       await api("/api/design-presets/" + encodeURIComponent(id), "DELETE");
@@ -123,7 +134,7 @@ export function useTeamSettings() {
     }, "Ключ отозван");
   const downloadExample = () => {
     const pack = catalog.enabledPackIds[0] || "bets";
-    const preset = { name: "Итоги квартала", packId: pack, layout: "tiles" };
+    const preset = { name: "Итоги квартала", packId: pack, layout: "tiles", description: "Сравнение результатов нескольких направлений за квартал" };
     downloadFile(
       new Blob([JSON.stringify({ format: "cuestage-presets-1", presets: [preset] }, null, 2)], {
         type: "application/json",
@@ -154,6 +165,8 @@ export function useTeamSettings() {
     renew,
     toggle,
     togglePack,
+    changeRole,
+    revokeMemberKey,
     savePreset,
     removePreset,
     rotateToken,
