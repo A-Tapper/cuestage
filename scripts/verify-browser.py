@@ -20,6 +20,8 @@ def onboard(page):
     click(page, "Собрать слайды")
     click(page, "Выбрать оформление")
     page.locator(".cw-designs button").nth(2).click()
+    page.locator(".cw-designs button[aria-pressed=true]").filter(has_text="Big Bets").wait_for()
+    capture(page, "00-welcome" if page.viewport_size["width"] > 600 else "00-welcome-mobile")
     click(page, "К показу")
     page.get_by_role("button", name="Начать показ").wait_for()
     page.reload()
@@ -44,7 +46,8 @@ def create_page(browser, mobile=False):
 def capture(page, name):
     # Only test accounts and synthetic projects. Never capture the token or invitation dialogs.
     directory = os.getenv("CUESTAGE_QA_DIR")
-    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), name
+    page.locator("body").wait_for()
+    assert page.locator("html").evaluate("(el) => el.scrollWidth <= innerWidth"), name
     if directory:
         target = Path(directory)
         target.mkdir(parents=True, exist_ok=True)
@@ -53,9 +56,9 @@ def capture(page, name):
 
 def check_agent(page, base):
     page.goto(base + "/", wait_until="networkidle")
-    capture(page, "01-home")
     first = page.get_by_role("link", name="Начать с агентом")
     first.wait_for()
+    capture(page, "01-home")
     assert first.bounding_box()["y"] < page.viewport_size["height"]
     first.click()
     page.wait_for_url(base + "/agent")
@@ -72,8 +75,9 @@ def check_agent(page, base):
     page.locator(".le-name").wait_for()
     page.set_viewport_size({"width": 354, "height": 740})
     page.goto(base + "/", wait_until="networkidle")
+    first.wait_for()
     capture(page, "01-home-mobile")
-    page.get_by_role("link", name="Начать с агентом").click()
+    first.click()
     page.wait_for_url(base + "/agent")
     page.get_by_role("heading", name="Подключить агента").wait_for()
     capture(page, "02-agent-mobile")
@@ -182,10 +186,8 @@ def check_admin(owner, member, base):
 
 def check_team(browser, base, entry):
     owner = create_page(browser)
-    owner.on("pageerror", lambda err: print("Browser error:", err.name, str(err).split("#")[0][:128]))
-    owner.on("response", lambda resp: print("HTTP", resp.status, resp.request.resource_type)
-             if resp.status >= 400 else None)
     owner.goto(entry.as_uri(), wait_until="commit")
+    owner.wait_for_url(base + "/#bootstrap=*", wait_until="domcontentloaded")
     owner.locator("input[name=login]").wait_for(timeout=20000)
     owner.wait_for_load_state("networkidle")
     owner.locator("input[name=login]").fill("owner")
@@ -262,6 +264,7 @@ def check_team(browser, base, entry):
         assert slide["design"] == "bets" and not slide.get("speakerNotes") and "comment" not in slide
 
     assert owner.request.get(deck_api).status == 403
+    capture(product, "04-project")
     click(product, "Вещание")
     product.get_by_role("button", name="Начать вещание").wait_for()
     # A QR pointing a phone to its own 127.0.0.1 is unusable.
