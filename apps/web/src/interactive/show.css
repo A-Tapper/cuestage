@@ -1,4 +1,4 @@
-.show-welcome,.show-question {position:absolute; display:flex; align-items:center; font-family:"T-Sans",system-ui,sans-serif; overflow-wrap:anywhere; pointer-events:none}
+.show-welcome {position:absolute; display:flex; align-items:center; font-family:"T-Sans",system-ui,sans-serif; overflow-wrap:anywhere; pointer-events:none}
 .show-welcome {inset:0; z-index:16; padding:80px; gap:92px; background-color:#2c207c; color:white}
 .show-welcome[data-effect=prism] {background:linear-gradient(118deg,transparent 54%,#5236c3a8 54%,#4532a43b 75%),linear-gradient(42deg,#291672,#5940c7 66%,#9273fc)}
 .show-welcome[data-effect=aurora] {background:radial-gradient(ellipse at 80% 130%,#a2e2ee,transparent 56%),radial-gradient(ellipse at 20% -50%,#b783eb,transparent 67%),#382780}
@@ -11,12 +11,18 @@
 .show-welcome aside {display:grid; place-items:center; flex:none; width:347px; background:white; padding:35px; border-radius:34px; color:#211d31; text-align:center; gap:22px}
 .show-welcome h2 {font-size:32px; font-weight:700; line-height:1.06; letter-spacing:-.04em}
 .show-welcome small {color:#655d79; font-size:19px; line-height:1.2; min-width:0; max-width:100%}
-.show-question {left:56px; right:56px; bottom:46px; z-index:30; padding:28px; border-radius:26px; background:#fff; border:2px solid #d9cef9; color:#241e39; box-shadow:0 16px 65px #1809414d; align-items:start; gap:22px}
+.show-question {
+  display:flex; align-items:start; overflow-wrap:anywhere; pointer-events:none;
+  width:min(96%,175cqh); margin:1.5cqh auto; padding:1em; gap:1em;
+  border-radius:1.2em; background:#fff; border:.1em solid #d9cef9; color:#241e39;
+  font:500 min(1.55cqw,2.7cqh)/1.35 "T-Sans",system-ui,sans-serif;
+}
 .show-question>svg,.show-question strong,.show-question b {color:#5830db; flex:none}
-.show-question strong {font-size:19px; font-weight:500; line-height:1.2}
-.show-question p {font-size:30px; font-weight:500; line-height:1.16; margin-top:8px}
+.show-question strong {display:block; font-size:1em; font-weight:500; line-height:1.2}
+.show-question p {font-size:1.35em; font-weight:500; line-height:1.16; margin-top:.28em}
 .show-question div {flex:1}
-.show-question b {display:inline-flex; align-items:center; gap:4px; background:#f2efff; padding:9px 14px; border-radius:14px; font-size:20px}
+.show-question b {display:inline-flex; align-items:center; gap:.2em; background:#f2efff; padding:.45em .7em; border-radius:.7em; font-size:1em}
+.show-question svg {width:1.6em; height:1.6em}
 @media(prefers-reduced-motion:no-preference) {
   .show-question,.show-welcome {animation:show-in .24s ease-out}
   @keyframes show-in {from {opacity:0}}
@@ -56,3 +62,23 @@
   .show-toolbar kbd {display:none}
 }
 .show-welcome .show-demo-art {width:445px; height:445px; object-fit:contain; flex:none; filter:drop-shadow(0 22px 12px #22155642)}
+
+/* Both previews fit the entire 16:9 slide above the question, regardless of its length. */
+.show-slide {display:contents}
+:is(.show-window,.dc-screen):has(> .show-question) {
+  container-type:size;
+  display:grid;
+  grid-template:minmax(0,1fr) auto / minmax(0,1fr);
+  background:#0d0b11;
+}
+.show-slide:has(+ .show-question) {
+  display:grid;
+  container-type:size;
+  place-items:center;
+}
+.show-slide:has(+ .show-question) > div {width:min(100cqw,177.77777cqh)}
+.dc-screen:has(> .show-question) {aspect-ratio:16/9}
+.show-page:has(.show-question) {height:100dvh; grid-template:minmax(0,1fr) auto / minmax(0,1fr)}
+.show-window:has(> .show-question) {width:100%; height:100%}
+.show-page:has(.show-question) .show-toolbar {position:static; margin-bottom:1.5dvh}
+.show-page:has(.show-question)[data-idle=true] .show-toolbar:not(:focus-within) {display:none}
