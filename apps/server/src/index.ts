@@ -1,10 +1,11 @@
 import crypto from "node:crypto";
+import JSZip from "jszip";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
-import Fastify from "fastify";
+import Fastify, { type FastifyRequest } from "fastify";
 import cors from "@fastify/cors";
 import multipart from "@fastify/multipart";
 import fastifyStatic from "@fastify/static";
@@ -19,6 +20,7 @@ import {
   type BgStyle,
   type ClientToServerEvents,
   type CurtainConfig,
+  type DeckSummary,
   type PresentationConfig,
   type Product,
   type PublicPresentationConfig,
@@ -40,11 +42,15 @@ import { InteractiveEngine } from "./interactive/engine.js";
 import { attachSocketGateway } from "./realtime/socketGateway.js";
 import { BroadcastManager } from "./state/broadcastManager.js";
 import { DeckStore, normalizeLogin } from "./state/deckStore.js";
+import { TeamAccess, digest } from "./team/access.js";
+import { DesignRegistry } from "./team/designs.js";
+import { registerTeamAccess, teamRequestOrigin } from "./team/routes.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_DB_PATH = path.resolve(__dirname, "../../../data/presentation.sqlite");
 const DEFAULT_UPLOADS_DIR = path.resolve(__dirname, "../../../data/uploads");
-const WEB_DIST_DIR = path.resolve(__dirname, "../../web/dist");
+const TEAM_ARCHIVE_DIR = path.resolve(__dirname, "../../../data");
+const WEB_DIST_DIR = process.env.CUESTAGE_WEB_DIR || path.resolve(__dirname, "../../web/dist");
 
 const ALLOWED_MEDIA_MIME: Record<string, string> = {
   "image/png": "png",
@@ -74,6 +80,8 @@ export interface ServerOptions {
   dbPath?: string;
   uploadsDir?: string;
   directorPin?: string;
+  teamMode?: boolean;
+  bootstrapToken?: string;
 }
 
 function escapeCsvCell(value: string | number | boolean | null): string {
@@ -91,11 +99,14 @@ export async function startPresentationServer(options: ServerOptions = {}) {
   fs.mkdirSync(uploadsDir, { recursive: true });
 
   const db = createDatabase(dbPath);
-  const deckStore = new DeckStore(db);
+  const teamMode = options.teamMode ?? process.env.CUESTAGE_TEAM === "1";
+  const teamAccess = teamMode ? new TeamAccess(db, options.bootstrapToken ?? process.env.CUESTAGE_BOOTSTRAP_TOKEN) : undefined;
+  const designs = new DesignRegistry(db, teamMode);
+  const deckStore = new DeckStore(db, teamMode ? designs : undefined);
   const broadcastManager = new BroadcastManager(db, deckStore);
 
   const app = Fastify({ logger: false, bodyLimit: 65 * 1024 * 1024 });
-  await app.register(cors, { origin: true });
+  if (!teamMode) await app.register(cors, { origin: true });
   await app.register(multipart, {
     limits: {
       fileSize: 200 * 1024 * 1024,
@@ -106,21 +117,50 @@ export async function startPresentationServer(options: ServerOptions = {}) {
   });
 
   const io = new Server<ClientToServerEvents, ServerToClientEvents>(app.server, {
-    cors: { origin: true, credentials: true },
+    ...(teamMode ? {
+      allowRequest: (req, callback) => {
+        const protocol = "encrypted" in req.socket && req.socket.encrypted ? "https" : "http";
+        const origin = req.headers.origin;
+        callback(null, !origin || origin === teamRequestOrigin(req.headers.host, protocol));
+      }
+    } : { cors: { origin: true, credentials: true } }),
     pingInterval: 25000,
     pingTimeout: 20000,
     perMessageDeflate: false
   });
 
-  const { dispose: disposeGateway, broadcastDeckAndSnapshot } = attachSocketGateway(
-    io,
-    deckStore,
-    directorPin,
-    broadcastManager
+  const {
+    dispose: disposeGateway, broadcastDeckAndSnapshot, disconnectUser, disconnectSession, disconnectViewers, revokeDeckSockets
+  } = attachSocketGateway(io, deckStore, directorPin, broadcastManager, teamAccess);
+  registerTeamAccess(app, teamAccess, disconnectUser, disconnectSession, (deckId) =>
+    broadcastManager.getRoomIfLoaded(deckId)?.isLive === true
   );
+  designs.registerRoutes(app);
+
+  if (teamMode) {
+    for (const archive of ["skill", "brand", "mcp"]) {
+      const name = `cuestage-${archive}.zip`;
+      const filePath = path.join(TEAM_ARCHIVE_DIR, name);
+      app.get(`/api/team/${archive}.zip`, async (req, reply) => {
+        if (!fs.existsSync(filePath)) {
+          return reply.code(404).send({ error: "Архив пока недоступен" });
+        }
+        reply.header("Content-Type", "application/zip");
+        reply.header("Content-Disposition", `attachment; filename="${name}"`);
+        if (archive === "brand") {
+          // Snapshot only this member's personal presets and the shared team catalog.
+          const kit = await JSZip.loadAsync(await fs.promises.readFile(filePath));
+          kit.file("catalog.json", JSON.stringify(designs.catalog(req.teamUser!.login, false), null, 2));
+          return reply.send(await kit.generateAsync({ type: "nodebuffer", compression: "DEFLATE" }));
+        }
+        return reply.send(fs.createReadStream(filePath));
+      });
+    }
+  }
 
   const getRequestBaseUrl = (req: { headers: Record<string, unknown>; protocol?: string }): string => {
     if (process.env.PUBLIC_URL) return process.env.PUBLIC_URL.replace(/\/$/, "");
+    if (teamMode) return teamRequestOrigin(String(req.headers.host || ""), req.protocol || "http") ?? `http://localhost:${port}`;
     const proto = String(req.headers["x-forwarded-proto"] || req.protocol || "https").split(",")[0].trim();
     const host = String(req.headers["x-forwarded-host"] || req.headers.host || "").split(",")[0].trim();
     return host ? `${proto}://${host}` : `http://localhost:${port}`;
@@ -171,15 +211,31 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     return "\uFEFF" + lines.join("\r\n");
   };
 
-  const isDirectorHeader = (pinHeader: string | string[] | undefined): boolean =>
-    typeof pinHeader === "string" && pinHeader === directorPin;
+  const isDirectorHeader = (req: FastifyRequest): boolean =>
+    teamMode ? req.teamUser?.role === "admin" && req.teamUser.onboarding.complete
+      : req.headers["x-director-pin"] === directorPin;
 
-  const getStudioLogin = (headerVal: string | string[] | undefined): string => {
-    const raw = typeof headerVal === "string" ? headerVal : "";
-    return normalizeLogin(raw);
+  const getStudioLogin = (req: FastifyRequest): string => {
+    if (teamMode) return req.teamUser?.onboarding.complete ? req.teamUser.login : "";
+    const header = req.headers["x-user-login"];
+    return normalizeLogin(typeof header === "string" ? header : "");
   };
 
-  app.get("/api/health", async () => {
+  const teamCanAccessDeck = (req: FastifyRequest, deckId: string): boolean =>
+    Boolean(getStudioLogin(req) && deckStore.canAccessDeck(deckId, getStudioLogin(req), isDirectorHeader(req)));
+
+  const broadcastInfo = (deckId: string, req: FastifyRequest) => {
+    const baseUrl = getRequestBaseUrl(req);
+    const info = broadcastManager.getBroadcastInfo(deckId, baseUrl);
+    if (!teamMode || !info) return info;
+    return { ...info, directorKey: "", directorUrl: `${baseUrl}/director/${encodeURIComponent(deckId)}` };
+  };
+
+  app.get("/api/health", async (req) => {
+    if (teamMode && !req.teamUser?.onboarding.complete) {
+      if (req.headers.authorization) return { ok: true, authenticated: false };
+      return { ok: true };
+    }
     const statuses = broadcastManager.listLiveStatuses();
     let liveBroadcastsCount = 0;
     for (const st of statuses.values()) {
@@ -187,17 +243,19 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     }
     return {
       ok: true,
-      decksCount: deckStore.listDecks().length,
+      ...(teamMode ? { authenticated: true, login: req.teamUser?.login } : {}),
+      decksCount: teamMode
+        ? deckStore.listDecksForUser(getStudioLogin(req), isDirectorHeader(req)).length
+        : deckStore.listDecks().length,
       liveBroadcastsCount
     };
   });
 
   // Upload image or short MP4/WebM video (studio login or director PIN)
   app.post("/api/uploads", async (req, reply) => {
-    const pinHeader = req.headers["x-director-pin"];
-    const userLogin = getStudioLogin(req.headers["x-user-login"]);
+    const userLogin = getStudioLogin(req);
 
-    const validDirector = isDirectorHeader(pinHeader);
+    const validDirector = isDirectorHeader(req);
     const validUser = userLogin.length >= 2;
 
     if (!validDirector && !validUser) {
@@ -293,7 +351,13 @@ export async function startPresentationServer(options: ServerOptions = {}) {
   });
 
   app.get<{ Params: { deckId: string } }>("/api/decks/:deckId/public", async (req, reply) => {
-    const pub = deckStore.getPublicConfigById(req.params.deckId, process.env.PUBLIC_URL);
+    const { deckId } = req.params;
+    const anonymous = teamMode && !teamCanAccessDeck(req, deckId);
+    const pub = anonymous
+      ? broadcastManager.getRoomIfLoaded(deckId)?.isLive
+        ? deckStore.getAudienceConfigById(deckId, process.env.PUBLIC_URL)
+        : null
+      : deckStore.getPublicConfigById(deckId, process.env.PUBLIC_URL);
     if (!pub) {
       return reply.code(404).send({ error: "Презентация не найдена" });
     }
@@ -301,8 +365,8 @@ export async function startPresentationServer(options: ServerOptions = {}) {
   });
 
   app.get("/api/studio/decks", async (req, reply) => {
-    const login = getStudioLogin(req.headers["x-user-login"]);
-    const isDirector = isDirectorHeader(req.headers["x-director-pin"]);
+    const login = getStudioLogin(req);
+    const isDirector = isDirectorHeader(req);
     if (login.length < 2 && !isDirector) {
       return reply.code(401).send({ error: "Введите логин (минимум 2 символа)" });
     }
@@ -322,8 +386,8 @@ export async function startPresentationServer(options: ServerOptions = {}) {
   });
 
   app.get<{ Params: { deckId: string } }>("/api/studio/decks/:deckId/version", async (req, reply) => {
-    const login = getStudioLogin(req.headers["x-user-login"]);
-    const isDirector = isDirectorHeader(req.headers["x-director-pin"]);
+    const login = getStudioLogin(req);
+    const isDirector = isDirectorHeader(req);
     if (login.length < 2 && !isDirector) {
       return reply.code(401).send({ error: "Введите логин" });
     }
@@ -338,8 +402,8 @@ export async function startPresentationServer(options: ServerOptions = {}) {
   });
 
   app.post<{ Params: { deckId: string } }>("/api/studio/decks/:deckId/save", async (req, reply) => {
-    const login = getStudioLogin(req.headers["x-user-login"]);
-    const isDirector = isDirectorHeader(req.headers["x-director-pin"]);
+    const login = getStudioLogin(req);
+    const isDirector = isDirectorHeader(req);
     if (login.length < 2 && !isDirector) {
       return reply.code(401).send({ error: "Введите логин" });
     }
@@ -357,15 +421,15 @@ export async function startPresentationServer(options: ServerOptions = {}) {
   });
 
   app.get<{ Params: { deckId: string } }>("/api/studio/decks/:deckId/broadcast", async (req, reply) => {
-    const login = getStudioLogin(req.headers["x-user-login"]);
-    const isDirector = isDirectorHeader(req.headers["x-director-pin"]);
+    const login = getStudioLogin(req);
+    const isDirector = isDirectorHeader(req);
     if (login.length < 2 && !isDirector) {
       return reply.code(401).send({ error: "Введите логин" });
     }
     if (!deckStore.canAccessDeck(req.params.deckId, login, isDirector)) {
       return reply.code(403).send({ error: "Нет доступа к презентации" });
     }
-    const info = broadcastManager.getBroadcastInfo(req.params.deckId, getRequestBaseUrl(req));
+    const info = broadcastInfo(req.params.deckId, req);
     if (!info) {
       return reply.code(404).send({ error: "Презентация не найдена" });
     }
@@ -373,26 +437,30 @@ export async function startPresentationServer(options: ServerOptions = {}) {
   });
 
   app.post<{ Params: { deckId: string } }>("/api/studio/decks/:deckId/broadcast/start", async (req, reply) => {
-    const login = getStudioLogin(req.headers["x-user-login"]);
-    const isDirector = isDirectorHeader(req.headers["x-director-pin"]);
+    const login = getStudioLogin(req);
+    const isDirector = isDirectorHeader(req);
     if (login.length < 2 && !isDirector) {
       return reply.code(401).send({ error: "Введите логин" });
     }
     if (!deckStore.canAccessDeck(req.params.deckId, login, isDirector)) {
       return reply.code(403).send({ error: "Нет доступа к презентации" });
     }
+    if (teamMode && req.headers.authorization &&
+        (req.body as { confirm?: boolean } | null)?.confirm !== true) {
+      return reply.code(400).send({ error: "Подтвердите запуск эфира" });
+    }
     const room = broadcastManager.startBroadcast(req.params.deckId);
     if (!room) {
       return reply.code(404).send({ error: "Презентация не найдена" });
     }
     broadcastDeckAndSnapshot(req.params.deckId);
-    const info = broadcastManager.getBroadcastInfo(req.params.deckId, getRequestBaseUrl(req));
+    const info = broadcastInfo(req.params.deckId, req);
     return { ok: true, broadcast: info };
   });
 
   app.post<{ Params: { deckId: string } }>("/api/studio/decks/:deckId/broadcast/stop", async (req, reply) => {
-    const login = getStudioLogin(req.headers["x-user-login"]);
-    const isDirector = isDirectorHeader(req.headers["x-director-pin"]);
+    const login = getStudioLogin(req);
+    const isDirector = isDirectorHeader(req);
     if (login.length < 2 && !isDirector) {
       return reply.code(401).send({ error: "Введите логин" });
     }
@@ -403,14 +471,15 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     if (!room) {
       return reply.code(404).send({ error: "Презентация не найдена" });
     }
+    if (teamMode) disconnectViewers(req.params.deckId);
     broadcastDeckAndSnapshot(req.params.deckId);
-    const info = broadcastManager.getBroadcastInfo(req.params.deckId, getRequestBaseUrl(req));
+    const info = broadcastInfo(req.params.deckId, req);
     return { ok: true, broadcast: info };
   });
 
   app.get<{ Params: { deckId: string } }>("/api/studio/decks/:deckId", async (req, reply) => {
-    const login = getStudioLogin(req.headers["x-user-login"]);
-    const isDirector = isDirectorHeader(req.headers["x-director-pin"]);
+    const login = getStudioLogin(req);
+    const isDirector = isDirectorHeader(req);
     if (login.length < 2 && !isDirector) {
       return reply.code(401).send({ error: "Введите логин (минимум 2 символа)" });
     }
@@ -422,7 +491,7 @@ export async function startPresentationServer(options: ServerOptions = {}) {
   });
 
   app.post("/api/studio/decks", async (req, reply) => {
-    const login = getStudioLogin(req.headers["x-user-login"]);
+    const login = getStudioLogin(req);
     if (login.length < 2) {
       return reply.code(401).send({ error: "Введите логин (минимум 2 символа)" });
     }
@@ -432,7 +501,7 @@ export async function startPresentationServer(options: ServerOptions = {}) {
       cloneFromId?: string;
       isPublic?: boolean;
     };
-    if (body.cloneFromId && !deckStore.canAccessDeck(body.cloneFromId, login, isDirectorHeader(req.headers["x-director-pin"]))) {
+    if (body.cloneFromId && !deckStore.canAccessDeck(body.cloneFromId, login, isDirectorHeader(req))) {
       return reply.code(403).send({ error: "Нет доступа к исходной презентации" });
     }
     const created = deckStore.createDeckForUser({
@@ -446,8 +515,8 @@ export async function startPresentationServer(options: ServerOptions = {}) {
   });
 
   app.put<{ Params: { deckId: string } }>("/api/studio/decks/:deckId/share", async (req, reply) => {
-    const login = getStudioLogin(req.headers["x-user-login"]);
-    const isDirector = isDirectorHeader(req.headers["x-director-pin"]);
+    const login = getStudioLogin(req);
+    const isDirector = isDirectorHeader(req);
     if (login.length < 2 && !isDirector) {
       return reply.code(401).send({ error: "Введите логин" });
     }
@@ -456,12 +525,13 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     if (!res.ok) {
       return reply.code(res.status).send({ error: res.message });
     }
+    if (teamMode) revokeDeckSockets(req.params.deckId);
     return { ok: true, meta: res.meta };
   });
 
   app.delete<{ Params: { deckId: string } }>("/api/studio/decks/:deckId", async (req, reply) => {
-    const login = getStudioLogin(req.headers["x-user-login"]);
-    const isDirector = isDirectorHeader(req.headers["x-director-pin"]);
+    const login = getStudioLogin(req);
+    const isDirector = isDirectorHeader(req);
     if (login.length < 2 && !isDirector) {
       return reply.code(401).send({ error: "Введите логин" });
     }
@@ -469,25 +539,71 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     if (!res.ok) {
       return reply.code(res.status).send({ error: res.message });
     }
+    if (teamMode) {
+      broadcastManager.removeBroadcast(req.params.deckId);
+      revokeDeckSockets(req.params.deckId);
+    }
     return { ok: true };
   });
 
   app.post("/api/studio/decks/import-json", async (req, reply) => {
-    const login = getStudioLogin(req.headers["x-user-login"]);
+    const login = getStudioLogin(req);
     if (login.length < 2) {
       return reply.code(401).send({ error: "Введите логин" });
     }
-    const body = (req.body ?? {}) as { config?: Partial<PresentationConfig>; title?: string; isPublic?: boolean };
-    if (!body.config || typeof body.config !== "object") {
+    const body = (req.body ?? {}) as {
+      config?: Partial<PresentationConfig>;
+      title?: string;
+      isPublic?: boolean;
+      requestId?: string;
+    };
+    if (!body.config || typeof body.config !== "object" || Array.isArray(body.config)) {
       return reply.code(400).send({ error: "Некорректный JSON-файл презентации" });
     }
-    const summary = deckStore.importDeckForUser(body.config, login, body.title, Boolean(body.isPublic));
-    return { ok: true, deck: summary };
+    const config = body.config;
+    const requestId = body.requestId;
+    if (requestId !== undefined && (typeof requestId !== "string" || !/^[A-Za-z0-9_-]{8,128}$/.test(requestId))) {
+      return reply.code(400).send({ error: "Некорректный requestId" });
+    }
+    const requestKey = requestId ? `publish:${login}:${requestId}` : undefined;
+    const fingerprint = requestKey ? digest(JSON.stringify([config, body.title, Boolean(body.isPublic)])) : undefined;
+    let transactionOpen = false;
+    if (requestKey) {
+      db.db.exec("BEGIN IMMEDIATE");
+      transactionOpen = true;
+    }
+    try {
+      const existing = requestKey ? db.getKv<{ fingerprint: string; deck: DeckSummary } | null>(requestKey, null) : null;
+      if (existing) {
+        if (existing.fingerprint !== fingerprint) {
+          return reply.code(409).send({ error: "Этот requestId уже использован для другой публикации" });
+        }
+        // A cached summary must never send the author to a deleted draft.
+        if (deckStore.getDeckVersionInfo(existing.deck.id)) return { ok: true, deck: existing.deck };
+      }
+      if (teamMode) {
+        if (!Array.isArray(config.slides) || config.slides.length < 1 ||
+            config.slides.some((slide) => !slide || typeof slide !== "object" || typeof slide.id !== "string")) {
+          return reply.code(400).send({ error: "Добавьте хотя бы один слайд с идентификатором" });
+        }
+        const designError = designs.validateChanges(config.slides);
+        if (designError) return reply.code(400).send({ error: designError });
+      }
+      const summary = deckStore.importDeckForUser(config, login, body.title, Boolean(body.isPublic));
+      if (requestKey) {
+        db.setKv(requestKey, { fingerprint, deck: summary });
+        db.db.exec("COMMIT");
+        transactionOpen = false;
+      }
+      return { ok: true, deck: summary };
+    } finally {
+      if (transactionOpen) db.db.exec("ROLLBACK");
+    }
   });
 
   app.get<{ Params: { deckId: string } }>("/api/studio/decks/:deckId/export", async (req, reply) => {
-    const login = getStudioLogin(req.headers["x-user-login"]);
-    const isDirector = isDirectorHeader(req.headers["x-director-pin"]);
+    const login = getStudioLogin(req);
+    const isDirector = isDirectorHeader(req);
     if (!deckStore.canAccessDeck(req.params.deckId, login, isDirector)) {
       return reply.code(403).send({ error: "Нет доступа к презентации" });
     }
@@ -536,8 +652,8 @@ export async function startPresentationServer(options: ServerOptions = {}) {
   }
 
   app.post<{ Params: { deckId: string } }>("/api/studio/decks/:deckId/products", async (req, reply) => {
-    const login = getStudioLogin(req.headers["x-user-login"]);
-    const isDirector = isDirectorHeader(req.headers["x-director-pin"]);
+    const login = getStudioLogin(req);
+    const isDirector = isDirectorHeader(req);
     if (login.length < 2 && !isDirector) {
       return reply.code(401).send({ error: "Введите логин" });
     }
@@ -592,8 +708,8 @@ export async function startPresentationServer(options: ServerOptions = {}) {
   });
 
   app.post<{ Params: { deckId: string } }>("/api/studio/decks/:deckId/slides", async (req, reply) => {
-    const login = getStudioLogin(req.headers["x-user-login"]);
-    const isDirector = isDirectorHeader(req.headers["x-director-pin"]);
+    const login = getStudioLogin(req);
+    const isDirector = isDirectorHeader(req);
     if (login.length < 2 && !isDirector) {
       return reply.code(401).send({ error: "Введите логин" });
     }
@@ -645,8 +761,8 @@ export async function startPresentationServer(options: ServerOptions = {}) {
   app.patch<{ Params: { deckId: string; slideId: string } }>(
     "/api/studio/decks/:deckId/slides/:slideId",
     async (req, reply) => {
-      const login = getStudioLogin(req.headers["x-user-login"]);
-      const isDirector = isDirectorHeader(req.headers["x-director-pin"]);
+      const login = getStudioLogin(req);
+      const isDirector = isDirectorHeader(req);
       if (login.length < 2 && !isDirector) {
         return reply.code(401).send({ error: "Введите логин" });
       }
@@ -669,6 +785,8 @@ export async function startPresentationServer(options: ServerOptions = {}) {
         accentOverride?: string;
         bgStyle?: BgStyle;
         productId?: string | null;
+        design?: Slide["design"] | null;
+        designLayout?: Slide["designLayout"] | null;
       };
 
       const targetLayout = body.layout || current.layout;
@@ -709,6 +827,10 @@ export async function startPresentationServer(options: ServerOptions = {}) {
       if (body.bgStyle !== undefined) candidate.bgStyle = body.bgStyle;
       else if (current.bgStyle) candidate.bgStyle = current.bgStyle;
 
+      candidate.design = body.design === null ? undefined : body.design ?? current.design;
+      candidate.designLayout = body.designLayout === null || body.design === null
+        ? undefined : body.designLayout ?? current.designLayout;
+
       const res = deckStore.patchSlide(req.params.deckId, req.params.slideId, candidate);
       if (!res.ok) {
         return reply.code(400).send({ error: res.message });
@@ -721,8 +843,8 @@ export async function startPresentationServer(options: ServerOptions = {}) {
   app.delete<{ Params: { deckId: string; slideId: string } }>(
     "/api/studio/decks/:deckId/slides/:slideId",
     async (req, reply) => {
-      const login = getStudioLogin(req.headers["x-user-login"]);
-      const isDirector = isDirectorHeader(req.headers["x-director-pin"]);
+      const login = getStudioLogin(req);
+      const isDirector = isDirectorHeader(req);
       if (login.length < 2 && !isDirector) {
         return reply.code(401).send({ error: "Введите логин" });
       }
@@ -742,8 +864,8 @@ export async function startPresentationServer(options: ServerOptions = {}) {
   );
 
   app.patch<{ Params: { deckId: string } }>("/api/studio/decks/:deckId/meta", async (req, reply) => {
-    const login = getStudioLogin(req.headers["x-user-login"]);
-    const isDirector = isDirectorHeader(req.headers["x-director-pin"]);
+    const login = getStudioLogin(req);
+    const isDirector = isDirectorHeader(req);
     if (login.length < 2 && !isDirector) {
       return reply.code(401).send({ error: "Введите логин" });
     }
@@ -762,8 +884,8 @@ export async function startPresentationServer(options: ServerOptions = {}) {
   });
 
   app.post("/api/studio/ai/models", async (req, reply) => {
-    const login = getStudioLogin(req.headers["x-user-login"]);
-    const isDirector = isDirectorHeader(req.headers["x-director-pin"]);
+    const login = getStudioLogin(req);
+    const isDirector = isDirectorHeader(req);
     if (login.length < 2 && !isDirector) {
       return reply.code(401).send({ error: "Введите логин для работы с ИИ" });
     }
@@ -790,8 +912,8 @@ export async function startPresentationServer(options: ServerOptions = {}) {
   });
 
   app.post("/api/studio/ai/assist", async (req, reply) => {
-    const login = getStudioLogin(req.headers["x-user-login"]);
-    const isDirector = isDirectorHeader(req.headers["x-director-pin"]);
+    const login = getStudioLogin(req);
+    const isDirector = isDirectorHeader(req);
     if (login.length < 2 && !isDirector) {
       return reply.code(401).send({ error: "Введите логин для работы с ИИ" });
     }
@@ -833,8 +955,8 @@ export async function startPresentationServer(options: ServerOptions = {}) {
   });
 
   app.post("/api/studio/import-pptx/preview", async (req, reply) => {
-    const login = getStudioLogin(req.headers["x-user-login"]);
-    const isDirector = isDirectorHeader(req.headers["x-director-pin"]);
+    const login = getStudioLogin(req);
+    const isDirector = isDirectorHeader(req);
     if (login.length < 2 && !isDirector) {
       return reply.code(401).send({ error: "Введите логин для импорта" });
     }
@@ -948,9 +1070,11 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     const { deckId } = req.params;
     const pin = typeof req.headers["x-director-pin"] === "string" ? req.headers["x-director-pin"] : undefined;
     const directorKey = typeof req.headers["x-director-key"] === "string" ? req.headers["x-director-key"] : undefined;
-    const login = getStudioLogin(req.headers["x-user-login"]) || undefined;
+    const login = getStudioLogin(req) || undefined;
 
-    if (!broadcastManager.isValidDirectorAuth(deckId, { pin, directorKey, login }, directorPin)) {
+    if (!(teamMode
+      ? teamCanAccessDeck(req, deckId)
+      : broadcastManager.isValidDirectorAuth(deckId, { pin, directorKey, login }, directorPin))) {
       return reply.code(401).send({ error: "Нет доступа к управлению эфиром" });
     }
 
@@ -968,6 +1092,9 @@ export async function startPresentationServer(options: ServerOptions = {}) {
   });
 
   app.get<{ Params: { deckId: string } }>("/api/decks/:deckId/export/json", async (req, reply) => {
+    if (teamMode && !teamCanAccessDeck(req, req.params.deckId)) {
+      return reply.code(403).send({ error: "Нет доступа к презентации" });
+    }
     const room = broadcastManager.getOrCreateRoom(req.params.deckId);
     if (!room) {
       return reply.code(404).send({ error: "Презентация не найдена" });
@@ -978,6 +1105,9 @@ export async function startPresentationServer(options: ServerOptions = {}) {
   });
 
   app.get<{ Params: { deckId: string } }>("/api/decks/:deckId/export/csv", async (req, reply) => {
+    if (teamMode && !teamCanAccessDeck(req, req.params.deckId)) {
+      return reply.code(403).send({ error: "Нет доступа к презентации" });
+    }
     const room = broadcastManager.getOrCreateRoom(req.params.deckId);
     if (!room) {
       return reply.code(404).send({ error: "Презентация не найдена" });

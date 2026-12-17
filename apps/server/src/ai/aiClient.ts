@@ -1,6 +1,8 @@
 import crypto from "node:crypto";
 import {
   CUESTAGE_AI_DESIGN_GUIDE,
+  DESIGN_IDS,
+  DESIGN_LAYOUTS,
   type AiModelInfo,
   type AiProviderType,
   type AnchorData,
@@ -460,6 +462,19 @@ function pickSafeImageUrl(
 }
 
 export function sanitizeCueStageSlide(
+  raw: Record<string, unknown>,
+  index: number,
+  opts?: Parameters<typeof sanitizeNativeSlide>[2]
+): Slide {
+  const slide = sanitizeNativeSlide(raw, index, opts);
+  const design = DESIGN_IDS.find((id) => id === raw.design);
+  const layout = DESIGN_LAYOUTS.find((id) => id === raw.designLayout);
+  if (design) slide.design = design;
+  if (design && layout) slide.designLayout = layout;
+  return slide;
+}
+
+function sanitizeNativeSlide(
   raw: Record<string, unknown>,
   index: number,
   opts?: {

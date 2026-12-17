@@ -1,3 +1,4 @@
+import {useTeam} from "../team/api";
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, Navigate, useParams, useSearchParams } from "react-router-dom";
 import { getSlideMaxStep, type CurtainEffect, type FloorControlMode, type Slide } from "@annual/shared";
@@ -38,7 +39,8 @@ export function DirectorView() {
   const { deckId } = useParams<{ deckId?: string }>();
   const [searchParams] = useSearchParams();
   const directorKey = searchParams.get("key")?.trim() || "";
-  const studioLogin = (() => {
+  const { user } = useTeam();
+  const studioLogin = user?.login ?? (() => {
     try {
       return localStorage.getItem("annual_user_login")?.trim() || "";
     } catch {

@@ -1,11 +1,19 @@
 #!/usr/bin/env node
+import { createHash } from "node:crypto";
+import { mkdtemp, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import {
   CUESTAGE_NATIVE_LAYOUTS,
+  DESIGN_IDS,
+  DESIGN_LAYOUTS,
   MOOD_THEME_LIST,
   SLIDE_ARCHETYPES,
-  buildDesignGuideMarkdown
+  buildDesignGuideMarkdown,
+  localProjectSchema,
+  toStudioDeck
 } from "@annual/shared";
 import { z } from "zod";
 import { CueStageApiClient, loadClientConfigFromEnv } from "./apiClient.js";
@@ -189,7 +197,11 @@ server.registerTool(
   async () => {
     try {
       const res = await api.request("GET", "/api/health");
-      return okJson({ serverUrl: clientConfig.baseUrl, login: clientConfig.login, health: res });
+      const health = res as { login?: string; authenticated?: boolean };
+      if (clientConfig.token && health.authenticated !== true) {
+        throw new Error("Ключ MCP не принят рабочим пространством");
+      }
+      return okJson({ serverUrl: clientConfig.baseUrl, login: health.login ?? clientConfig.login, health });
     } catch (err) {
       return errResult(err);
     }
@@ -316,6 +328,8 @@ server.registerTool(
           z.object({
             layout: z.string().describe("Один из нативных layout: anchor, chapter, hero, bento, kpi, media, showcase, timeline, comparison, quote, gallery, funnel, chart, columns, summary"),
             speakerNotes: z.string().optional().describe("Текст для суфлёра спикера"),
+            design: z.enum(DESIGN_IDS).optional(),
+            designLayout: z.enum(DESIGN_LAYOUTS).optional(),
             data: z.record(z.any()).describe("Поля data согласно схеме выбранного layout")
           })
         )
@@ -348,6 +362,8 @@ server.registerTool(
       slideId: z.string().min(2).describe("ID слайда"),
       layout: z.string().optional().describe("Новый layout (если требуется сменить шаблон слайда)"),
       speakerNotes: z.string().optional().describe("Обновлённый текст для суфлёра"),
+      design: z.enum(DESIGN_IDS).nullable().optional(),
+      designLayout: z.enum(DESIGN_LAYOUTS).nullable().optional(),
       data: z.record(z.any()).optional().describe("Частичное или полное обновление объекта data слайда"),
       themeOverride: z.string().optional().describe("ID темы настроения для этого слайда"),
       accentOverride: z.string().optional().describe("Hex-акцент (например #F59E0B)"),
@@ -460,14 +476,19 @@ server.registerTool(
     title: "Запустить вещание презентации",
     description: "Запускает изолированное вещание презентации и возвращает ссылки на экран (/stage/:deckId), пульт режиссёра (/director/:deckId) и вход зрителей (/join/:deckId)",
     inputSchema: {
-      deckId: z.string().min(2).describe("ID презентации")
+      deckId: z.string().min(2).describe("ID презентации"),
+      confirm: z.boolean().optional().describe("Указать true после явного согласия пользователя начать эфир")
     }
   },
-  async ({ deckId }) => {
+  async ({ deckId, confirm }) => {
     try {
+      if (clientConfig.token && confirm !== true) {
+        throw new Error("Для запуска эфира требуется явное подтверждение пользователя");
+      }
       const res = await api.request(
         "POST",
-        `/api/studio/decks/${encodeURIComponent(deckId)}/broadcast/start`
+        `/api/studio/decks/${encodeURIComponent(deckId)}/broadcast/start`,
+        clientConfig.token ? { confirm } : undefined
       );
       return okJson(res);
     } catch (err) {
@@ -475,6 +496,90 @@ server.registerTool(
     }
   }
 );
+
+if (clientConfig.token) {
+  server.registerResource(
+    "style-packs",
+    "cuestage://design-packs",
+    {
+      title: "Каталог оформления CueStage",
+      description: "Доступные пакеты, версии, макеты и пресеты рабочего пространства",
+      mimeType: "application/json"
+    },
+    async (uri) => ({
+      contents: [{
+        uri: uri.href,
+        mimeType: "application/json",
+        text: JSON.stringify(await api.request("GET", "/api/design-packs"), null, 2)
+      }]
+    })
+  );
+
+  server.registerTool("cuestage_get_style_packs", {
+    title: "Получить пакеты оформления",
+    description: "Возвращает доступные в рабочем пространстве пакеты, версии, схемы макетов и пресеты"
+  }, async () => {
+    try {
+      return okJson(await api.request("GET", "/api/design-packs"));
+    } catch (err) {
+      return errResult(err);
+    }
+  });
+
+  server.registerTool("cuestage_sync_offline_kit", {
+    title: "Скачать комплект CueStage Local",
+    description: "Загружает редактор и актуальный каталог в отдельную временную папку на компьютере агента. Возвращает путь к ZIP и SHA-256. Не распаковывает и не запускает файлы."
+  }, async () => {
+    try {
+      const response = await fetch(clientConfig.baseUrl + "/api/team/brand.zip", {
+        headers: { Authorization: "Bearer " + clientConfig.token },
+        redirect: "error", signal: AbortSignal.timeout(30000)
+      });
+      if (!response.ok || !response.headers.get("content-type")?.startsWith("application/zip")) {
+        throw new Error("Не удалось загрузить комплект CueStage Local, HTTP " + response.status);
+      }
+      const bytes = Buffer.from(await response.arrayBuffer());
+      if (bytes.length < 4 || bytes.readUInt32LE(0) !== 0x04034b50) throw new Error("Повреждённый архив");
+      const path = join(await mkdtemp(join(tmpdir(), "cuestage-local-")), "cuestage-brand.zip");
+      await writeFile(path, bytes, {mode: 0o600, flag: "wx"});
+      return okJson({ path, bytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") });
+    } catch (err) {
+      return errResult(err);
+    }
+  });
+
+  server.registerTool("cuestage_get_deck_version", {
+    title: "Узнать версию презентации",
+    description: "Проверяет текущую серверную версию презентации по deckId",
+    inputSchema: { deckId: z.string().min(2) }
+  }, async ({ deckId }) => {
+    try {
+      return okJson(await api.request("GET", `/api/studio/decks/${encodeURIComponent(deckId)}/version`));
+    } catch (err) {
+      return errResult(err);
+    }
+  });
+
+  server.registerTool("cuestage_publish_local_project", {
+    title: "Опубликовать локальный проект в Студии",
+    description: "Создаёт приватный черновик из проекта cuestage-local-1. Вызывайте после явного согласия пользователя. Эфир запускается отдельно.",
+    inputSchema: {
+      project: localProjectSchema,
+      requestId: z.string().regex(/^[A-Za-z0-9_-]{8,128}$/).describe("Уникальный идентификатор публикации. Повторите его при ретрае."),
+      confirm: z.literal(true).describe("Пользователь подтвердил перенос проекта в рабочее пространство"),
+      includeNotes: z.boolean().optional().describe("Перенести заметки спикера с согласия пользователя")
+    }
+  }, async ({ project, requestId, includeNotes }) => {
+    try {
+      const config = toStudioDeck(project, includeNotes === true);
+      return okJson(await api.request("POST", "/api/studio/decks/import-json", {
+        config, requestId, isPublic: false
+      }));
+    } catch (err) {
+      return errResult(err);
+    }
+  });
+}
 
 async function main() {
   const transport = new StdioServerTransport();

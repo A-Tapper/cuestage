@@ -1,0 +1,719 @@
+.le,
+.le-show,
+.le-loading,
+.le-dialog {
+  height: 100dvh;
+  color: #211d31;
+  background: white;
+  font: 14px/1.45 "T-Sans", system-ui, sans-serif;
+  --edge: #e8e6ef;
+  --accent: #5b36df;
+}
+.le-loading {
+  display: grid;
+  place-items: center;
+}
+.le {
+  display: grid;
+  grid-template-columns: clamp(158px, 14vw, 228px) minmax(0, 1fr) clamp(304px, 24vw, 380px);
+  grid-template-rows: 64px minmax(0, 1fr);
+}
+.le button,
+.le-show button,
+.le-upload {
+  cursor: pointer;
+}
+.le button:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+.le button:focus-visible,
+.le-show button:focus-visible,
+.le-upload:focus-within {
+  outline: 2px solid #947bee;
+  outline-offset: 2px;
+}
+.le-head,
+.le-tools,
+.le-brand,
+.le-icon,
+.le-button,
+.le-bar,
+.le-menu button,
+.le-notes > span,
+.le-controls,
+.le-controls button,
+.le-upload,
+.le-switch button,
+.le-themes button,
+.le-list > div,
+.le-list > button,
+.le-rail-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.le-head {
+  grid-column: 1/-1;
+  padding: 0 20px;
+  gap: 14px;
+  border-bottom: 1px solid var(--edge);
+  position: relative;
+  z-index: 5;
+}
+.le-brand {
+  font-size: 18px;
+  letter-spacing: -0.7px;
+  padding-right: 20px;
+  border-right: 1px solid var(--edge);
+}
+.le-brand svg {
+  color: var(--accent);
+}
+.le-tools {
+  margin-left: auto;
+  gap: 6px;
+}
+.le-button,
+.le-upload,
+.le-icon,
+.le-controls button {
+  justify-content: center;
+  font-size: 13px;
+  font-weight: 500;
+  border-radius: 8px;
+  min-height: 38px;
+  white-space: nowrap;
+}
+.le-button,
+.le-upload {
+  padding: 0 12px;
+  border: 1px solid var(--edge);
+  background: white;
+}
+.le-icon {
+  width: 35px;
+  min-height: 35px;
+  flex-shrink: 0;
+  color: #515666;
+}
+.le-button svg,
+.le-menu svg,
+.le-icon svg {
+  width: 16px;
+  height: 16px;
+}
+.le-icon:enabled:hover,
+.le-button:hover,
+.le-upload:hover,
+.le-menu button:hover,
+.le-themes button:hover {
+  background: #f0eff6;
+}
+.le-play {
+  background: var(--accent);
+  border: 0;
+  color: white;
+  padding: 0 18px;
+}
+.le-play:hover {
+  background: #5032b9;
+}
+.le-head .le-popup > .le-button {
+  border: 0;
+  padding: 0 5px;
+}
+.le-name {
+  min-width: 65px;
+  width: clamp(130px, 24vw, 400px);
+  padding: 5px;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.2px;
+  text-overflow: ellipsis;
+  border-radius: 6px;
+}
+.le-name:hover {
+  background: #f7f7f9;
+}
+.le-status,
+.le-rail-title span,
+.le-bar > span,
+.le-panel > p {
+  color: #686c7a;
+  font-size: 13px;
+}
+.le-status {
+  font-size: 12px;
+}
+.le-rail {
+  border-right: 1px solid var(--edge);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.le-rail-title,
+.le-tabs {
+  height: 52px;
+  flex: none;
+  border-bottom: 1px solid var(--edge);
+}
+.le-rail-title {
+  padding: 0 18px;
+  font-weight: 600;
+}
+.le-rail-title span {
+  font-weight: 450;
+}
+.le-thumbs,
+.le-panel {
+  overflow: auto;
+  scrollbar-width: thin;
+  flex: 1;
+}
+.le-thumbs {
+  padding: 11px 0;
+}
+.le-thumbs button {
+  width: 100%;
+  padding: 9px 16px 9px 7px;
+  display: flex;
+  align-items: flex-start;
+  position: relative;
+}
+.le-thumbs button > span {
+  width: 23px;
+  flex: none;
+  font-size: 12px;
+  text-align: center;
+  color: #696e7b;
+  padding-right: 5px;
+}
+.le-thumbs button > div {
+  width: 100%;
+  min-width: 0;
+  pointer-events: none;
+  overflow: hidden;
+  border-radius: 6px;
+  outline: 1px solid #0001;
+}
+.le-thumbs button[aria-current="true"] > span {
+  font-weight: 700;
+  color: var(--accent);
+}
+.le-thumbs button:hover > div {
+  outline: 2px solid #c6bfdc;
+}
+.le-thumbs button[aria-current="true"] > div {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.le-thumbs button > svg {
+  position: absolute;
+  bottom: 14px;
+  right: 20px;
+  color: white;
+  fill: #563bc5;
+}
+.le-popup {
+  position: relative;
+}
+.le-menu {
+  position: absolute;
+  z-index: 10;
+  left: 0;
+  top: calc(100% + 7px);
+  width: 210px;
+  border-radius: 12px;
+  padding: 6px;
+  background: white;
+  box-shadow: 0 7px 25px #17204420;
+  border: 1px solid var(--edge);
+}
+.le-menu button {
+  padding: 9px;
+  width: 100%;
+  border-radius: 6px;
+  text-align: left;
+}
+.le-add {
+  padding: 14px;
+  border-top: 1px solid var(--edge);
+}
+.le-add > .le-button {
+  width: 100%;
+}
+.le-add .le-menu {
+  bottom: 100%;
+  top: auto;
+  left: 10px;
+}
+.le-work,
+.le-side,
+.le-panel,
+.le-field,
+.le-list {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.le-work {
+  min-height: 0;
+}
+.le-board {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  background: #f6f6fa;
+  container-type: size;
+}
+.le-sheet {
+  width: min(92cqw, calc((100cqh - 84px) * 16 / 9));
+  min-width: 180px;
+  padding-bottom: 28px;
+}
+.le-bar {
+  gap: 4px;
+  margin-bottom: 10px;
+}
+.le-bar > span {
+  margin-right: 5px;
+}
+.le-stage {
+  border-radius: 9px;
+  overflow: hidden;
+  box-shadow:
+    0 12px 32px -12px #16213e40,
+    0 0 0 1px #0001;
+}
+.le-stage,
+.le-thumbs button > div,
+.le-show-frame {
+  font:
+    16px/1.5 ui-sans-serif,
+    system-ui,
+    sans-serif;
+  text-align: left;
+}
+.le-notes {
+  padding: 16px 5%;
+  border-top: 1px solid var(--edge);
+  height: clamp(108px, 17vh, 186px);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.le-notes > span {
+  font-size: 13px;
+  color: #525665;
+  font-weight: 600;
+}
+.le-notes textarea {
+  resize: none;
+  outline: none;
+  flex: 1;
+  min-height: 0;
+  line-height: 1.55;
+}
+.le-side {
+  border-left: 1px solid var(--edge);
+  min-height: 0;
+}
+.le-tabs,
+.le-switch {
+  display: flex;
+}
+.le-tabs {
+  gap: 20px;
+  padding: 0 20px;
+}
+.le-tabs button {
+  font-weight: 500;
+  color: #707483;
+  font-size: 14px;
+  border-bottom: 2px solid transparent;
+}
+.le-tabs button[aria-pressed="true"] {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+}
+.le-panel {
+  padding: 22px 20px;
+  gap: 18px;
+}
+.le-panel > h2 {
+  font-weight: 650;
+  font-size: 16px;
+  letter-spacing: -0.3px;
+}
+.le-field,
+.le-list {
+  gap: 7px;
+}
+.le-field > span,
+.le-list > span {
+  font-size: 13px;
+  font-weight: 500;
+  color: #555865;
+}
+.le-panel textarea,
+.le-panel input:not([type="checkbox"], [type="radio"], [type="file"]) {
+  width: 100%;
+  min-width: 0;
+  resize: vertical;
+  border: 1px solid #dddfe7;
+  padding: 9px 10px;
+  border-radius: 8px;
+  background: white;
+  font: inherit;
+}
+.le-panel :is(input, textarea):focus,
+.le-name:focus {
+  outline: 2px solid #a394eb;
+  outline-offset: 0;
+}
+.le-panel input[type="number"] {
+  max-width: 76px;
+}
+.le-panel input[type="radio"] {
+  flex: none;
+  accent-color: var(--accent);
+}
+.le-list > button {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--accent);
+}
+.le-panel [role="alert"] {
+  color: #894314;
+  background: #fff4e4;
+  padding: 10px;
+  border-radius: 8px;
+  font-size: 13px;
+}
+.le-switch {
+  background: #f0f1f5;
+  border-radius: 9px;
+  padding: 3px;
+}
+.le-switch button {
+  padding: 7px;
+  font-size: 13px;
+  flex: 1;
+  justify-content: center;
+  border-radius: 6px;
+}
+.le-switch button[aria-pressed="true"] {
+  background: white;
+  box-shadow: 0 1px 4px #0002;
+}
+.le-themes button {
+  padding: 7px 8px;
+  gap: 12px;
+  width: 100%;
+  text-align: left;
+  border-radius: 8px;
+  font-size: 13px;
+}
+.le-themes button[aria-pressed="true"] {
+  background: #f1efff;
+  color: #4e3bb1;
+}
+.le-themes button span {
+  font-weight: 650;
+  border-radius: 5px;
+  padding: 6px 10px;
+  box-shadow: 0 0 0 1px #14142818;
+}
+.le-themes button svg {
+  margin-left: auto;
+}
+.le-show {
+  background: black;
+  display: grid;
+  place-items: center;
+  position: relative;
+}
+.le-show-frame {
+  width: min(100vw, 177.7778dvh);
+  cursor: pointer;
+}
+.le-controls {
+  position: absolute;
+  bottom: 0;
+  padding: 20px 60px;
+  opacity: 0;
+  transition: opacity 0.18s;
+}
+.le-controls:hover,
+.le-controls:focus-within {
+  opacity: 1;
+}
+.le-controls button {
+  background: #181822de;
+  color: white;
+  padding: 7px 11px;
+}
+.le-brand .cue-logo {font-size:21px; gap:8px}
+.le-brand:focus-visible {outline:2px solid var(--accent)}
+.le-head .le-tools {flex-shrink:0}
+.le-name {font-weight:500}
+.le-status {display:flex; gap:6px; align-items:center; flex:none}
+.le-status svg {color:var(--accent)}
+.le-style-link {display:flex; align-items:center; gap:7px; color:#504962; margin-right:auto; padding:7px 9px; font-weight:500; font-size:13px; min-width:0; border-radius:8px}
+.le-style-link:hover {color:var(--accent); background:#ece9fa}
+.le-style-link span {white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.le-style-link svg {flex:none}
+.le-add > button {color:#4d2ccf; background:#f2efff; border-color:#e9e3ff}
+.le-bar > span {flex:none}
+.le-switch button:disabled {cursor:not-allowed}
+.le-notes:focus-within {box-shadow:inset 0 2px var(--accent)}
+.le-mobile-tab:not([aria-pressed=true]) {display:none}
+.le-panel > .le-notes {min-height:185px; padding:0; border:0}
+.le-style, .le-dialog-body {display:flex; flex-direction:column; gap:20px}
+.le-style section {display:flex; flex-direction:column; gap:10px}
+.le-style h3, .le-style summary {font-size:15px; font-weight:700; letter-spacing:-.02em}
+.le-style summary {cursor:pointer; padding:12px 0; border-top:1px solid var(--edge)}
+.le-style summary span {color:#746f83; font-weight:400; margin-left:4px}
+.le-style section > p, .le-hint, .le-dialog small {color:#686376; font-size:13px; line-height:1.38}
+.le-packs, .le-presets {display:grid; gap:8px}
+.le-packs button, .le-presets button, .le-layouts button {
+  min-width:0; display:flex; align-items:center; gap:12px; padding:7px;
+  border:1px solid var(--edge); border-radius:12px; text-align:left; font-weight:500; background:#fff;
+}
+.le-packs button:hover,.le-presets button:enabled:hover,.le-layouts button:enabled:hover {background:#f8f8fc; border-color:#bfb9d5}
+.le-packs button[aria-pressed=true],.le-presets button[aria-pressed=true],.le-layouts button[aria-pressed=true] {
+  border-color:#7658ef; box-shadow:0 0 0 1px #7658ef; color:#4e2bc6; background:#f7f5ff
+}
+.le-packs button > svg {margin-left:auto; margin-right:6px}
+.le-sample {position:relative; width:44%; flex:none; overflow:hidden; border-radius:6px; aspect-ratio:16/9; pointer-events:none}
+.le-presets button {display:grid; gap:2px; padding:10px; overflow-wrap:anywhere}
+.le-presets small {color:#686376; font-weight:400}
+.le-layouts {display:flex; flex-wrap:wrap; gap:7px}
+.le-layouts button {font-size:13px; padding:8px 10px; border-radius:9px}
+.le-dialog {
+  width:min(456px,94vw); height:auto; max-width:none; max-height:90dvh; margin:auto;
+  padding:0; border:0; border-radius:22px; box-shadow:0 24px 80px #20183833;
+  background:#fff; overflow:hidden; text-align:left; font-weight:400; color-scheme:light;
+}
+.le-dialog[open] {display:flex; flex-direction:column}
+.le-dialog::backdrop {background:#1c183c59; backdrop-filter:blur(3px)}
+body:has(.le-dialog[open]) {overflow:hidden}
+.le-dialog button {cursor:pointer}
+.le-dialog button:disabled {opacity:.38;cursor:default}
+.le-dialog :focus-visible {outline:2px solid #947bee; outline-offset:2px}
+.le-dialog > header,.le-dialog > footer {display:flex; align-items:center; padding:18px 22px; gap:8px}
+.le-dialog > header {justify-content:space-between; padding-bottom:6px}
+.le-dialog > header h2 {font-size:21px; font-weight:700; letter-spacing:-.04em}
+.le-dialog > footer {justify-content:flex-end; border-top:1px solid var(--edge); flex-wrap:wrap}
+.le-dialog > footer .le-button {min-height:42px; border-radius:11px}
+.le-dialog-body {padding:14px 22px 22px; overflow-y:auto; overscroll-behavior:contain; gap:16px}
+.le-dialog-body > * {flex:none}
+.le-dialog [role=alert] {background:#fff2ec; padding:9px; border-radius:8px; color:#8a391f; width:100%}
+.le-dialog progress {width:100%; accent-color:var(--accent)}
+.le-dialog input {accent-color:var(--accent); width:18px; height:18px; flex:none}
+.le-dialog small {display:block; margin-top:2px}
+.le-wide {width:min(680px,94vw)}
+.le-wide .le-packs {grid-template-columns:repeat(3,minmax(0,1fr))}
+.le-wide .le-packs button {display:grid; grid-template-columns:1fr auto; gap:6px}
+.le-wide .le-packs button > span {padding:3px 4px}
+.le-wide .le-sample {width:100%; grid-column:1/-1}
+.le-wide .le-presets, .le-wide .le-themes {display:grid; grid-template-columns:repeat(2,minmax(0,1fr))}
+.le-formats, .le-changes {display:grid; gap:9px}
+.le-formats label, .le-project-card, .le-changes label {padding:13px; border:1px solid var(--edge); border-radius:13px}
+.le-formats label,.le-check,.le-changes label > span {display:flex; align-items:center; gap:10px}
+.le-formats label,.le-check,.le-changes label {cursor:pointer}
+.le-formats label:has(:checked),.le-changes label:has(:checked) {background:#f7f5ff; border-color:#8467ed}
+.le-formats svg {color:#5b38d2; flex:none; margin-right:3px}
+.le-formats input {margin-left:auto}
+.le-check {align-items:flex-start}
+.le-check input {margin-top:1px}
+.le-project-card {background:#f7f6fb; overflow-wrap:anywhere}
+.le-changes label {min-width:0}
+.le-changes label > span {font-weight:500}
+.le-compare {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; margin-top:10px; padding-left:28px}
+.le-compare > div {overflow-wrap:anywhere; white-space:pre-wrap}
+.le-compare small {margin-bottom:5px}
+.le-compare img {max-height:130px}
+@media (max-width:1150px) {
+  .le-status {display:none}
+  .le-head {padding:0 12px; gap:9px}
+  .le-name {flex:1}
+}
+@media (max-width:980px) {
+  .le {grid-template-columns:136px minmax(0,1fr) 278px}
+  .le-brand .cue-logo {font-size:0; gap:0}
+  .le-brand .cue-logo svg {width:32px}
+  .le-brand {padding-right:10px}
+  .le-panel {padding:16px}
+  .le-tools {gap:3px}
+  .le-style-link {padding-inline:3px}
+  .le-thumbs button {padding:7px 10px 7px 4px}
+  .le-tools .le-export span {display:none}
+  .le-sheet {width:min(95cqw, calc((100cqh - 84px)*16/9))}
+}
+@media (max-width:760px) {
+  .le {
+    grid-template-columns:100%; grid-template-rows:auto auto 82px 1fr;
+    height:auto; min-height:100dvh;
+  }
+  .le-head {display:grid; grid-template-columns:auto auto 1fr; gap:2px 6px; padding:7px 12px}
+  .le-brand {padding-right:5px; border:0}
+  .le-name {width:100%; min-width:0}
+  .le-tools {grid-column:1/-1; width:100%; gap:4px}
+  .le-tools .le-export {margin-left:auto}
+  .le-tools .le-export span {display:inline}
+  .le-tools .le-button {padding:0 11px; gap:6px}
+  .le-work {grid-row:2}
+  .le-board {flex:none; height:calc(52.5vw + 64px)}
+  .le-sheet {width:93%; padding-bottom:10px}
+  .le-bar {margin-bottom:6px}
+  .le-work .le-notes {display:none}
+  .le-rail {flex-direction:row; align-items:center; border:0}
+  .le-rail-title {display:none}
+  .le-thumbs {padding:0 5px; display:flex}
+  .le-thumbs button {width:125px; flex:none; padding:8px 5px}
+  .le-thumbs button > span {width:18px; padding-right:2px}
+  .le-add {border:0; padding:8px 10px}
+  .le-add button.le-button {width:42px; height:50px; padding:0}
+  .le-add button.le-button > :not(:first-child) {display:none}
+  .le-add button.le-button > svg:first-child {width:21px; height:21px}
+  .le-add .le-menu {left:auto;right:10px;bottom:auto;top:100%}
+  .le-side {border:0; border-top:1px solid var(--edge)}
+  .le-tabs {height:48px; gap:0; justify-content:space-between; padding:0 12px; position:sticky; top:0; z-index:2; background:white}
+  .le-tabs button {flex:1}
+  .le-tabs .le-mobile-tab {display:block}
+  .le-panel {overflow:visible; padding:18px 16px 40px}
+  .le-panel input,.le-panel textarea,.le-name {font-size:16px}
+  .le-controls {padding:10px; opacity:.85}
+  .le-bar {gap:2px}
+  .le-bar > span {font-size:12px}
+  .le-icon {width:38px; min-height:38px}
+  .le-packs {grid-template-columns:repeat(3,minmax(0,1fr))}
+  .le-packs button, .le-wide .le-packs button {display:flex; flex-direction:column; gap:7px; padding:5px; font-size:13px}
+  .le-sample {width:100%}
+  .le-packs button > svg {display:none}
+  .le-wide .le-packs button > span {padding:0}
+  .le-wide .le-themes, .le-wide .le-presets {grid-template-columns:1fr}
+  .le-dialog {border-radius:22px 22px 0 0; margin:auto 0 0; max-height:94dvh; width:100%}
+  .le-dialog > header,.le-dialog > footer,.le-dialog-body {padding-inline:16px}
+  .le-dialog > footer {padding-bottom:max(18px,env(safe-area-inset-bottom))}
+  .le-dialog > footer .le-button {padding:0 11px}
+  .le-compare {grid-template-columns:1fr; padding-left:0}
+}
+@media (max-width:410px) {
+  .le-tools .le-export span {display:none}
+  .le-dialog > footer .le-button {font-size:12px}
+}
+@media (max-width:355px) {
+  .le-tools .le-button {padding:0 8px}
+  .le-tools .le-send svg {display:none}
+}
+@media (hover:none) {
+  .le-controls {opacity:.86; padding:8px}
+}
+.le-dialog {height:fit-content}
+.le-studio {background:#f5f5fa; color:#211d31; padding:0; font:14px/1.45 "T-Sans",system-ui,sans-serif}
+.le-studio-head, .le-studio-name, .le-studio-actions, .le-studio-name a, .le-studio-nav, .le-studio-nav button, .le-studio-extra {
+  display:flex; align-items:center; gap:8px;
+}
+.le-studio-head {
+  padding:12px 20px; background:white; border-bottom:1px solid #e8e6ef; justify-content:space-between; flex-wrap:wrap;
+}
+.le-studio-name {flex:auto; min-width:0}
+.le-studio-name a {font-size:16px; font-weight:700; color:#5935d7; margin-right:8px}
+.le-studio-name input {flex:auto; min-width:80px; width:18vw; max-width:360px; color:#211d31; font-size:15px; font-weight:500; padding:8px; text-overflow:ellipsis}
+.le-studio-name input:hover {background:#f7f6fb}
+.le-studio-name > span {color:#706a81; padding:0; font-size:12px; overflow-wrap:anywhere}
+.le-studio-name > .text-rose-300 {color:#973f32}
+.le-studio-name > button {color:#875507; cursor:pointer}
+.le-studio-actions > button, .le-studio-nav button, .le-studio-extra > button {
+  display:inline-flex; align-items:center; justify-content:center; gap:7px; min-height:38px;
+  font-size:13px; font-weight:500; padding:6px 12px; cursor:pointer; border-radius:10px;
+  color:#302a42; border:1px solid #e3e0ee; background:white; box-shadow:none; white-space:nowrap;
+}
+.le-studio-actions > button svg, .le-studio-extra svg {width:16px; height:16px; color:inherit}
+.le-studio-actions > button:hover,.le-studio-extra > button:hover,.le-studio-nav button:hover {background:#f5f2ff}
+.le-studio-actions > button.le-broadcast, .le-studio-actions > button.reflect-btn-primary {color:white; background:#5b36df; border-color:#5b36df}
+.le-studio-actions > button.le-broadcast:hover {background:#4924c8}
+.le-studio-actions > button:disabled {color:#686476; cursor:default; background:#f5f4fa}
+.le-studio-nav {display:none}
+.le-studio-grid {width:min(calc(100% - 32px),1536px); margin:auto; padding-bottom:22px}
+.le-studio-grid > :is(aside,section) {min-width:0}
+.le-studio-grid .le-studio-extra {padding:12px; flex-wrap:wrap}
+.le-studio-extra > button {flex:auto; padding-inline:8px}
+.le-studio-opts {padding:14px}
+.le-studio-opts summary {cursor:pointer; font-weight:500}
+.le-studio-opts > select {margin:12px 0; width:100%}
+.le-studio-grid > aside {display:flex; flex-direction:column; gap:12px}
+.le-studio-grid > aside > * {margin:0}
+.le-studio-grid > aside > :last-child {order:-2}
+.le-studio-grid > aside > :nth-last-child(2) {order:-1}
+.le-studio-grid > :is(aside,section) > .aurora-card {
+  background:white; border:1px solid #e8e6ef; box-shadow:0 2px 4px #261b4b04; border-radius:16px; backdrop-filter:none;
+}
+.le-studio-grid .le-studio-preview {box-shadow:0 4px 20px #1c16451a}
+@scope (.le-studio-grid) to (.le-studio-preview, .fixed, dialog) {
+  :is(input,select,textarea,button,div) {min-width:0}
+  button {cursor:pointer}
+  button:disabled {cursor:default}
+  button:hover:enabled {color:#4a2abe; background-color:#f6f4ff}
+  [class*="text-slate-"], [class*="text-white"] {color:#57526b}
+  [class*="text-amber-"],[class*="text-violet-"],[class*="text-blue-"] {color:#5435c6}
+  [class*="text-rose-"],[class*="text-red-"] {color:#a93544}
+  [class*="text-emerald-"],[class*="text-green-"] {color:#167050}
+  .font-semibold,.font-bold {font-weight:500}
+  .text-xs, [class*="text-[11px]"] {font-size:13px}
+  .text-white, .text-slate-200 {color:#28213b}
+  .uppercase {text-transform:none; letter-spacing:normal}
+  .tracking-wider {font-weight:700; color:#242035; font-size:15px}
+  [class*="border-white/"] {border-color:#e9e7f1}
+  [class*="border-amber-400"],[class*="border-violet-"] {background:#f1eeff; border-color:#a996ff}
+  [class*="bg-white/"] {background-color:#faf9fd}
+  [class*="bg-white/10"] {background-color:#eeebfa}
+  .aurora-card-subtle {background:#faf9fd; border-color:#e9e7f1}
+  .aurora-accent-gradient {background:#eeeaff; color:#5432d1; padding:9px 13px; border-radius:9px}
+  input:not([type="checkbox"],[type="radio"],[type="color"]),select,textarea {
+    color:#28213b; background:white; max-width:100%; font-size:13px; border:1px solid #e2e0e9; min-height:36px;
+  }
+  option {background:white}
+  :focus-visible {outline:2px solid #9579f5; outline-offset:1px}
+}
+@media (max-width:1023px) {
+  .le-studio-head {padding:10px 14px}
+  .le-studio-name {width:100%}
+  .le-studio-actions {flex-wrap:wrap}
+  .le-studio-nav {display:flex}
+  .le-studio-nav select {flex:1; min-width:0; border-radius:10px; padding:8px}
+  .le-studio-grid > section {order:-1}
+}
+@media (max-width:760px) {
+  .le-studio-grid {width:calc(100% - 20px)}
+  .le-studio-name,.le-studio-actions {gap:6px; width:100%; flex-wrap:wrap}
+  .le-studio-name a {margin-right:0}
+  .le-studio-name > span:first-of-type {display:none}
+  .le-studio-name input {width:55vw; max-width:none}
+  .le-studio-actions > button {flex:auto; padding-inline:7px; font-size:12px; gap:4px}
+  .le-studio-actions > button:not(.le-studio-button) svg {display:none}
+  .le-studio-actions > button.le-broadcast {order:1}
+  .le-studio-grid > section > .aurora-card:not(.le-studio-preview) {padding:14px}
+  .le-studio-grid > aside button {min-height:34px}
+  @scope (.le-studio-grid) to (.le-studio-preview, .fixed, dialog) {
+    .grid-cols-2 {grid-template-columns:1fr}
+    .grid-cols-5 {grid-template-columns:repeat(2,minmax(0,1fr))}
+    input:not([type="checkbox"],[type="radio"],[type="color"]),select,textarea {font-size:16px}
+    .grid-cols-12 {overflow-x:auto}
+  }
+}
+.le-studio-grid > section[data-design] .aurora-card:not(.le-studio-preview) .flex:has(> select[title="Тема слайда"]),
+.le-studio-grid > section[data-design] .aurora-card:not(.le-studio-preview) .flex:has(> input[title="Произвольный цвет акцента слайда"]) {display:none}
+.le-studio-grid > section:not([data-design]) .aurora-card:not(.le-studio-preview) [type=color] {min-width:24px}
+.le-studio-grid > aside button[aria-label] {padding:6px}
+.le-studio-grid > aside button[aria-label] svg {width:14px;height:14px}
+.le-studio-actions > button.reflect-btn-primary {color:#4a27bf; background:#efebff; border-color:#dcd1f8}
+.le-studio-actions > button.reflect-btn-primary:hover {background:#e1d9fd}
+.le-status[data-error=true] {display:block; color:#9e410c}
+@media(max-width:1150px) {
+  .le-status[data-error=true] {position:absolute;top:100%;left:12px;z-index:4;background:#fff3d9;border-radius:8px;padding:8px}
+}

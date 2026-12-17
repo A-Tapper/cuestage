@@ -1,5 +1,6 @@
 import { AnimatePresence, motion } from "framer-motion";
 import type { CanvasElement, PresentationSnapshot, PublicPresentationConfig, Slide } from "@annual/shared";
+import { HandoffSlide, usesHandoff } from "../handoff/HandoffSlide";
 import { AnchorLayout } from "./layouts/AnchorLayout";
 import { BentoLayout } from "./layouts/BentoLayout";
 import { ChapterDividerLayout } from "./layouts/ChapterDividerLayout";
@@ -24,6 +25,7 @@ interface SlideRendererProps {
   snapshot: PresentationSnapshot;
   overrideSlide?: Slide;
   overrideStepIndex?: number;
+  animate?: boolean;
   canvasInteractive?: boolean;
   selectedCanvasElementId?: string | null;
   onSelectCanvasElement?: (id: string | null) => void;
@@ -105,6 +107,7 @@ export function SlideRenderer({
   snapshot,
   overrideSlide,
   overrideStepIndex,
+  animate = true,
   canvasInteractive,
   selectedCanvasElementId,
   onSelectCanvasElement,
@@ -114,14 +117,20 @@ export function SlideRenderer({
   if (!slide) return null;
   const stepIndex = overrideStepIndex ?? snapshot.currentStepIndex;
 
+  if (slide.design && usesHandoff(slide)) {
+    const product = deck.products.find((p) => p.id === slide.productId);
+    return <HandoffSlide key={slide.id} slide={slide} design={slide.design} stepIndex={stepIndex}
+      product={product} staticFrame={!animate} />;
+  }
+
   return (
     <AnimatePresence mode="wait">
       <motion.div
         key={slide.id}
-        initial={{ opacity: 0, y: 12 }}
+        initial={animate ? { opacity: 0, y: 12 } : false}
         animate={{ opacity: 1, y: 0 }}
         exit={{ opacity: 0, y: -8 }}
-        transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
+        transition={{ duration: animate ? 0.28 : 0, ease: [0.16, 1, 0.3, 1] }}
         className="flex-1 flex flex-col h-full"
       >
         {renderLayout(slide, deck, snapshot, stepIndex, {

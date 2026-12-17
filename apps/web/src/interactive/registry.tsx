@@ -11,6 +11,8 @@ export function renderInteractiveStage(
   deck: PublicPresentationConfig,
   interactive: InteractiveSnapshot
 ) {
+  const base = deck.publicUrl || (typeof window !== "undefined" ? window.location.origin : "");
+  const joinUrl = deck.id ? base.replace(/\/$/, "") + "/join/" + encodeURIComponent(deck.id) : undefined;
   if (slide.data.interactiveType === "poll") {
     const cfg = deck.polls[slide.data.interactiveId];
     const st = interactive.polls[slide.data.interactiveId];
@@ -19,8 +21,8 @@ export function renderInteractiveStage(
       <PollStageWidget
         config={cfg}
         state={st}
-        headline={slide.data.headline}
-        subtitle={slide.data.subtitle}
+        design={slide.design}
+        joinUrl={joinUrl}
       />
     );
   }
@@ -28,7 +30,7 @@ export function renderInteractiveStage(
   const cfg = deck.quizzes[slide.data.interactiveId];
   const st = interactive.quizzes[slide.data.interactiveId];
   if (!cfg || !st) return null;
-  return <QuizStageWidget config={cfg} state={st} leaderboard={interactive.leaderboard} />;
+  return <QuizStageWidget design={slide.design} joinUrl={joinUrl} config={cfg} state={st} leaderboard={interactive.leaderboard} />;
 }
 
 export function renderActiveAudienceInteractive(

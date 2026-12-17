@@ -18,8 +18,11 @@ npm run build
 | Переменная | Назначение | По умолчанию |
 |---|---|---|
 | `CUESTAGE_URL` | Адрес запущенного сервера CueStage (локально или удалённо по HTTPS) | `http://localhost:3001` |
-| `CUESTAGE_LOGIN` | Логин в Студии, от имени которого работает агент | `mcp-agent` |
+| `CUESTAGE_TOKEN` | Персональный ключ MCP из рабочей области CueStage после вводного демо | не задан |
+| `CUESTAGE_LOGIN` | Логин для локального режима без командной авторизации | `mcp-agent` |
 | `CUESTAGE_DIRECTOR_PIN` | Опциональный PIN режиссёра для доступа к закрытым/чужим проектам и активации эфира | не задан |
+
+В командном режиме выпустите ключ на странице «Агент» и передайте его в переменной `CUESTAGE_TOKEN`. Используйте HTTPS для удалённого сервера. Новый ключ заменяет предыдущий.
 
 ## Подключение к клиентам
 
@@ -75,4 +78,6 @@ CUESTAGE_LOGIN = "your-login"
 - `cuestage_delete_slide`
 - `cuestage_update_deck_meta`
 - `cuestage_share_deck`
-- `cuestage_activate_deck`
+- `cuestage_start_broadcast` — в командном режиме после подтверждения запуска пользователем
+
+С персональным ключом доступны также `cuestage://design-packs`, `cuestage_get_style_packs`, `cuestage_sync_offline_kit` (скачивает локальный редактор с текущим каталогом в новый временный каталог и возвращает путь к архиву и SHA-256), `cuestage_get_deck_version` и `cuestage_publish_local_project`. Инструмент публикации принимает проект `cuestage-local-1`, `requestId` и `confirm: true`. Он создаёт приватный черновик. Чтобы перенести заметки спикера с согласия пользователя, передайте `includeNotes: true`. При повторе одной публикации используйте тот же `requestId`.

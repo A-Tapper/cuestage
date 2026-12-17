@@ -1,0 +1,154 @@
+"""Run the team UI against a disposable server. Requires Python Playwright and a Chromium browser."""
+import os
+from pathlib import Path
+import secrets
+import socket
+from subprocess import Popen
+import tempfile
+import time
+
+from playwright.sync_api import sync_playwright
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def click(page, label):
+    page.get_by_role("button", name=label, exact=True).first.click()
+
+
+def onboard(page):
+    click(page, "Собрать слайды")
+    click(page, "Выбрать оформление")
+    page.locator(".cw-designs button").nth(2).click()
+    click(page, "К показу")
+    page.get_by_role("button", name="Начать показ").wait_for()
+    page.reload()
+    click(page, "Начать показ")
+    for _ in range(4):
+        click(page, "Далее")
+    assert page.get_by_role("button", name="Далее").is_disabled()
+    click(page, "На 5 процентных пунктов")
+    click(page, "Далее")
+    click(page, "На главную")
+    page.locator(".cue-header").wait_for()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
+def create_page(browser, mobile=False):
+    viewport = {"width": 390, "height": 844} if mobile else {"width": 1440, "height": 900}
+    page = browser.new_page(viewport=viewport, reduced_motion="reduce")
+    page.set_default_timeout(10000)
+    return page
+
+
+def check_team(browser, base, entry):
+    owner = create_page(browser)
+    owner.goto(entry.as_uri(), wait_until="commit")
+    owner.locator("input[name=login]").wait_for()
+    owner.wait_for_load_state("networkidle")
+    owner.locator("input[name=login]").fill("owner")
+    owner.locator("input[name=displayName]").fill("Демо")
+    owner.locator("input[name=password]").fill(secrets.token_urlsafe(24))
+    click(owner, "Создать профиль")
+    owner.get_by_role("button", name="Собрать слайды").wait_for()
+    owner.goto(base + "/studio")
+    onboard(owner)
+
+    owner.goto(base + "/admin")
+    click(owner, "Пригласить")
+    owner.locator("input[name=displayName]").fill("Катя")
+    owner.locator("input[name=login]").fill("kate")
+    click(owner, "Создать ссылку")
+    invite = owner.locator("#ts-output").input_value()
+    assert invite.startswith(base + "/#invite=")
+    click(owner, "Закрыть")
+    member = create_page(browser, mobile=True)
+    member.goto(invite, wait_until="networkidle")
+    member.locator("input[name=password]").fill(secrets.token_urlsafe(24))
+    click(member, "Принять приглашение")
+    onboard(member)
+    member.goto(base + "/admin")
+    member.wait_for_url(base + "/")
+    assert member.get_by_role("button", name="Пригласить").count() == 0
+
+    # Use an ordinary member account to present and a fresh context to join.
+    product = create_page(browser)
+    product.context.add_cookies(member.context.cookies())
+    product.goto(base + "/local?design=juicy", wait_until="networkidle")
+    product.locator(".le-name").fill("Итоги регистрации")
+    click(product, "Стиль")
+    product.locator(".le-panel button").filter(has_text="Big Bets").first.click()
+    product.locator(".le-send").click()
+    click(product, "Отправить в Studio")
+    product.wait_for_url("**/studio/*")
+    product.get_by_role("button", name="Вещание").wait_for()
+    deck_id = product.url.split("/")[-1]
+    deck_api = base + "/api/studio/decks/" + deck_id
+    result = product.request.get(deck_api).json()
+    assert not result["meta"]["isPublic"]
+    assert len(result["deck"]["quizzes"]) == 1
+    for slide in result["deck"]["slides"]:
+        assert slide["design"] == "bets" and not slide.get("speakerNotes") and "comment" not in slide
+
+    assert product.request.post(deck_api + "/broadcast/start", data={}).ok
+    product.goto(base + "/director/" + deck_id)
+    guest = create_page(browser, mobile=True)
+    stage = create_page(browser)
+    stage.goto(base + "/stage/" + deck_id)
+    guest.goto(base + "/join/" + deck_id, wait_until="networkidle")
+    guest.locator("#aud-name").fill("Алексей")
+    click(guest, "Войти и участвовать")
+    product.locator("button").filter(has_text="interactive").first.click()
+    click(product, "Запустить раунд")
+    guest.get_by_text("Ответить можно один раз.").wait_for()
+    guest.locator(".aud-options button").nth(1).click()
+    product.get_by_text("Ответов: 1", exact=True).first.wait_for()
+    click(product, "Стоп-приём")
+    click(product, "Ответ + Рейтинг")
+    guest.get_by_text("Ваш ответ верный").wait_for()
+    guest.get_by_text("Вы на 1-м месте").wait_for()
+    assert guest.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    stage.get_by_text("100%", exact=True).first.wait_for()
+    assert product.request.post(deck_api + "/broadcast/stop", data={}).ok
+    guest.locator(".aud-gate").wait_for()
+
+    owner.reload()
+    owner.once("dialog", lambda d: d.accept())
+    click(owner, "Закрыть доступ")
+    owner.get_by_role("button", name="Вернуть доступ").wait_for()
+    member.reload()
+    member.get_by_role("button", name="Войти", exact=True).wait_for()
+    assert product.request.get(deck_api).status == 401
+
+
+def main():
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    base = f"http://127.0.0.1:{port}"
+    with tempfile.TemporaryDirectory(prefix="cuestage-browser-") as folder:
+        entry = Path(folder, "Open CueStage.html")
+        env = dict(os.environ, PORT=str(port), CUESTAGE_DEMO_DIR=folder)
+        server = Popen(["node", "scripts/start-team.mjs"], cwd=ROOT, env=env)
+        try:
+            for _ in range(120):
+                if entry.exists() and entry.stat().st_size:
+                    break
+                if server.poll() is not None:
+                    raise RuntimeError("Demo server failed to start")
+                time.sleep(0.1)
+            assert entry.exists(), "Demo entry is missing"
+            with sync_playwright() as pw:
+                browser = pw.chromium.launch(executable_path=os.getenv("CUESTAGE_EXPORT_BROWSER"))
+                try:
+                    check_team(browser, base, entry)
+                finally:
+                    browser.close()
+        finally:
+            server.terminate()
+            server.wait(timeout=10)
+    print("PASS: owner, member, mandatory demo, private draft, live quiz, audience, stage, revocation")
+
+
+if __name__ == "__main__":
+    main()

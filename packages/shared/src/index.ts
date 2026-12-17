@@ -7,3 +7,5 @@ export * from "./framework/archetypes.js";
 export * from "./framework/aiDesignGuide.js";
 export * from "./content/themes.js";
 export * from "./content/presentation.config.js";
+export * from "./framework/designPacks.js";
+export * from "./framework/localProject.js";

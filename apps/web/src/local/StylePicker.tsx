@@ -1,0 +1,262 @@
+import { useState } from "react";
+import { Check, Palette } from "lucide-react";
+import {
+  DESIGN_PACKS,
+  MOOD_THEME_LIST,
+  type DesignId,
+  type DesignLayout,
+  type Slide,
+  type ThemeId,
+} from "@annual/shared";
+import { HandoffSlide, usesHandoff } from "../handoff/HandoffSlide";
+import { useTeam } from "../team/api";
+import { EditorDialog } from "./EditorDialog";
+
+type Style = { design?: DesignId; theme?: ThemeId; layout?: DesignLayout };
+const layouts = DESIGN_PACKS[0].layouts;
+
+function storyInfo(slide: Slide) {
+  if (slide.layout === "hero" && slide.data.quizCorrectIndex === undefined)
+    return {
+      count: slide.data.highlights.filter((x) => x.trim()).length,
+      image: Boolean(slide.data.imageUrl),
+    };
+  if (slide.layout === "bento") return { count: slide.data.items.length, image: false };
+}
+
+export function supportsLayout(slide: Slide, layout?: string) {
+  if (!layout || layout === "auto") return true;
+  const story = storyInfo(slide);
+  if (!story) return false;
+  if (layout === "tiles") return story.count >= 2 && story.count <= 5 && !story.image;
+  if (layout === "list") return story.count >= 1 && story.count <= 5;
+  return story.count === 0 && (layout === "cover" || layout === "statement");
+}
+
+export function StylePicker({
+  slide,
+  update,
+  scope,
+  mixed = false,
+}: {
+  slide: Slide;
+  update: (style: Style) => void;
+  scope: "local" | "all" | "one";
+  mixed?: boolean;
+}) {
+  const { catalog } = useTeam();
+  const packs = catalog.packs.filter((p) => catalog.enabledPackIds.includes(p.id));
+  const presets = catalog.presets.filter((p) => catalog.enabledPackIds.includes(p.packId));
+  const story = storyInfo(slide);
+  const supported = usesHandoff({ ...slide, design: "bets" });
+  const layout = supportsLayout(slide, slide.designLayout) ? slide.designLayout || "auto" : "auto";
+  const current = packs.find((p) => p.id === slide.design);
+  const subtitle = scope === "one" ? "Этот слайд" : "Вся презентация";
+  return (
+    <div className="le-style">
+      {packs.length > 0 && (
+        <section>
+          <h3>{subtitle}</h3>
+          <div className="le-packs">
+            {packs.map((pack) => {
+              const sample: Slide = supported
+                ? { ...slide, design: pack.id, designLayout: layout }
+                : {
+                    id: "sample",
+                    productId: null,
+                    layout: "hero",
+                    speakerNotes: "",
+                    data: { headline: pack.name, badge: "", lead: "", highlights: [] },
+                  };
+              return (
+                <button
+                  key={pack.id}
+                  aria-pressed={!mixed && slide.design === pack.id}
+                  onClick={() => update({ design: pack.id })}
+                  title={pack.description}
+                >
+                  <div className="le-sample" aria-hidden="true">
+                    <HandoffSlide slide={sample} design={pack.id} staticFrame stepIndex={0} />
+                  </div>
+                  <span>{pack.name}</span>
+                  {!mixed && slide.design === pack.id && <Check size={16} strokeWidth={2.5} />}
+                </button>
+              );
+            })}
+          </div>
+          {!supported && (
+            <p>Здесь показаны обложки. Содержимое этого слайда сохранит собственное оформление.</p>
+          )}
+          {slide.design && !current && (
+            <p role="alert">Этот стиль отключён в Studio. Выберите доступный стиль.</p>
+          )}
+          {mixed && <p>Сейчас у слайдов разные стили.</p>}
+        </section>
+      )}
+      {current && story && scope !== "all" && (
+        <section>
+          <h3>Макет слайда</h3>
+          <div className="le-layouts">
+            {layouts.map((item) => (
+              <button
+                key={item.id}
+                disabled={!supportsLayout(slide, item.id)}
+                title={item.description}
+                aria-pressed={layout === item.id}
+                onClick={() => update({ design: current.id, layout: item.id as DesignLayout })}
+              >
+                {item.name}
+              </button>
+            ))}
+          </div>
+          <p>
+            {story.image
+              ? "Для карточек уберите изображение и оставьте от 2 до 5 тезисов."
+              : story.count < 2
+                ? "Для карточек добавьте от 2 до 5 тезисов."
+                : "Обложка и одна мысль доступны на слайдах без тезисов."}
+          </p>
+        </section>
+      )}
+      {presets.length > 0 && (
+        <section>
+          <h3>Шаблоны Studio</h3>
+          <div className="le-presets">
+            {presets.map((p) => (
+              <button
+                key={p.id}
+                disabled={scope !== "all" && !supportsLayout(slide, p.layout)}
+                aria-pressed={!mixed && slide.design === p.packId && layout === p.layout}
+                onClick={() => update({ design: p.packId, layout: p.layout })}
+              >
+                {p.name}
+                <small>
+                  {packs.find((x) => x.id === p.packId)?.name} ·{" "}
+                  {layouts.find((x) => x.id === p.layout)?.name}
+                </small>
+              </button>
+            ))}
+          </div>
+          <p>
+            {scope === "local"
+              ? "Стиль изменится на всех слайдах, макет — только на этом."
+              : scope === "all"
+                ? "Макет изменится только на совместимых слайдах."
+                : "Доступны макеты для содержимого этого слайда."}
+          </p>
+        </section>
+      )}
+      <details open={!slide.design && !mixed}>
+        <summary>
+          Классические темы <span>{MOOD_THEME_LIST.length}</span>
+        </summary>
+        <div className="le-themes">
+          {MOOD_THEME_LIST.map((t) => (
+            <button
+              key={t.id}
+              aria-pressed={!mixed && !slide.design && slide.themeOverride === t.id}
+              onClick={() => update({ theme: t.id })}
+            >
+              <span style={{ background: t.bg, color: t.text, borderBottom: "4px solid " + t.accent }}>
+                Аа
+              </span>
+              {t.name}
+              {!mixed && !slide.design && slide.themeOverride === t.id && <Check size={16} />}
+            </button>
+          ))}
+        </div>
+      </details>
+    </div>
+  );
+}
+
+function restyle(slide: Slide, style: Style): Slide {
+  const next = { ...slide, design: style.design };
+  if (style.theme) {
+    next.themeOverride = style.theme;
+    next.accentOverride = undefined;
+  }
+  if (style.layout && supportsLayout(slide, style.layout) && storyInfo(slide))
+    next.designLayout = style.layout;
+  return next;
+}
+
+export function StudioStyleButton({
+  slides,
+  index,
+  apply,
+}: {
+  slides: Slide[];
+  index: number;
+  apply: (slides: Slide[]) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [all, setAll] = useState(false);
+  const [style, setStyle] = useState<Style>();
+  const slide = slides[index];
+  const mixed =
+    all &&
+    !style &&
+    slides.some((s) => s.design !== slide?.design || (!s.design && s.themeOverride !== slide?.themeOverride));
+  const close = () => {
+    setOpen(false);
+    setStyle(undefined);
+    setAll(false);
+  };
+  return (
+    <>
+      <button className="le-studio-button" disabled={!slide} onClick={() => setOpen(true)}>
+        <Palette size={16} />
+        Стиль
+      </button>
+      {open && slide && (
+        <EditorDialog
+          title="Оформление"
+          close={close}
+          wide
+          footer={
+            <>
+              <button className="le-button" onClick={close}>
+                Отмена
+              </button>
+              <button
+                className="le-button le-play"
+                disabled={!style}
+                onClick={() => {
+                  if (!style) return;
+                  apply(slides.map((s, i) => (all || i === index ? restyle(s, style) : s)));
+                  close();
+                }}
+              >
+                {all ? "Применить ко всем" : "Применить к слайду"}
+              </button>
+            </>
+          }
+        >
+          <div className="le-switch">
+            {[false, true].map((value) => (
+              <button
+                key={String(value)}
+                aria-pressed={all === value}
+                onClick={() => {
+                  setAll(value);
+                  setStyle(undefined);
+                }}
+              >
+                {value ? "Все слайды" : "Слайд " + (index + 1)}
+              </button>
+            ))}
+          </div>
+          <StylePicker
+            slide={style ? restyle(slide, style) : slide}
+            scope={all ? "all" : "one"}
+            mixed={mixed}
+            update={(next) =>
+              setStyle(next.design && next.design === style?.design ? { ...style, ...next } : next)
+            }
+          />
+        </EditorDialog>
+      )}
+    </>
+  );
+}
