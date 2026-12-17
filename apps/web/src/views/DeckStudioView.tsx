@@ -270,6 +270,12 @@ export function DeckStudioView() {
     [userLogin, deckId, clearDirtyState]
   );
 
+  useEffect(() => {
+    setOutline(false);
+    setFocusedProductId(null);
+    setCollapsedGroups({});
+  }, [deckId]);
+
   // Load selected deck when in /studio/:deckId
   useEffect(() => {
     if (!userLogin || !deckId) {
@@ -418,7 +424,8 @@ export function DeckStudioView() {
   useEffect(() => {
     setPreviewStep(0);
     setSelectedCanvasElementId(null);
-  }, [selectedSlide?.id]);
+    setFocusedProductId(selectedSlide?.productId ?? null);
+  }, [selectedSlide?.id, selectedSlide?.productId]);
 
   const previewSnapshot: PresentationSnapshot | null = useMemo(() => {
     if (!draft) return null;
@@ -538,6 +545,12 @@ export function DeckStudioView() {
       if (!prev) return prev;
       const slides = [...prev.slides];
       const products = [...prev.products];
+      const renumber = (list: Product[]) => list.map((product, i) => {
+        if (product.index === i + 1) return product;
+        setDirtyProductIds(ids => new Set(ids).add(product.id));
+        const autoCode = String(product.index).padStart(2, "0");
+        return { ...product, index: i + 1, code: product.code === autoCode ? String(i + 1).padStart(2, "0") : product.code };
+      });
       let polls = prev.polls;
       let quizzes = prev.quizzes;
 
@@ -608,6 +621,7 @@ export function DeckStudioView() {
           slides.forEach((s, i) => {
             if (pair.some(p => p.id === s.productId)) slides[i] = sequence[cursor++];
           });
+          return { ...prev, slides, products: renumber(products) };
         }
       } else if (op.type === "deleteProduct") {
         const nextProducts = products.filter((p) => p.id !== op.productId);
@@ -619,7 +633,7 @@ export function DeckStudioView() {
           return s;
         });
         setDeletedProductIds((d) => new Set(d).add(op.productId));
-        return { ...prev, products: nextProducts, slides: updatedSlides };
+        return { ...prev, products: renumber(nextProducts), slides: updatedSlides };
       } else if (op.type === "importSlides") {
         if (op.newProduct) {
           products.push(op.newProduct);
@@ -733,7 +747,7 @@ export function DeckStudioView() {
   if(deckLoading || !draft || !previewSnapshot || deckMeta?.id!==deckId)
     return <main className="le-loading" role="status">Открываем презентацию…</main>;
 
-  const activeProductId = selectedSlide?.productId ?? focusedProductId;
+  const activeProductId = focusedProductId ?? selectedSlide?.productId;
   const selectedProduct = activeProductId
     ? draft.products.find((p) => p.id === activeProductId)
     : undefined;
@@ -1021,7 +1035,7 @@ export function DeckStudioView() {
           <div className="aurora-card p-3.5 space-y-2.5">
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold uppercase tracking-wider text-amber-300">
-                Раздел
+                {selectedProduct ? "Раздел " + selectedProduct.code : "Раздел"}
               </span>
               <button
                 type="button"
@@ -1063,7 +1077,7 @@ export function DeckStudioView() {
 
             {selectedProduct && (
               <div className="space-y-2.5 pt-2 border-t border-white/10">
-                <div className="grid grid-cols-12 gap-2">
+                <div className="grid grid-cols-[minmax(0,1fr)_88px] gap-2">
                   <input
                     type="text"
                     aria-label="Название раздела"
@@ -1077,9 +1091,9 @@ export function DeckStudioView() {
                       queueProductPatch(updated);
                     }}
                     placeholder="Название продукта"
-                    className="col-span-9 rounded-lg bg-white/5 border border-white/15 px-2.5 py-1 text-xs font-semibold text-white"
+                    className="rounded-lg bg-white/5 border border-white/15 px-2.5 py-1 text-xs font-semibold text-white"
                   />
-                  <div className="col-span-3 flex items-center gap-1">
+                  <div className="flex items-center gap-1">
                     <input
                       type="number"
                       min={1}
@@ -1098,9 +1112,9 @@ export function DeckStudioView() {
                         queueProductPatch(updated);
                       }}
                       title="Лимит слота (мин)"
-                      className="w-full rounded-lg bg-white/5 border border-white/15 px-1.5 py-1 text-[11px] text-amber-300 text-center"
+                      className="flex-1 rounded-lg bg-white/5 border border-white/15 px-1 py-1 text-[11px] text-amber-300 text-center"
                     />
-                    <span className="text-[10px] text-slate-400">м</span>
+                    <span className="text-[10px] text-slate-400">мин</span>
                   </div>
                 </div>
 
