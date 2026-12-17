@@ -283,8 +283,25 @@ def check_team(browser, base, entry):
     capture(guest, "06-questions")
     product.locator(".dc-aside nav button").nth(1).click()
     click(product, "На экран")
-    stage.locator(".show-question").wait_for()
+    stage.set_viewport_size({"width": 1280, "height": 720})
+    # Both the 16:9 projection and the presenter preview must keep all answers visible.
+    for page, root in [(stage, ".show-page"), (product, ".dc-screen")]:
+        page.locator(root + " .show-question").wait_for()
+        page.wait_for_function("""selector => {
+          const host = document.querySelector(selector);
+          const bounds = host.getBoundingClientRect();
+          const question = host.querySelector('.show-question')?.getBoundingClientRect();
+          const answers = Array.from(host.querySelectorAll('.live-answer'));
+          const inside = r => r.width > 0 && r.height > 0 && r.top >= bounds.top - 1 &&
+            r.bottom <= bounds.bottom + 1 && r.left >= bounds.left - 1 && r.right <= bounds.right + 1;
+          return question && inside(question) && answers.length === 3 && answers.every(answer => {
+            const r = answer.getBoundingClientRect();
+            return inside(r) && (r.bottom <= question.top || r.top >= question.bottom ||
+              r.right <= question.left || r.left >= question.right);
+          });
+        }""", arg=root, timeout=5000)
     capture(stage, "05-stage")
+    capture(product, "05-preview")
     click(product, "Убрать вопрос")
     stage.locator(".show-question").wait_for(state="hidden")
     product.set_viewport_size({"width": 1024, "height": 680})
