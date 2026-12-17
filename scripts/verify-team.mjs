@@ -1,0 +1,280 @@
+import assert from "node:assert/strict";
+import { randomBytes, createHash } from "node:crypto";
+import { mkdtemp, readFile, rm, rmdir, writeFile } from "node:fs/promises";
+import JSZip from "jszip";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { once } from "node:events";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { io } from "socket.io-client";
+import { startPresentationServer } from "../apps/server/dist/index.js";
+
+const dir = await mkdtemp(path.join(tmpdir(), "cuestage-team-test-"));
+const opts = {
+  port: 0,
+  host: "127.0.0.1",
+  dbPath: path.join(dir, "team.sqlite"),
+  uploadsDir: path.join(dir, "uploads"),
+  teamMode: true,
+  bootstrapToken: randomBytes(32).toString("base64url"),
+};
+delete process.env.PUBLIC_URL;
+
+const sockets = [];
+let server;
+let mcp;
+let base;
+
+function openSocket(auth, headers = {}) {
+  const socket = io(base, {
+    auth,
+    extraHeaders: headers,
+    transports: ["websocket"],
+    reconnection: false,
+    forceNew: true,
+  });
+  sockets.push(socket);
+  return socket;
+}
+
+async function api(route, status, { cookie, bearer, method = "GET", body, headers = {} } = {}) {
+  const result = await fetch(base + route, {
+    method,
+    headers: {
+      ...(cookie ? { Cookie: cookie } : {}),
+      ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}),
+      ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+      ...headers,
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    signal: AbortSignal.timeout(5000),
+  });
+  assert.equal(result.status, status, `${method} ${route}`);
+  return { data: await result.json(), cookie: result.headers.get("set-cookie") };
+}
+
+async function post(route, status, body = {}, opts = {}) {
+  return api(route, status, { ...opts, method: "POST", body });
+}
+
+const project = {
+  format: "cuestage-local-1",
+  title: "Демонстрация команды",
+  design: "brand",
+  theme: "aurora-gold",
+  slides: [
+    {
+      id: "test-cover",
+      kind: "story",
+      title: "Проверка оформления",
+      notes: "Внутренние заметки",
+      comment: "Личный комментарий",
+      body: "Один короткий вывод",
+      items: [],
+      designLayout: "cover",
+    },
+  ],
+};
+const password = randomBytes(24).toString("base64url");
+
+async function onboard(cookie) {
+  for (const step of [1, 2, 3]) {
+    const { data } = await post("/api/onboarding/progress", 200, { step }, { cookie });
+    assert.deepEqual(data.user.onboarding.completedSteps, [1, 2, 3].slice(0, step));
+  }
+}
+
+try {
+  server = await startPresentationServer(opts);
+  base = `http://127.0.0.1:${server.app.server.address().port}`;
+  const browserSession = await api("/api/auth/session", 200);
+  assert.deepEqual(browserSession.data, { teamMode: true, user: null, bootstrapAvailable: true });
+  const bootstrap = { login: "Owner", displayName: "Владелец", token: opts.bootstrapToken, password };
+  await post("/api/auth/bootstrap", 404, bootstrap, { headers: { "X-Forwarded-For": "203.0.113.1" } });
+  await post("/api/auth/bootstrap", 403, bootstrap, { headers: { Origin: "https://another.example" } });
+  const admin = await post("/api/auth/bootstrap", 200, bootstrap);
+  assert.equal(admin.data.user.login, "owner");
+  assert.match(admin.cookie, /HttpOnly/);
+  assert.match(admin.cookie, /SameSite=Strict/);
+  const adminCookie = admin.cookie.split(";")[0];
+  await post("/api/auth/bootstrap", 404, bootstrap);
+  await api("/api/admin/users", 403, { cookie: adminCookie });
+  await post("/api/onboarding/progress", 409, { step: 3 }, { cookie: adminCookie });
+  await onboard(adminCookie);
+
+  const spoofed = { "X-User-Login": "owner", "X-Director-Pin": "1111" };
+  await api("/api/studio/decks", 401, { headers: spoofed });
+  await api("/api/studio/decks", 403, {
+    cookie: adminCookie,
+    headers: { Origin: "https://another.example" },
+  });
+  const legacyStudio = openSocket({ role: "studio", login: "owner" }, spoofed);
+  await once(legacyStudio, "connect_error", { signal: AbortSignal.timeout(5000) });
+
+  const memberSpec = { login: "Maker", displayName: "Участник", role: "member" };
+  const adminAuth = { cookie: adminCookie };
+  const invitation = await post("/api/admin/users", 200, memberSpec, adminAuth);
+  const replacement = await post("/api/admin/users/maker/invite", 200, {}, adminAuth);
+  await post("/api/auth/accept", 403, { token: invitation.data.token, password });
+  const member = await post("/api/auth/accept", 200, { token: replacement.data.token, password });
+  const memberCookie = member.cookie.split(";")[0];
+  const memberAuth = { cookie: memberCookie };
+  await post("/api/auth/accept", 403, { token: replacement.data.token, password });
+  await post("/api/auth/mcp-token", 403, {}, memberAuth);
+  await onboard(memberCookie);
+  await api("/api/admin/users", 403, memberAuth);
+  const actorSocket = openSocket({ role: "studio", login: "owner" }, { Cookie: memberCookie });
+  await once(actorSocket, "connect", { signal: AbortSignal.timeout(5000) });
+  const token = (await post("/api/auth/mcp-token", 200, {}, memberAuth)).data.token;
+  await api("/api/admin/users", 401, { bearer: token });
+  assert.equal((await api("/api/auth/session", 200, memberAuth)).data.user.hasMcpToken, true);
+
+  const presetSpec = { packId: "brand", layout: "cover", name: "Обложка", shared: true };
+  await post("/api/design-presets", 403, presetSpec, memberAuth);
+  const shared = await post("/api/design-presets", 200, presetSpec, adminAuth);
+  const personal = await post("/api/design-presets", 200, { ...presetSpec, shared: false }, memberAuth);
+  assert.equal(shared.data.preset.shared, true);
+  await api(`/api/design-presets/${shared.data.preset.id}`, 403, { ...memberAuth, method: "DELETE" });
+  assert.deepEqual(
+    (await api("/api/design-packs", 200, { bearer: token })).data.presets.map((p) => p.id),
+    [shared.data.preset.id, personal.data.preset.id],
+  );
+  const upload = {
+    format: "cuestage-presets-1",
+    presets: [{ packId: "juicy", layout: "tiles", name: "Три аргумента" }],
+  };
+  const route = "/api/admin/design-presets/import";
+  await post(route, 403, upload, memberAuth);
+  await post(
+    route,
+    400,
+    { ...upload, presets: [...upload.presets, { ...upload.presets[0], script: "not allowed" }] },
+    adminAuth,
+  );
+  const imported = await post(route, 200, upload, adminAuth);
+  assert.equal(imported.data.presets[0].shared, true);
+  await post(route, 409, upload, adminAuth);
+  const packed = process.argv.includes("--packed");
+  if (packed) {
+    for (const name of ["mcp", "brand", "skill"]) {
+      const pathName = "/api/team/" + name + ".zip";
+      await api(pathName, 401);
+      const res = await fetch(base + pathName, { headers: { Cookie: memberCookie } });
+      assert.equal(res.status, 200);
+      const zip = await JSZip.loadAsync(await res.arrayBuffer());
+      if (name === "mcp")
+        await writeFile(path.join(dir, "server.mjs"), await zip.file("server.mjs").async("nodebuffer"));
+      if (name === "brand") assert.ok(zip.file("start.py") && zip.file("editor/index.html"));
+      if (name === "skill") assert.ok(zip.file("cuestage/SKILL.md"));
+    }
+  }
+
+  mcp = new Client({ name: "cuestage-team-verify", version: "1.0.0" });
+  const transport = new StdioClientTransport({
+    command: process.execPath,
+    args: [packed ? path.join(dir, "server.mjs") : path.resolve("apps/mcp/dist/index.js")],
+    env: { ...process.env, CUESTAGE_URL: base, CUESTAGE_TOKEN: token },
+  });
+  await mcp.connect(transport);
+  async function tool(name, args = {}, fail = false) {
+    const res = await mcp.callTool({ name, arguments: args });
+    assert.equal(Boolean(res.isError), fail, name);
+    if (fail) return;
+    return JSON.parse(res.content[0].text);
+  }
+
+  const packs = await tool("cuestage_get_style_packs");
+  assert.ok(packs.packs.some((pack) => pack.id === "brand" && pack.version));
+  await tool("cuestage_publish_local_project", { project, requestId: "test-confirm" }, true);
+  const args = { project, requestId: "test-publish", confirm: true, includeNotes: true };
+  const publication = await tool("cuestage_publish_local_project", args);
+  const again = await tool("cuestage_publish_local_project", args);
+  const deckId = publication.deck.id;
+  assert.equal(again.deck.id, deckId);
+  await tool("cuestage_publish_local_project", { ...args, includeNotes: false }, true);
+  const version = await tool("cuestage_get_deck_version", { deckId });
+  assert.ok(version.version > 0);
+  const full = (await tool("cuestage_get_deck", { deckId })).deck;
+  assert.equal(full.slides[0].speakerNotes, project.slides[0].notes);
+  assert.equal(full.slides[0].design, "brand");
+  assert.equal(full.slides[0].designLayout, "cover");
+  assert.deepEqual(full.speakers, []);
+  assert.equal(full.stageKey, "");
+  assert.equal(JSON.stringify(full).includes(project.slides[0].comment), false);
+  await api(`/api/decks/${deckId}/public`, 404, { headers: spoofed });
+  await api(`/api/decks/${deckId}/export/json`, 401, { headers: spoofed });
+  const suspicious = openSocket({ role: "director", deckId, login: "maker", directorKey: "public" });
+  await once(suspicious, "connect_error", { signal: AbortSignal.timeout(5000) });
+
+  const director = openSocket({ role: "director", deckId }, { Cookie: memberCookie });
+  await once(director, "connect", { signal: AbortSignal.timeout(5000) });
+  await tool("cuestage_start_broadcast", { deckId }, true);
+  const started = await tool("cuestage_start_broadcast", { deckId, confirm: true });
+  assert.equal(started.broadcast.isLive, true);
+  assert.equal(new URL(started.broadcast.directorUrl).search, "");
+  const publicConfig = await api(`/api/decks/${deckId}/public`, 200);
+  assert.equal(publicConfig.data.slides[0].speakerNotes, "");
+  const audience = openSocket({ role: "audience", deckId, name: "Зритель" });
+  const [viewerDeck] = await once(audience, "deck:updated", { signal: AbortSignal.timeout(5000) });
+  assert.equal(viewerDeck.slides[0].speakerNotes, "");
+  const viewerLeft = once(audience, "disconnect", { signal: AbortSignal.timeout(5000) });
+  await post(`/api/studio/decks/${deckId}/broadcast/stop`, 200, {}, memberAuth);
+  await viewerLeft;
+  await api(`/api/decks/${deckId}/public`, 404);
+
+  await api("/api/admin/design-packs", 200, {
+    ...adminAuth,
+    method: "PUT",
+    body: { enabledPackIds: ["juicy", "bets"] },
+  });
+  await tool("cuestage_publish_local_project", { ...args, requestId: "test-disabled" }, true);
+  if (packed) {
+    const kit = await tool("cuestage_sync_offline_kit");
+    try {
+      const bytes = await readFile(kit.path);
+      assert.equal(bytes.length, kit.bytes);
+      assert.equal(createHash("sha256").update(bytes).digest("hex"), kit.sha256);
+      const archive = await JSZip.loadAsync(bytes);
+      const catalog = JSON.parse(await archive.file("catalog.json").async("string"));
+      assert.deepEqual(catalog.enabledPackIds, ["juicy", "bets"]);
+      assert.deepEqual(
+        catalog.presets.map((p) => p.name),
+        ["Три аргумента"],
+      );
+      assert.ok(catalog.packs.every((p) => p.id !== "brand"));
+    } finally {
+      await rm(kit.path);
+      await rmdir(path.dirname(kit.path));
+    }
+  }
+  const directorLeft = once(director, "disconnect", { signal: AbortSignal.timeout(5000) });
+  const studioLeft = once(actorSocket, "disconnect", { signal: AbortSignal.timeout(5000) });
+  await api("/api/admin/users/maker", 200, { ...adminAuth, method: "PATCH", body: { active: false } });
+  await Promise.all([directorLeft, studioLeft]);
+  await tool("cuestage_list_decks", {}, true);
+  if (packed) await tool("cuestage_sync_offline_kit", {}, true);
+  await api("/api/studio/decks", 401, memberAuth);
+  await api("/api/admin/users/maker", 200, { ...adminAuth, method: "PATCH", body: { active: true } });
+  await tool("cuestage_list_decks", {}, true);
+  const relogged = await post("/api/auth/login", 200, { login: "MAKER", password });
+  assert.deepEqual(relogged.data.user.onboarding.completedSteps, [1, 2, 3]);
+  assert.equal(relogged.data.user.hasMcpToken, false);
+
+  await mcp.close();
+  mcp = undefined;
+  await server.close();
+  server = undefined;
+  server = await startPresentationServer(opts);
+  base = `http://127.0.0.1:${server.app.server.address().port}`;
+  assert.equal((await api("/api/auth/session", 200, adminAuth)).data.user.onboarding.complete, true);
+  await post("/api/auth/bootstrap", 404, bootstrap);
+  console.log(
+    "PASS: team onboarding, revocable accounts and sockets, design catalog, MCP and isolated broadcast",
+  );
+} finally {
+  for (const socket of sockets) socket.disconnect();
+  await mcp?.close();
+  await server?.close();
+  await rm(dir, { force: true, recursive: true });
+}

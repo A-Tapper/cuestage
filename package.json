@@ -12,10 +12,16 @@
     "dev": "concurrently -n server,web -c cyan,yellow \"npm run dev -w @annual/server\" \"npm run dev -w @annual/web\"",
     "build": "npm run build -w @annual/shared && npm run build -w @annual/server && npm run build -w @annual/web && npm run build -w @cuestage/mcp",
     "start": "npm run start -w @annual/server",
-    "typecheck": "npm run typecheck -w @annual/shared && npm run typecheck -w @annual/server && npm run typecheck -w @annual/web && npm run typecheck -w @cuestage/mcp"
+    "typecheck": "npm run typecheck -w @annual/shared && npm run typecheck -w @annual/server && npm run typecheck -w @annual/web && npm run typecheck -w @cuestage/mcp",
+    "package:team": "npm run build -w @annual/shared && node scripts/package-team.mjs",
+    "start:team": "node scripts/start-team.mjs",
+    "verify:local": "tsx scripts/verify-local.ts",
+    "build:team": "npm run build -w @annual/shared && npm run build -w @annual/server && npm run build -w @cuestage/mcp && npm run typecheck -w @annual/web && npm exec -w @annual/web -- vite build --outDir team-dist && node scripts/package-team.mjs"
   },
   "devDependencies": {
     "concurrently": "^9.1.2",
+    "esbuild": "^0.28.2",
+    "jszip": "^3.10.2",
     "typescript": "^5.7.3"
   }
 }

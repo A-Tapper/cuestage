@@ -1,0 +1,86 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CueStage · Пути команды</title><style>
+*{box-sizing:border-box}html{scroll-padding-top:24px}body{margin:0;color:#192534;background:#fcfcfa;font:16px/1.57 -apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif}aside{background:#14263a;color:white;position:fixed;inset:0 auto 0 0;width:255px;padding:34px 18px;overflow:auto}
+header{font-size:23px;font-weight:730;letter-spacing:-.8px;padding:0 9px 20px}header i{color:#bfeda9;font-style:normal}nav a{display:flex;align-items:center;gap:13px;font-size:14px;color:#d4dce5;text-decoration:none;border-radius:7px;padding:9px 11px;white-space:nowrap}nav a:nth-child(6),nav a:nth-child(8),nav a:nth-child(10){border-top:1px solid #39485b}nav b{font:12px ui-monospace,monospace;color:#96aabe}nav a[aria-current],nav a:hover{color:white;background:#2b425b}nav a[aria-current] b{color:#baf5ac}aside footer{font-size:12px;color:#b8c8d8;padding:28px 10px 0}main{margin-left:255px;padding:0 clamp(24px,5vw,95px) 100px}section{max-width:1170px;margin:auto;padding:54px 0;border-bottom:1px solid #d3d8dc}small{letter-spacing:1.3px;font-size:12px;text-transform:uppercase;font-weight:700;color:#247351}h2,h3{line-height:1.13;letter-spacing:-.035em;text-wrap:balance}h2{font-size:clamp(28px,3vw,44px);margin:14px 0 25px}#s0 h2{font-size:clamp(37px,4.4vw,66px);max-width:940px}h3{font-size:23px;margin:32px 0 12px}p,li{max-width:86ch}li{margin:7px 0}ul,ol{padding-left:22px}blockquote{margin:24px 0;padding:19px 23px;background:#e7f3eb;border-left:4px solid #347755;font-size:18px}blockquote p{margin:0}a{color:#165887;text-underline-offset:3px}table{width:100%;font-size:14px;border-collapse:collapse;line-height:1.48;table-layout:auto}th{text-align:left;color:#41566c;background:#edf1f3;font-weight:640}td,th{padding:13px 12px;vertical-align:top;border-bottom:1px solid #dce2e4;overflow-wrap:anywhere}td:first-child{font-weight:620;min-width:128px;width:19%}tbody tr:hover{background:#f1f6f1}.table{margin:20px 0;overflow:auto}code{font: .91em ui-monospace,monospace;overflow-wrap:anywhere}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#ebeff2;padding:18px}strong{font-weight:650}
+@media(max-width:1030px){aside{position:sticky;top:0;width:100%;padding:9px 12px;z-index:5}header,aside footer{display:none}nav{display:flex;overflow:auto}main{margin:0;padding:0 5vw 50px}html{scroll-padding-top:50px}section{padding:34px 0}}
+@media screen and (max-width:740px){thead{display:none}tr,td,tbody,table{display:block}tr{border-top:1px solid #bec8cd;padding:13px 0}td{border:none;padding:4px 0}td:first-child{font-size:17px;width:auto}td:not(:first-child)::before{content:attr(data-label);display:block;font-size:12px;color:#257154;font-weight:600}blockquote{font-size:16px;padding:14px}}
+@media print{aside{display:none}main{margin:0;padding:0}section{break-before:page;padding:0;border:none}section:first-child{break-before:auto}tr,h2,h3,li,blockquote{break-inside:avoid}h3{break-after:avoid}.table{overflow:visible}body,td,th{font-size:10pt}h2{font-size:22pt}td,th{padding:6px}a{color:inherit}}
+</style><aside><header>CueStage<i>.</i></header><nav><a href="#s0" data-id="s0"><b>00</b>Принятые решения</a><a href="#s1" data-id="s1"><b>01</b>Прототип</a><a href="#s2" data-id="s2"><b>02</b>План работ</a><a href="#s3" data-id="s3"><b>03</b>Оценка результата</a></nav><footer>Рабочая версия 0.3<br>17 декабря 2026</footer></aside><main><p><a href="README.md">Контекст версий и изменения в 38806b0</a> · Локальный прототип поставляется отдельно.</p><section id="s0"><small>00 / Принятые решения</small><h2>CueStage для продакт-менеджера</h2><p><a href="LOCAL-DEMO.md">Текущее состояние реализации и запуск</a>. Ниже исходный план, составленный до командной сборки.</p><p><strong>План продукта · версия 0.3 · 17 декабря 2026 года</strong></p>
+<p><a href="http://127.0.0.1:3001/local">Открыть прототип</a> · <a href="CueStage-journeys.html">Путь продакта, JTBD и карта решений</a></p>
+<blockquote>
+<p>Один продакт с собственным агентом собирает, редактирует, проверяет и показывает свою презентацию. Администраторы системы — инициатор проекта и его коллега, владелец репозитория. Они обеспечивают работу платформы и управляют библиотекой дизайнов.</p>
+</blockquote>
+<p>Принято направление Б с последующим расширением до В. Сейчас приоритет — редактирование смысла, данных и композиции без ручного выравнивания элементов. Автономный путь заканчивается показом или сохранением файла. Передача в общую Studio возможна по отдельной команде.</p>
+<p><strong>Mobbin Pool используется только при разработке интерфейсов и дизайнов презентаций.</strong> В Studio, локальном редакторе, раздаваемом навыке и MCP CueStage нет необходимости подключаться к Mobbin. Продакт получает готовые стили через собственный каталог Studio.</p>
+<p><strong>Ближайшая проверка.</strong> Получить готовые варианты без смены формата, сравнить их на одинаковом контенте, проверить замену данных и переносимость. Затем определить формат пакета и реализовать первый переключаемый дизайн. <a href="template-pilot/README.md">Порядок сравнения</a> · <a href="template-pilot/registration.cue.json">Тестовый проект</a></p></section><section id="s1"><small>01 / Прототип</small><h2>Что можно попробовать сегодня</h2><p>Локальный прототип открывается без входа. Первая презентация содержит демонстрационные данные. В правой панели доступны содержание слайда, оформление всей работы и комментарий для личного агента. Кнопка «Показ» начинает с выбранного слайда.</p>
+<ol>
+<li>Сменить вид графика на втором слайде, затем сравнить карточки и список на третьем.</li>
+<li>Ввести свою формулировку и комментарий агенту. Переместить слайд и проверить заметки.</li>
+<li>Вопрос залу можно переключить в квиз. Задать верный ответ и во время показа раскрыть его стрелкой вправо.</li>
+<li>Скачать проект с расширением .cue.json. Его можно передать агенту и открыть обратно через «Файл». Полный файл включает комментарии и заметки.</li>
+<li>При перезагрузке восстанавливается последний черновик. На один адрес и профиль браузера есть одно место автосохранения. Для нескольких презентаций нужны отдельные файлы.</li>
+</ol>
+<p><strong>Границы сборки.</strong> Интерфейс использует компоненты существующего CueStage. Автоматической связи с агентом, серверной публикации из нового редактора, автономного HTML, PDF, PPTX и сбора голосов в локальном показе пока нет. Системные роли и серверная авторизация исходного проекта не изменены.</p></section><section id="s2"><small>02 / План работ</small><h2>Последовательность работ</h2><div class="table"><table>
+<thead>
+<tr>
+<th>Шаг</th>
+<th>Что сделать</th>
+<th>Как проверить</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td data-label="Шаг">1. Редактор Б</td>
+<td data-label="Что сделать">Проверить первый прототип на реальной короткой презентации одного продакта</td>
+<td data-label="Как проверить">Автор меняет число, изображение, порядок, стиль и показывает результат сам</td>
+</tr>
+<tr>
+<td data-label="Шаг">2. Связь с агентом</td>
+<td data-label="Что сделать">Дать агенту локальное чтение и запись единого проекта, передачу точечных комментариев и предварительный просмотр изменений</td>
+<td data-label="Как проверить">После новой генерации сохранены ручные правки. Продакт может принять отдельное изменение или отменить его</td>
+</tr>
+<tr>
+<td data-label="Шаг">3. Локальный навык</td>
+<td data-label="Что сделать">Разобрать сессии, которые предоставит команда. Выделить правила работы с источниками, сюжетами, текстом, цифрами и вопросами к аудитории</td>
+<td data-label="Как проверить">Агент собирает черновик из папки, указывает происхождение цифр и замечает противоречия</td>
+</tr>
+<tr>
+<td data-label="Шаг">4. Отрисовка и контроль</td>
+<td data-label="Что сделать">Создать эталонные слайды, проверки переполнений, ошибок в данных и визуального результата. Использовать общее ядро локально и в Studio</td>
+<td data-label="Как проверить">Проверить длинный русский текст, графики, скриншоты и финальное состояние анимаций</td>
+</tr>
+<tr>
+<td data-label="Шаг">5. Выходные форматы</td>
+<td data-label="Что сделать">Прототипировать экспорт на трёх сложных слайдах. Определить редактируемые элементы PPTX, статические состояния PDF и автономную упаковку HTML</td>
+<td data-label="Как проверить">Открыть на другом компьютере без доступа к серверу. Поправить значение в PowerPoint. Убедиться, что приватные данные исключены</td>
+</tr>
+<tr>
+<td data-label="Шаг">6. Администрирование</td>
+<td data-label="Что сделать">Два персональных доступа администратора, управление пользователями, пакетами макетов, стилями, примерами и расширениями</td>
+<td data-label="Как проверить">Выпустить новый стиль, обновить локальный каталог, вернуть прошлый вид проекта. Изменение темы не запускает произвольный код</td>
+</tr>
+<tr>
+<td data-label="Шаг">7. Защищённый MCP</td>
+<td data-label="Что сделать">Разделить доступ к каталогу и отправку данных. Ввести личную авторизацию, проверку прав, версий и ресурсов, защитить вложения и публичные ответы</td>
+<td data-label="Как проверить">Чтение стиля не публикует работу. Повтор передачи не создаёт дубликаты. Отозванный доступ закрывается. Зритель не получает заметки и токены</td>
+</tr>
+<tr>
+<td data-label="Шаг">8. Самостоятельный эфир</td>
+<td data-label="Что сделать">Создание интерактивов через агента и Studio, отдельная репетиция, простой пульт для самого продакта, вопросы и результаты</td>
+<td data-label="Как проверить">Человек сам проводит выступление и при необходимости продолжает локально</td>
+</tr>
+<tr>
+<td data-label="Шаг">9. Переход к В</td>
+<td data-label="Что сделать">Добавлять ручную геометрию по реальным ограничениям Б. Сохранять привязку к исходным данным и кнопку возврата к автоматической раскладке</td>
+<td data-label="Как проверить">Перемещение блока не уничтожает его данные, не ломает активный вариант и отменяется</td>
+</tr>
+</tbody>
+</table></div>
+<p>Проверки экспорта и совместимости со стилями стоит начать до масштабирования библиотеки. Интерфейс администратора и окончательный редизайн Studio потребуют отдельного разбора в Mobbin Pool. Веб-редактор Б остаётся самостоятельным режимом для повседневной работы и после появления свободного холста.</p></section><section id="s3"><small>03 / Оценка результата</small><h2>Что считаем успехом</h2><ul>
+<li>Продакт может пройти весь путь один. Администратор не согласовывает каждый материал и не присутствует на показе.</li>
+<li>Для работы с агентом не требуется копировать внутренние идентификаторы или вручную переносить строки между системами.</li>
+<li>При выборе темы на исходных материалах видно, как будут выглядеть содержательно сложные слайды.</li>
+<li>Работа от первой правки до локального показа не требует публикации. Автор видит, какие данные уйдут из его среды при использовании внешней модели или Studio.</li>
+<li>Проверка на реальном материале фиксирует время до первого подходящего черновика, число ручных исправлений и случаи, когда автору не хватило автоматических макетов. Эти наблюдения определяют, что добавлять в вариант В.</li>
+</ul></section></main><script>
+let active;function update(){const el=Array.from(document.querySelectorAll('section')).filter(x=>x.getBoundingClientRect().top<115).pop()||document.querySelector('section');if(active===el.id)return;active=el.id;document.querySelectorAll('nav a').forEach(a=>{if(a.dataset.id===active){a.setAttribute('aria-current','location');if(innerWidth<=1030)a.parentNode.scrollLeft=a.offsetLeft-25}else a.removeAttribute('aria-current')})}addEventListener('scroll',update,{passive:true});update();
+</script></html>

@@ -1,8 +1,13 @@
+import { StudioStyleButton } from "../local/StylePicker";
+import { ExportButton } from "../local/FileActions";
+import { StudioDashboard } from "../team/StudioDashboard";
+import {useTeam} from "../team/api";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import {
   BG_STYLE_OPTIONS,
   MOOD_THEME_LIST,
+  SLIDE_ARCHETYPES,
   MOOD_THEMES,
   QUICK_ACCENT_COLORS,
   createDefaultSlide,
@@ -61,11 +66,16 @@ import { SlideRenderer } from "../slides/SlideRenderer";
 
 const STUDIO_LOGIN_STORAGE = "annual_user_login";
 
+function slideLabel(slide: Slide) {
+  return SLIDE_ARCHETYPES.find(a => a.layout === slide.layout &&
+    (slide.layout !== "interactive" || a.kind === slide.data.interactiveType))?.label ?? slide.layout;
+}
+
 function slideTitle(slide: Slide): string {
   if (slide.layout === "chapter") return slide.data.milestone || "Заставка главы";
   if (slide.layout === "quote") return `«${slide.data.quote.slice(0, 34)}…»`;
   if ("headline" in slide.data && slide.data.headline) return slide.data.headline;
-  return slide.layout;
+  return slideLabel(slide);
 }
 
 function normalizeClientLogin(raw: string): string {
@@ -80,10 +90,11 @@ export function DeckStudioView() {
   const { deckId } = useParams<{ deckId?: string }>();
   const navigate = useNavigate();
 
+  const team = useTeam();
   const [loginInput, setLoginInput] = useState("");
   const [userLogin, setUserLogin] = useState<string>(() => {
     try {
-      return localStorage.getItem(STUDIO_LOGIN_STORAGE) || "";
+      return team.user?.login || localStorage.getItem(STUDIO_LOGIN_STORAGE) || "";
     } catch {
       return "";
     }
@@ -449,6 +460,7 @@ export function DeckStudioView() {
   };
 
   const logout = () => {
+    if(team.teamMode){ void team.logout();return; }
     try {
       localStorage.removeItem(STUDIO_LOGIN_STORAGE);
     } catch {
@@ -633,343 +645,17 @@ export function DeckStudioView() {
 
   // ---------------- WORKSPACE DASHBOARD (/studio) ----------------
   if (!deckId) {
-    const createNewDeck = async (cloneFromId?: string, andImportPptx = false) => {
-      const title =
-        newDeckTitle.trim() ||
-        (cloneFromId ? "Копия презентации" : andImportPptx ? "Импорт из PowerPoint" : "Новая презентация");
-      const res = await fetch("/api/studio/decks", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", ...authHeaders },
-        body: JSON.stringify({ title, cloneFromId, isPublic: newDeckPublic })
-      });
-      const json = (await res.json()) as { ok?: boolean; deck?: DeckSummary; error?: string };
-      if (!res.ok || !json.ok || !json.deck) {
-        setErrorMsg(json.error || "Не удалось создать презентацию");
-        return;
-      }
-      setNewDeckTitle("");
-      if (andImportPptx) {
-        setOpenPptxAfterCreate(true);
-      }
-      navigate(`/studio/${json.deck.id}`);
-    };
-
-    const deleteDeckFromList = async (id: string) => {
-      const res = await fetch(`/api/studio/decks/${id}`, {
-        method: "DELETE",
-        headers: authHeaders
-      });
-      const json = (await res.json()) as { ok?: boolean; error?: string };
-      if (!res.ok) {
-        setErrorMsg(json.error || "Не удалось удалить");
-        return;
-      }
-      void fetchDecksList();
-    };
-
-    const handleImportJson = async (file: File) => {
-      try {
-        const text = await file.text();
-        const parsed = JSON.parse(text) as Partial<PublicPresentationConfig>;
-        const res = await fetch("/api/studio/decks/import-json", {
-          method: "POST",
-          headers: { "Content-Type": "application/json", ...authHeaders },
-          body: JSON.stringify({ config: parsed, isPublic: newDeckPublic })
-        });
-        if (res.ok) {
-          flashStatus("JSON-презентация импортирована!");
-          void fetchDecksList();
-        }
-      } catch {
-        setErrorMsg("Не удалось прочитать JSON-файл презентации");
-      }
-    };
-
-    const filteredDecks = decksList.filter((d) => {
-      if (listFilter === "mine" && d.ownerLogin !== userLogin) return false;
-      if (listFilter === "shared" && (d.ownerLogin === userLogin || !d.sharedWith.includes(userLogin)))
-        return false;
-      if (listFilter === "public" && !d.isPublic) return false;
-      if (searchQuery.trim()) {
-        const q = searchQuery.trim().toLowerCase();
-        return (
-          d.title.toLowerCase().includes(q) ||
-          d.subtitle.toLowerCase().includes(q) ||
-          d.ownerLogin.toLowerCase().includes(q)
-        );
-      }
-      return true;
-    });
-
     return (
-      <div className="min-h-screen aurora-bg text-slate-50 p-4 sm:p-6">
-        <div className="max-w-6xl mx-auto space-y-5">
-          {/* Workspace Top Header */}
-          <header className="aurora-card px-5 py-4 flex flex-wrap items-center justify-between gap-4">
-            <div className="flex items-center gap-3">
-              <span className="aurora-pill px-3 py-1 text-xs font-bold uppercase tracking-wider">
-                CueStage Studio
-              </span>
-              <div>
-                <h1 className="reflect-heading text-lg font-extrabold">Мои и доступные презентации</h1>
-                <p className="text-xs text-slate-400">
-                  Независимая работа команды над слайдами · Импорт PPTX/PDF · Отдельное вещание на каждый проект
-                </p>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2.5">
-              <span className="px-3 py-1.5 rounded-xl bg-white/8 border border-white/15 text-xs text-slate-200 inline-flex items-center gap-1.5">
-                <UserCheck className="w-3.5 h-3.5 text-amber-300" />
-                <strong>@{userLogin}</strong>
-              </span>
-              <button
-                type="button"
-                onClick={logout}
-                className="px-3 py-1.5 rounded-xl bg-white/5 border border-white/15 text-xs text-slate-300 hover:text-white inline-flex items-center gap-1"
-              >
-                <LogOut className="w-3.5 h-3.5" /> Сменить логин
-              </button>
-            </div>
-          </header>
-
-          {statusMsg && (
-            <div className="p-3 rounded-xl bg-emerald-500/15 border border-emerald-400/40 text-xs text-emerald-200">
-              {statusMsg}
-            </div>
-          )}
-          {errorMsg && (
-            <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-400/40 text-xs text-rose-200">
-              {errorMsg}
-            </div>
-          )}
-
-          {/* Create / Import Bar */}
-          <section className="aurora-card p-5 space-y-3">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <input
-                type="text"
-                value={newDeckTitle}
-                onChange={(e) => setNewDeckTitle(e.target.value)}
-                placeholder="Название новой презентации..."
-                className="flex-1 min-w-[220px] rounded-xl bg-white/5 border border-white/15 px-3.5 py-2 text-xs text-white focus:outline-none focus:border-amber-400"
-              />
-              <label className="inline-flex items-center gap-2 text-xs text-slate-300 px-3 py-2 rounded-xl bg-white/5 border border-white/10 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={newDeckPublic}
-                  onChange={(e) => setNewDeckPublic(e.target.checked)}
-                />
-                <span>Открытая для всех</span>
-              </label>
-              <button
-                type="button"
-                onClick={() => void createNewDeck(undefined, false)}
-                className="px-4 py-2 rounded-xl text-xs font-semibold reflect-btn-primary inline-flex items-center gap-1.5"
-              >
-                <Plus className="w-4 h-4" /> Создать с нуля
-              </button>
-              <button
-                type="button"
-                onClick={() => void createNewDeck(undefined, true)}
-                className="px-4 py-2 rounded-xl text-xs font-semibold bg-amber-500/15 border border-amber-400/40 text-amber-200 hover:bg-amber-500/25 inline-flex items-center gap-1.5"
-              >
-                <FileUp className="w-4 h-4" /> Из PowerPoint (.pptx / .pdf)
-              </button>
-              <input
-                ref={importJsonRef}
-                type="file"
-                accept="application/json"
-                className="hidden"
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  if (f) void handleImportJson(f);
-                  e.target.value = "";
-                }}
-              />
-              <button
-                type="button"
-                onClick={() => importJsonRef.current?.click()}
-                className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-white/8 border border-white/15 text-slate-200 hover:bg-white/15 inline-flex items-center gap-1.5"
-              >
-                <Upload className="w-3.5 h-3.5" /> JSON
-              </button>
-            </div>
-          </section>
-
-          {/* Filter Tabs & Search */}
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-1.5 bg-white/5 p-1 rounded-xl border border-white/10">
-              {(
-                [
-                  ["all", "Все доступные"],
-                  ["mine", "Мои"],
-                  ["shared", "Доступны мне"],
-                  ["public", "Открытые"]
-                ] as const
-              ).map(([tab, label]) => (
-                <button
-                  key={tab}
-                  type="button"
-                  onClick={() => setListFilter(tab)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
-                    listFilter === tab
-                      ? "aurora-accent-gradient text-slate-950 font-bold"
-                      : "text-slate-300 hover:text-white"
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-
-            <div className="relative w-full sm:w-64">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Поиск по названию или владельцу"
-                className="w-full rounded-xl bg-white/5 border border-white/15 pl-8 pr-3 py-1.5 text-xs text-white focus:outline-none focus:border-amber-400"
-              />
-            </div>
-          </div>
-
-          {/* Decks Grid */}
-          {listLoading ? (
-            <div className="aurora-card p-10 text-center text-sm text-slate-400">
-              Загрузка списка презентаций...
-            </div>
-          ) : filteredDecks.length === 0 ? (
-            <div className="aurora-card p-10 text-center space-y-2">
-              <div className="text-sm font-bold text-white">Пока нет подходящих презентаций</div>
-              <p className="text-xs text-slate-400">
-                Создайте новую презентацию выше или попросите коллегу добавить ваш логин{" "}
-                <strong className="text-amber-300">@{userLogin}</strong> в настройки доступа.
-              </p>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {filteredDecks.map((d) => {
-                const isLive = Boolean(d.broadcastLive);
-                const isOwner = !d.ownerLogin || d.ownerLogin === userLogin;
-                return (
-                  <div
-                    key={d.id}
-                    className={`aurora-card p-5 flex flex-col justify-between gap-4 border ${
-                      isLive ? "border-emerald-400/50" : "border-white/10"
-                    }`}
-                  >
-                    <div className="space-y-2">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          {isLive && (
-                            <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-[10px] font-bold text-emerald-300 inline-flex items-center gap-1">
-                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                              В ЭФИРЕ
-                              {typeof d.broadcastAudienceCount === "number" && d.broadcastAudienceCount > 0
-                                ? ` · ${d.broadcastAudienceCount} зрит.`
-                                : ""}
-                            </span>
-                          )}
-                          {d.isPublic ? (
-                            <span className="px-2 py-0.5 rounded-full bg-white/8 text-[10px] text-slate-300 inline-flex items-center gap-1">
-                              <Globe className="w-3 h-3 text-sky-300" /> Открытая
-                            </span>
-                          ) : (
-                            <span className="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/35 text-[10px] text-amber-200 inline-flex items-center gap-1">
-                              <Lock className="w-3 h-3" /> По логинам
-                            </span>
-                          )}
-                          <span className="text-[10px] text-slate-400">
-                            {d.ownerLogin ? `Владелец: @${d.ownerLogin}` : "Общая"}
-                            {d.sharedWith.length > 0 ? ` · +${d.sharedWith.length} коллег` : ""}
-                          </span>
-                        </div>
-                        <span className="text-[11px] text-slate-400 tabular">
-                          {d.productsCount} разд. · {d.slidesCount} сл.
-                        </span>
-                      </div>
-
-                      <div>
-                        <h2 className="text-base font-bold text-white truncate">{d.title}</h2>
-                        {d.subtitle && (
-                          <p className="text-xs text-slate-400 truncate mt-0.5">{d.subtitle}</p>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-white/10">
-                      <Link
-                        to={`/studio/${d.id}`}
-                        className="flex-1 py-2 px-3 rounded-xl text-xs font-semibold reflect-btn-primary text-center"
-                      >
-                        Открыть редактор
-                      </Link>
-                      <button
-                        type="button"
-                        onClick={() => setShareTargetDeck(d)}
-                        className="px-3 py-2 rounded-xl text-xs font-semibold bg-white/8 hover:bg-white/15 text-white inline-flex items-center gap-1"
-                      >
-                        <Share2 className="w-3.5 h-3.5 text-violet-300" /> Доступ
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setBroadcastModalTarget({ id: d.id, title: d.title })}
-                        className={`px-3 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 border transition ${
-                          isLive
-                            ? "bg-emerald-500/20 border-emerald-400/45 text-emerald-200 hover:bg-emerald-500/30"
-                            : "bg-white/8 border-white/15 text-slate-200 hover:bg-white/15"
-                        }`}
-                      >
-                        <Radio className="w-3.5 h-3.5" />
-                        Вещание
-                      </button>
-                      <button
-                        type="button"
-                        title="Дублировать себе"
-                        onClick={() => void createNewDeck(d.id)}
-                        className="p-2 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300"
-                      >
-                        <Copy className="w-3.5 h-3.5" />
-                      </button>
-                      <a
-                        href={`/api/studio/decks/${d.id}/export`}
-                        onClick={(e) => {
-                          e.preventDefault();
-                          fetch(`/api/studio/decks/${d.id}/export`, { headers: authHeaders })
-                            .then((r) => r.blob())
-                            .then((blob) => {
-                              const url = URL.createObjectURL(blob);
-                              const a = document.createElement("a");
-                              a.href = url;
-                              a.download = `${d.id}.json`;
-                              a.click();
-                              URL.revokeObjectURL(url);
-                            });
-                        }}
-                        title="Экспорт JSON"
-                        className="p-2 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300"
-                      >
-                        <Download className="w-3.5 h-3.5" />
-                      </a>
-                      {isOwner && !isLive && (
-                        <button
-                          type="button"
-                          title="Удалить презентацию"
-                          onClick={() => void deleteDeckFromList(d.id)}
-                          className="p-2 rounded-xl bg-white/5 hover:bg-rose-500/20 text-slate-400 hover:text-rose-300"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
+      <div>
+        <StudioDashboard login={userLogin} logout={logout} headers={authHeaders}
+          decks={decksList} loading={listLoading} filter={listFilter} setFilter={setListFilter}
+          query={searchQuery} setQuery={setSearchQuery} title={newDeckTitle} setTitle={setNewDeckTitle}
+          isPublic={newDeckPublic} setPublic={setNewDeckPublic} reload={fetchDecksList}
+          share={setShareTargetDeck} broadcast={d => setBroadcastModalTarget({id:d.id,title:d.title})}
+          fileRef={importJsonRef} openDeck={(id, pptx) => {
+            if (pptx) setOpenPptxAfterCreate(true);
+            navigate("/studio/" + encodeURIComponent(id));
+          }} />
 
         {shareTargetDeck && (
           <ShareDeckModal
@@ -1065,6 +751,7 @@ export function DeckStudioView() {
         ? pickerTargetProductId
         : selectedSlide?.productId ?? draft.products[0]?.id ?? null;
     const { slide, newPoll, newQuiz } = createDefaultSlide(targetProductId, layout, kind);
+    if(selectedSlide?.design && team.catalog.enabledPackIds.includes(selectedSlide.design)) slide.design=selectedSlide.design;
     const afterSlideId = pickerTargetProductId === undefined ? selectedSlide?.id ?? null : null;
 
     if (targetProductId) {
@@ -1142,19 +829,15 @@ export function DeckStudioView() {
   };
 
   return (
-    <div className="min-h-screen aurora-bg text-slate-50 p-4 space-y-4">
+    <div className="le-studio min-h-screen p-4 space-y-4">
       {/* Studio Top Header */}
-      <header className="aurora-card px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <Link
-            to="/studio"
-            className="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-white/8 border border-white/15 text-slate-200 hover:bg-white/15 inline-flex items-center gap-1"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" /> Все презы
+      <header className="le-studio-head">
+        <div className="le-studio-name">
+          <Link to="/studio" title="Все презентации" aria-label="Все презентации">
+            <ArrowLeft size={18}/> Studio
           </Link>
-
           <input
-            type="text"
+            type="text" aria-label="Название презентации"
             value={draft.title}
             onChange={(e) => {
               const title = e.target.value;
@@ -1164,38 +847,6 @@ export function DeckStudioView() {
             className="bg-white/5 border border-white/15 rounded-lg px-3 py-1 text-sm font-bold text-white focus:outline-none focus:border-amber-400"
           />
 
-          <select
-            title="Фон презентации по умолчанию"
-            value={draft.bgStyle || "glow"}
-            onChange={(e) => {
-              const bgStyle = e.target.value as BgStyle;
-              setDraft({ ...draft, bgStyle });
-              queueMetaPatch({ bgStyle });
-            }}
-            className="rounded-lg bg-white/5 border border-white/15 px-2.5 py-1 text-xs text-white"
-          >
-            {BG_STYLE_OPTIONS.map((b) => (
-              <option key={b.id} value={b.id} className="bg-[#0B1121]">
-                Фон деки: {b.label}
-              </option>
-            ))}
-          </select>
-
-          <label className="inline-flex items-center gap-1.5 text-xs text-slate-300 cursor-pointer px-2.5 py-1 rounded-lg bg-white/5 border border-white/10">
-            <input
-              type="checkbox"
-              checked={Boolean(draft.zoomCleanMode)}
-              onChange={(e) => {
-                const zoomCleanMode = e.target.checked;
-                setDraft({ ...draft, zoomCleanMode });
-                queueMetaPatch({ zoomCleanMode });
-              }}
-            />
-            <span>Zoom-чистый</span>
-          </label>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
           <span
             className="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-white/5 border border-white/10 text-slate-200"
             title={`Вы: @${userLogin}`}
@@ -1215,23 +866,19 @@ export function DeckStudioView() {
           )}
 
           {statusMsg && <span className="text-xs text-emerald-300">{statusMsg}</span>}
-          {errorMsg && <span className="text-xs text-rose-300">{errorMsg}</span>}
-
-          <button
-            type="button"
-            onClick={() => setShowAiModal(true)}
-            className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-violet-500/20 border border-violet-400/45 text-violet-200 hover:bg-violet-500/30 inline-flex items-center gap-1.5"
-          >
-            <Sparkles className="w-3.5 h-3.5" /> ИИ-помощник
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setShowPptxModal(true)}
-            className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-500/15 border border-amber-400/40 text-amber-200 hover:bg-amber-500/25 inline-flex items-center gap-1.5"
-          >
-            <FileUp className="w-3.5 h-3.5" /> Импорт PPTX/PDF
-          </button>
+          {errorMsg && <span role="alert" className="text-xs text-rose-300">{errorMsg}</span>}
+        </div>
+        <div className="le-studio-actions">
+          <StudioStyleButton
+            slides={draft.slides}
+            index={selectedSlideIdx}
+            apply={(slides) => {
+              const changed = slides.filter((s, i) => s !== draft.slides[i]).map((s) => s.id);
+              setDraft({ ...draft, slides });
+              setDirtySlideIds((prev) => new Set([...prev, ...changed]));
+            }}
+          />
+          <ExportButton studio getDeck={() => draft} />
 
           {deckMeta && (
             <button
@@ -1261,7 +908,7 @@ export function DeckStudioView() {
           <button
             type="button"
             onClick={() => setBroadcastModalTarget({ id: deckId, title: draft.title })}
-            className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 border transition ${
+            className={`le-broadcast px-3.5 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 border transition ${
               editorBroadcastInfo?.isLive
                 ? "bg-emerald-500/20 border-emerald-400/45 text-emerald-200 hover:bg-emerald-500/30"
                 : "bg-white/8 border-white/15 text-white hover:bg-white/15"
@@ -1277,26 +924,75 @@ export function DeckStudioView() {
         </div>
       </header>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+      <div className="le-studio-grid grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
         {/* LEFT SIDEBAR: Section Settings + Nested Product -> Slides Tree */}
         <aside className="lg:col-span-4 space-y-4">
+          <div className="le-studio-extra aurora-card">
+            <button
+              type="button"
+              onClick={() => setShowAiModal(true)}
+              className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-violet-500/20 border border-violet-400/45 text-violet-200 hover:bg-violet-500/30 inline-flex items-center gap-1.5"
+            >
+              <Sparkles className="w-3.5 h-3.5" /> ИИ-помощник
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowPptxModal(true)}
+              className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-500/15 border border-amber-400/40 text-amber-200 hover:bg-amber-500/25 inline-flex items-center gap-1.5"
+            >
+              <FileUp className="w-3.5 h-3.5" /> Импорт PPTX/PDF
+            </button>
+          </div>
+          <details className="le-studio-opts aurora-card">
+            <summary>Настройки презентации</summary>
+            <select
+              title="Фон презентации по умолчанию"
+              value={draft.bgStyle || "glow"}
+              onChange={(e) => {
+                const bgStyle = e.target.value as BgStyle;
+                setDraft({ ...draft, bgStyle });
+                queueMetaPatch({ bgStyle });
+              }}
+              className="rounded-lg bg-white/5 border border-white/15 px-2.5 py-1 text-xs text-white"
+            >
+              {BG_STYLE_OPTIONS.map((b) => (
+                <option key={b.id} value={b.id} className="bg-[#0B1121]">
+                  Фон: {b.label}
+                </option>
+              ))}
+            </select>
+
+            <label className="inline-flex items-center gap-1.5 text-xs text-slate-300 cursor-pointer px-2.5 py-1 rounded-lg bg-white/5 border border-white/10">
+              <input
+                type="checkbox"
+                checked={Boolean(draft.zoomCleanMode)}
+                onChange={(e) => {
+                  const zoomCleanMode = e.target.checked;
+                  setDraft({ ...draft, zoomCleanMode });
+                  queueMetaPatch({ zoomCleanMode });
+                }}
+              />
+              <span>Упростить фон для Zoom</span>
+            </label>
+          </details>
           <div className="aurora-card p-3.5 space-y-2.5">
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold uppercase tracking-wider text-amber-300">
-                Стиль раздела и привязка
+                Раздел
               </span>
               <button
                 type="button"
                 onClick={handleAddChapter}
                 className="text-[11px] font-semibold text-amber-300 hover:text-amber-200 inline-flex items-center gap-1"
               >
-                <FolderPlus className="w-3.5 h-3.5" /> + Новый продукт
+                <FolderPlus className="w-3.5 h-3.5" /> Новый раздел
               </button>
             </div>
 
             {selectedSlide && (
               <div className="flex items-center gap-2">
-                <span className="text-[11px] text-slate-400 shrink-0">Слайд в разделе:</span>
+                <span className="text-[11px] text-slate-400 shrink-0">Раздел слайда</span>
                 <select
                   value={selectedSlide.productId || ""}
                   onChange={(e) => {
@@ -1493,7 +1189,7 @@ export function DeckStudioView() {
           <div className="aurora-card p-3.5 space-y-2.5">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-semibold uppercase tracking-wider text-amber-300">
-                Структура ({draft.products.length} разд. · {draft.slides.length} сл.)
+                Слайды · {draft.slides.length}
               </span>
               <button
                 type="button"
@@ -1555,6 +1251,7 @@ export function DeckStudioView() {
                           >
                             <button
                               type="button"
+                              aria-current={active}
                               onClick={() => setSelectedSlideId(s.id)}
                               className="flex-1 text-left min-w-0"
                             >
@@ -1571,10 +1268,10 @@ export function DeckStudioView() {
                                   />
                                 ))}
                               </div>
-                              <div className="text-[10px] text-slate-400 uppercase">{s.layout}</div>
+                              <div className="text-[10px] text-slate-400 uppercase">{slideLabel(s)}</div>
                             </button>
                             <div className="flex items-center gap-0.5 shrink-0">
-                              <button
+                              <button title="Переместить вверх" aria-label="Переместить вверх"
                                 type="button"
                                 disabled={localIdx === 0}
                                 onClick={() =>
@@ -1588,7 +1285,7 @@ export function DeckStudioView() {
                               >
                                 <ArrowUp className="w-3 h-3" />
                               </button>
-                              <button
+                              <button title="Переместить вниз" aria-label="Переместить вниз"
                                 type="button"
                                 disabled={localIdx === generalItems.length - 1}
                                 onClick={() =>
@@ -1602,7 +1299,7 @@ export function DeckStudioView() {
                               >
                                 <ArrowDown className="w-3 h-3" />
                               </button>
-                              <button
+                              <button title="Дублировать слайд" aria-label="Дублировать слайд"
                                 type="button"
                                 onClick={() => {
                                   const newId = `${s.id}-c-${Math.random().toString(36).slice(2, 5)}`;
@@ -1617,7 +1314,7 @@ export function DeckStudioView() {
                               >
                                 <Copy className="w-3 h-3" />
                               </button>
-                              <button
+                              <button title="Удалить слайд" aria-label="Удалить слайд"
                                 type="button"
                                 disabled={draft.slides.length <= 1}
                                 onClick={() => emitStructureOp({ type: "deleteSlide", slideId: s.id })}
@@ -1784,14 +1481,14 @@ export function DeckStudioView() {
                                     ))}
                                   </div>
                                   <div className="text-[10px] text-slate-400 uppercase flex items-center gap-1.5">
-                                    <span>{s.layout}</span>
+                                    <span>{slideLabel(s)}</span>
                                     {(s.themeOverride || s.accentOverride || s.bgStyle) && (
                                       <span className="text-amber-300">• стиль</span>
                                     )}
                                   </div>
                                 </button>
                                 <div className="flex items-center gap-0.5 shrink-0">
-                                  <button
+                                  <button title="Переместить вверх" aria-label="Переместить вверх"
                                     type="button"
                                     disabled={localIdx === 0}
                                     onClick={() =>
@@ -1805,7 +1502,7 @@ export function DeckStudioView() {
                                   >
                                     <ArrowUp className="w-3 h-3" />
                                   </button>
-                                  <button
+                                  <button title="Переместить вниз" aria-label="Переместить вниз"
                                     type="button"
                                     disabled={localIdx === entries.length - 1}
                                     onClick={() =>
@@ -1819,7 +1516,7 @@ export function DeckStudioView() {
                                   >
                                     <ArrowDown className="w-3 h-3" />
                                   </button>
-                                  <button
+                                  <button title="Дублировать слайд" aria-label="Дублировать слайд"
                                     type="button"
                                     onClick={() => {
                                       const newId = `${s.id}-c-${Math.random().toString(36).slice(2, 5)}`;
@@ -1834,7 +1531,7 @@ export function DeckStudioView() {
                                   >
                                     <Copy className="w-3 h-3" />
                                   </button>
-                                  <button
+                                  <button title="Удалить слайд" aria-label="Удалить слайд"
                                     type="button"
                                     disabled={draft.slides.length <= 1}
                                     onClick={() =>
@@ -1859,8 +1556,14 @@ export function DeckStudioView() {
         </aside>
 
         {/* CENTER + RIGHT: Live 16:9 Stage Preview + Step Scrubber + Editor */}
-        <section className="lg:col-span-8 space-y-4">
-          <div className="aurora-card overflow-hidden">
+        <section className="lg:col-span-8 space-y-4" data-design={selectedSlide?.design}>
+          <div className="le-studio-nav">
+            <select aria-label="Выбрать слайд" value={selectedSlide?.id??""} onChange={e=>setSelectedSlideId(e.target.value)}>
+              {draft.slides.map((slide,i)=><option key={slide.id} value={slide.id}>{i+1}. {slideTitle(slide)}</option>)}
+            </select>
+            <button type="button" onClick={()=>openPickerFor(undefined)}><Plus size={16}/>Слайд</button>
+          </div>
+          <div className="le-studio-preview aurora-card overflow-hidden">
             <StageCanvas
               deck={draft}
               snapshot={previewSnapshot}
@@ -1873,6 +1576,7 @@ export function DeckStudioView() {
                 snapshot={previewSnapshot}
                 overrideSlide={selectedSlide}
                 overrideStepIndex={previewStep}
+                animate={false}
                 canvasInteractive={selectedSlide?.layout === "canvas" && !selectedSlide.data.fullBleed}
                 selectedCanvasElementId={selectedCanvasElementId}
                 onSelectCanvasElement={setSelectedCanvasElementId}
@@ -1884,7 +1588,7 @@ export function DeckStudioView() {
           {maxStep > 0 && (
             <div className="aurora-card px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-semibold text-amber-300">
-                Предпросмотр микро-шагов (прожектор / зум / переключатель):
+                Шаги показа
               </span>
               <div className="flex items-center gap-1.5">
                 {Array.from({ length: maxStep + 1 }, (_, i) => (

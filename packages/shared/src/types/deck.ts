@@ -73,6 +73,7 @@ export interface ChapterDividerData {
 }
 
 export interface HeroOverviewData {
+  quizCorrectIndex?: number | null;
   badge: string;
   headline: string;
   lead: string;
@@ -323,6 +324,8 @@ export interface BaseSlide<L extends SlideLayout, D> {
   id: string;
   productId: string | null;
   layout: L;
+  design?: import("../framework/designPacks.js").DesignId;
+  designLayout?: string;
   themeOverride?: ThemeId;
   accentOverride?: string;
   bgStyle?: BgStyle;

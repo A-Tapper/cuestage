@@ -7,6 +7,7 @@ import {
   type PublicPresentationConfig,
   type Slide
 } from "@annual/shared";
+import { usesHandoff } from "../handoff/HandoffSlide";
 import { StageCurtain } from "./StageCurtain";
 
 interface StageCanvasProps {
@@ -83,7 +84,7 @@ export function StageCanvas({
     ? "clean"
     : slide?.bgStyle ?? product?.bgStyle ?? deck.bgStyle ?? "glow";
   const glowClass = `stage-bg-${resolvedBgStyle}`;
-  const isFullBleedCanvas = slide?.layout === "canvas" && Boolean(slide.data.fullBleed);
+  const isFullBleedCanvas = usesHandoff(slide) || slide?.layout === "interactive" || (slide?.layout === "canvas" && Boolean(slide.data.fullBleed));
 
   const formatSlot = (sec: number) => {
     const abs = Math.abs(sec);

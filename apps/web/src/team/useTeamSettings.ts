@@ -1,0 +1,163 @@
+import { useState, useEffect, useRef } from "react";
+import { useLocation } from "react-router-dom";
+import type { DesignId, DesignLayout } from "@annual/shared";
+import { api, useTeam, type TeamUser, message, inviteUrl, downloadFile } from "./api";
+
+type Issued = { user: TeamUser; token: string };
+export function useTeamSettings() {
+  const { user, catalog, reloadCatalog, refresh } = useTeam();
+  const { pathname } = useLocation();
+  const [users, setUsers] = useState<TeamUser[]>([]);
+  const [invite, setInvite] = useState<{ login: string; url: string } | null>(null);
+  const [token, setToken] = useState("");
+  const [busy, setBusy] = useState(false);
+  const lock = useRef(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const clearInvite = () => setInvite(null);
+  const clearToken = () => setToken("");
+  function update(entry: TeamUser) {
+    setUsers((prev) =>
+      prev.some((u) => u.login === entry.login)
+        ? prev.map((u) => (u.login === entry.login ? entry : u))
+        : [...prev, entry],
+    );
+  }
+  useEffect(() => {
+    let active = true;
+    clearInvite();
+    clearToken();
+    setError("");
+    setNotice("");
+    if (user?.role === "admin" && pathname === "/admin") {
+      api<{ users: TeamUser[] }>("/api/admin/users")
+        .then((data) => {
+          if (active) setUsers(data.users);
+        })
+        .catch((e) => {
+          if (active) setError(message(e));
+        });
+    }
+    return () => {
+      active = false;
+    };
+  }, [pathname, user?.login]);
+  async function act(fn: () => Promise<void>, result: string) {
+    if (lock.current) return false;
+    lock.current = true;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await fn();
+      setNotice(result);
+      return true;
+    } catch (e) {
+      setError(message(e));
+      return false;
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+  }
+  function issueInvite(path: string, body: object) {
+    return act(async () => {
+      clearInvite();
+      const result = await api<Issued>(path, "POST", body);
+      update(result.user);
+      setInvite({ login: result.user.login, url: inviteUrl(result.token) });
+    }, "Приглашение готово");
+  }
+  const issue = (login: string, displayName: string, role: TeamUser["role"]) =>
+    issueInvite("/api/admin/users", { login, displayName, role });
+  const renew = (login: string) =>
+    issueInvite("/api/admin/users/" + encodeURIComponent(login) + "/invite", {});
+  const toggle = (login: string, active: boolean) =>
+    act(
+      async () => {
+        const result = await api<{ user: TeamUser }>(
+          "/api/admin/users/" + encodeURIComponent(login),
+          "PATCH",
+          { active },
+        );
+        if (invite?.login === login) clearInvite();
+        update(result.user);
+        if (user?.login === login) await refresh();
+      },
+      active ? "Доступ восстановлен" : "Доступ отозван",
+    );
+  const togglePack = (id: DesignId) =>
+    act(async () => {
+      const ids = catalog.enabledPackIds;
+      await api("/api/admin/design-packs", "PUT", {
+        enabledPackIds: ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id],
+      });
+      await reloadCatalog();
+    }, "Каталог обновлён");
+  const savePreset = (name: string, packId: DesignId, layout: DesignLayout) =>
+    act(async () => {
+      await api("/api/design-presets", "POST", { name, packId, layout, shared: true });
+      await reloadCatalog();
+    }, "Макет добавлен в каталог команды");
+  const removePreset = (id: string) =>
+    act(async () => {
+      await api("/api/design-presets/" + encodeURIComponent(id), "DELETE");
+      await reloadCatalog();
+    }, "Макет удалён");
+  const rotateToken = () =>
+    act(async () => {
+      const result = await api<Issued>("/api/auth/mcp-token", "POST", {});
+      setToken(result.token);
+      await refresh();
+    }, "Ключ создан. Сохраните его сейчас");
+  const revokeToken = () =>
+    act(async () => {
+      await api("/api/auth/mcp-token", "DELETE");
+      clearToken();
+      await refresh();
+    }, "Ключ отозван");
+  const downloadExample = () => {
+    const pack = catalog.enabledPackIds[0] || "bets";
+    const preset = { name: "Итоги квартала", packId: pack, layout: "tiles" };
+    downloadFile(
+      new Blob([JSON.stringify({ format: "cuestage-presets-1", presets: [preset] }, null, 2)], {
+        type: "application/json",
+      }),
+      "templates.json",
+    );
+  };
+  const importPresets = (file: File) =>
+    act(async () => {
+      if (file.size > 65536) throw new Error("Размер файла с макетами не должен превышать 64 КБ");
+      let data;
+      try {
+        data = JSON.parse(await file.text());
+      } catch {
+        throw new Error("Проверьте формат JSON или скачайте пример");
+      }
+      await api("/api/admin/design-presets/import", "POST", data);
+      await reloadCatalog();
+    }, "Макеты добавлены в каталог команды");
+  return {
+    user,
+    catalog,
+    users,
+    busy,
+    error,
+    notice,
+    invite,
+    token,
+    clearInvite,
+    clearToken,
+    issue,
+    renew,
+    toggle,
+    togglePack,
+    savePreset,
+    removePreset,
+    rotateToken,
+    revokeToken,
+    importPresets,
+    downloadExample,
+  };
+}

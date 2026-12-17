@@ -11,3 +11,8 @@ data/uploads/
 *.tar.gz
 .DS_Store
 Thumbs.db
+
+# Private brand assets from local design systems
+apps/web/public/brand/
+data/team-demo/
+apps/web/team-dist/

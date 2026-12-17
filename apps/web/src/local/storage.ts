@@ -1,0 +1,81 @@
+import { projectSchema, type Project } from "./project";
+import type { DesignId } from "@annual/shared";
+
+export type Summary = {
+  id: string;
+  title: string;
+  updatedAt: number;
+  slidesCount: number;
+  design?: DesignId;
+};
+let connection: Promise<IDBDatabase> | undefined;
+function open() {
+  return (connection ??= new Promise<IDBDatabase>((resolve, reject) => {
+    const request = indexedDB.open("cuestage-local", 2);
+    request.onupgradeneeded = () => {
+      for (const name of ["drafts", "summaries"]) {
+        if (!request.result.objectStoreNames.contains(name)) request.result.createObjectStore(name);
+      }
+    };
+    request.onsuccess = () => {
+      request.result.onversionchange = () => {
+        request.result.close();
+        connection = undefined;
+      };
+      resolve(request.result);
+    };
+    request.onerror = () => reject(request.error);
+    request.onblocked = () => reject(new Error("Закройте старую вкладку редактора и обновите страницу"));
+  }));
+}
+const namespace = (login: string) => login || "@local";
+const key = (login: string, id: string) => (!login && id === "current" ? "current" : [namespace(login), id]);
+
+export async function listDrafts(login: string): Promise<Summary[]> {
+  const db = await open();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction("summaries", "readonly");
+    const req = tx
+      .objectStore("summaries")
+      .getAll(IDBKeyRange.bound([namespace(login)], [namespace(login), []]));
+    tx.onabort = () => reject(tx.error);
+    tx.oncomplete = () => resolve((req.result as Summary[]).sort((a, b) => b.updatedAt - a.updatedAt));
+  });
+}
+export async function draft(save?: Project, login = "", id = "current") {
+  const db = await open();
+  return new Promise<Project | undefined>((resolve, reject) => {
+    const tx = db.transaction(["drafts", "summaries"], save ? "readwrite" : "readonly");
+    const store = tx.objectStore("drafts");
+    const route = key(login, id);
+    const req = save ? store.put(save, route) : store.get(route);
+    if (save) {
+      const summary: Summary = {
+        id,
+        title: save.title,
+        slidesCount: save.slides.length,
+        design: save.design,
+        updatedAt: Date.now(),
+      };
+      tx.objectStore("summaries").put(summary, [namespace(login), id]);
+    }
+    tx.onabort = () => reject(tx.error);
+    tx.oncomplete = () => {
+      if (save || !req.result) return resolve(undefined);
+      const result = projectSchema.safeParse(req.result);
+      if (result.success) resolve(result.data);
+      else reject(new Error("Не удалось открыть локальный проект"));
+    };
+  });
+}
+
+export async function removeDraft(login: string, id: string) {
+  const db = await open();
+  return new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(["drafts", "summaries"], "readwrite");
+    tx.objectStore("drafts").delete(key(login, id));
+    tx.objectStore("summaries").delete([namespace(login), id]);
+    tx.onabort = () => reject(tx.error);
+    tx.oncomplete = () => resolve();
+  });
+}

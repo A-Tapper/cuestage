@@ -16,6 +16,7 @@ import {
   type StudioStructureOp
 } from "@annual/shared";
 import type { AppDatabase } from "../db/database.js";
+import type { DesignRegistry } from "../team/designs.js";
 
 function cloneConfig(cfg: PresentationConfig): PresentationConfig {
   return JSON.parse(JSON.stringify(cfg)) as PresentationConfig;
@@ -122,7 +123,10 @@ export class DeckStore {
   private activeDeckId: string = DEFAULT_DECK_ID;
   private config: PresentationConfig;
 
-  constructor(private readonly db: AppDatabase) {
+  constructor(
+    private readonly db: AppDatabase,
+    private readonly teamDesigns?: DesignRegistry
+  ) {
     const existingRows = this.db.db
       .prepare("SELECT id, title, config_json, is_active, updated_at FROM decks ORDER BY updated_at DESC")
       .all() as { id: string; title: string; config_json: string; is_active: number; updated_at: number }[];
@@ -303,6 +307,31 @@ export class DeckStore {
     return rows.map((r) => this.toSummary(this.parseRow(r)));
   }
 
+  getAudienceConfigById(deckId: string, publicUrlOverride?: string): PublicPresentationConfig | null {
+    const config = this.getPublicConfigById(deckId, publicUrlOverride);
+    if (!config) return null;
+    return {
+      id: deckId,
+      title: config.title,
+      subtitle: config.subtitle,
+      year: config.year,
+      bgStyle: config.bgStyle,
+      zoomCleanMode: config.zoomCleanMode,
+      publicUrl: publicUrlOverride,
+      curtain: config.curtain,
+      stageKey: "",
+      products: config.products,
+      speakers: config.speakers.map(({ id, name, role, initials, productIds }) => ({
+        id, name, role, initials, productIds, token: ""
+      })),
+      slides: config.slides.map((slide) => ({ ...slide, speakerNotes: "" })),
+      polls: config.polls,
+      quizzes: Object.fromEntries(Object.entries(config.quizzes).map(([id, quiz]) => [
+        id, { ...quiz, correctIndex: -1 }
+      ]))
+    };
+  }
+
   listDecksForUser(login: string, isDirector = false): DeckSummary[] {
     const norm = normalizeLogin(login);
     const rows = this.db.db
@@ -371,6 +400,10 @@ export class DeckStore {
     } else {
       newConfig = buildStarterDeckConfig(opts.title, opts.subtitle ?? "");
       newConfig.id = newId;
+      if (this.teamDesigns) {
+        newConfig.speakers = [];
+        newConfig.stageKey = "";
+      }
     }
 
     const now = Date.now();
@@ -518,7 +551,10 @@ export class DeckStore {
       curtain: rawConfig.curtain ?? base.curtain,
       products: Array.isArray(rawConfig.products) ? rawConfig.products : base.products,
       slides: Array.isArray(rawConfig.slides) && rawConfig.slides.length > 0 ? rawConfig.slides : base.slides,
-      speakers: Array.isArray(rawConfig.speakers) && rawConfig.speakers.length > 0 ? rawConfig.speakers : base.speakers,
+      stageKey: this.teamDesigns ? "" : rawConfig.stageKey ?? base.stageKey,
+      speakers: this.teamDesigns
+        ? Array.isArray(rawConfig.speakers) ? rawConfig.speakers : []
+        : Array.isArray(rawConfig.speakers) && rawConfig.speakers.length > 0 ? rawConfig.speakers : base.speakers,
       polls: rawConfig.polls ?? {},
       quizzes: rawConfig.quizzes ?? {}
     };
@@ -565,6 +601,8 @@ export class DeckStore {
     if (idx === -1) return { ok: false, message: "Слайд не найден" };
 
     const updatedSlide: Slide = { ...slide, id: slideId };
+    const designError = this.teamDesigns?.validateChanges([updatedSlide], [rec.config.slides[idx]]);
+    if (designError) return { ok: false, message: designError };
     rec.config.slides[idx] = updatedSlide;
     const version = this.persistDeckRecord(deckId, rec.config);
     return { ok: true, version, slide: updatedSlide };
@@ -644,6 +682,7 @@ export class DeckStore {
     if (!rec) return { ok: false, message: "Презентация не найдена" };
 
     const cfg = rec.config;
+    const previousSlides = [...cfg.slides];
 
     switch (op.type) {
       case "addSlide": {
@@ -817,6 +856,8 @@ export class DeckStore {
       }
     }
 
+    const designError = this.teamDesigns?.validateChanges(cfg.slides, previousSlides);
+    if (designError) return { ok: false, message: designError };
     const version = this.persistDeckRecord(deckId, cfg);
     return {
       ok: true,
@@ -1106,6 +1147,8 @@ export class DeckStore {
       next.slides = nextSlides;
     }
 
+    const designError = this.teamDesigns?.validateChanges(next.slides, rec.config.slides);
+    if (designError) return { ok: false, status: 400, message: designError };
     const version = this.persistDeckRecord(deckId, next);
     const updatedRec = this.loadDeckRecord(deckId) ?? { ...rec, config: next, version };
     return {

@@ -1,0 +1,45 @@
+.cue-logo {
+  display:inline-flex; vertical-align:middle; align-items:center; gap:10px;
+  font:700 24px/1 "T-Sans",system-ui,sans-serif; color:#201c32; letter-spacing:-.055em;
+}
+.cue-logo svg {flex:none; width:1.54em; height:auto}
+.cue-header {
+  background:white; border-bottom:1px solid #ecebf2; color:#211d31;
+  font:500 15px/1.3 "T-Sans",system-ui,sans-serif; position:relative; z-index:30;
+}
+.cue-header button {cursor:pointer; color:inherit}
+.cue-header :focus-visible {outline:3px solid #7454f1; outline-offset:2px}
+.cue-head-inner {
+  width:min(1240px,91%); margin:auto; display:flex; align-items:center; gap:clamp(20px,5vw,92px);
+  height:71px;
+}
+.cue-head-inner > nav {display:flex; gap:6px; color:#625e73}
+.cue-head-inner nav a {display:block; padding:11px 15px; border-radius:12px}
+.cue-header nav a.active, .cue-header nav a:hover {color:#5836da; background:#f3f0ff}
+.cue-profile {margin-left:auto; position:relative}
+.cue-profile > button {height:46px; display:flex; align-items:center; gap:8px; border-radius:10px}
+.cue-profile > button span {
+  width:38px; height:38px; display:grid; place-items:center; border-radius:50%;
+  background:#eae6ff; color:#5133bc; font-size:17px; font-weight:700;
+}
+.cue-profile > button:hover span {background:#ded8ff}
+.cue-profile-pop {
+  position:absolute; top:calc(100% + 5px); right:0; width:min(270px,91vw); padding:8px;
+  border-radius:18px; background:#fff; border:1px solid #e9e6f2;
+  box-shadow:0 14px 40px #2412481a; max-height:calc(100dvh - 74px); overflow:auto;
+}
+.cue-profile-pop > div {padding:10px 15px 14px; overflow-wrap:anywhere; border-bottom:1px solid #ecebf2; margin-bottom:6px}
+.cue-profile-pop p {font-weight:400; font-size:14px; color:#666179}
+.cue-profile-pop > :is(a,button) {
+  display:flex; align-items:center; width:100%; padding:12px 15px; gap:10px; border-radius:12px;
+}
+.cue-profile-pop > :is(a,button):hover {background:#f6f5fa}
+.cue-profile-pop > nav, .cue-profile > button svg:last-child {display:none}
+@media(max-width:850px){
+  .cue-head-inner > nav,.cue-profile > button svg:first-of-type {display:none}
+  .cue-profile-pop > nav, .cue-profile > button svg:last-child {display:block}
+  .cue-profile > button {gap:14px}
+  .cue-profile > button span {width:32px; height:32px; font-size:15px}
+  .cue-logo {font-size:21px}
+  .cue-head-inner {height:63px}
+}

@@ -1,0 +1,97 @@
+.audience {
+  --aud-purple:#583bd2; --aud-muted:#625d72;
+  font:400 16px/1.4 "T-Sans",system-ui,sans-serif;
+  min-height:100vh; min-height:100dvh; background:#f5f4f9; color:#1f1b2e;
+  overflow-wrap:anywhere; font-variant-numeric:tabular-nums;
+}
+.aud-shell {max-width:568px; margin:auto; padding:14px 16px calc(100px + env(safe-area-inset-bottom))}
+.audience h1,.audience h2 {font-weight:700; line-height:1.11; letter-spacing:-.032em}
+.audience h1 {font-size:26px; margin-top:10px}
+.audience h2 {font-size:23px}
+.audience p,.aud-muted {color:var(--aud-muted); font-size:15px; margin-top:10px; line-height:1.45}
+.audience small {color:var(--aud-muted); font-size:13px}
+.audience button {cursor:pointer; font:500 15px/1.24 "T-Sans",system-ui,sans-serif; min-height:44px; touch-action:manipulation}
+.audience button:disabled {cursor:default}
+.audience :focus-visible {outline:3px solid #8369f4; outline-offset:2px}
+.audience button:not(:disabled):active {filter:brightness(.91)}
+.aud-flex {display:flex; align-items:center; justify-content:space-between; gap:10px; min-width:0}
+.aud-card {background:white; border:1px solid #eae8ef; border-radius:24px; padding:22px; margin-top:16px}
+.aud-card > h2 {margin:17px 0}
+.aud-gate {display:flex; padding:30px 0; align-items:center}
+.aud-gate .aud-shell {max-width:468px; width:100%; padding:0 16px}
+.aud-gate .cue-logo {margin-left:6px}
+.aud-gate .aud-card {padding:24px; margin-top:24px; overflow:hidden}
+.aud-art {position:relative; margin:-24px -24px 26px; height:clamp(124px,23vh,192px); background:#5848c3 radial-gradient(#ffffff22 1px,transparent 1px) 0 0/15px 15px}
+.aud-art img {position:absolute; height:114%; width:92%; left:4%; top:-7%; object-fit:contain; filter:drop-shadow(0 12px 9px #1f1b2e40)}
+.aud-gate h1 {font-size:30px; margin:6px 0 20px}
+.aud-kicker,.aud-live,.aud-meta {font-size:14px; font-weight:500; color:var(--aud-purple)}
+.aud-form {display:flex; flex-direction:column; gap:10px}
+.aud-form label {font-weight:500}
+.aud-form :is(input,textarea,select) {
+  font-size:16px; min-height:50px; width:100%; min-width:0; border:1px solid #d8d5e3; border-radius:14px;
+  padding:12px 14px; background:#fff; color:#211c31;
+}
+.aud-form textarea {resize:vertical}
+.aud-form p {margin:0; font-size:14px}
+.aud-form h2 {margin:0 0 6px}
+.audience .aud-primary {display:inline-flex; align-items:center; justify-content:center; gap:10px; width:100%; margin-top:14px;
+  color:white; background:var(--aud-purple); min-height:50px; border-radius:14px; padding:10px 16px; font-size:16px}
+.audience .aud-primary:disabled {background:#eae8f3; color:#716984}
+.aud-flex .aud-primary {width:auto; margin:0; font-size:15px}
+.aud-profile,.aud-live,.aud-meta strong,.audience nav button {display:inline-flex; align-items:center; gap:7px}
+.aud-live {color:#21664b}
+.aud-live i,.audience nav i {display:inline-block; width:8px; height:8px; background:#279565; border-radius:50%}
+.aud-profile {max-width:65%; color:var(--aud-purple)}
+.aud-profile span {overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.aud-profile svg {flex:none}
+.audience header .aud-form {margin-bottom:20px}
+.audience header p {margin-top:5px; font-size:14px}
+.audience nav {display:grid; grid-template-columns:1fr 1fr; background:#e9e7f0; padding:4px; border-radius:16px; margin-top:20px}
+.audience nav button {justify-content:center; border-radius:12px; color:#5b556b}
+.audience nav [aria-pressed=true] {color:var(--aud-purple); background:white; box-shadow:0 2px 5px #2320420e}
+.aud-error {padding:14px; margin-top:16px; background:#fff0ed; border-radius:14px; color:#9f281c}
+.aud-options {display:grid; gap:10px}
+.aud-meta span {color:var(--aud-muted); font-weight:400}
+.audience progress {display:block; width:100%; height:6px; background:#eeebf7; border-radius:8px; margin-top:12px; overflow:hidden; accent-color:var(--aud-purple)}
+.audience progress::-webkit-progress-bar {background:#eeebf7}
+.audience progress::-webkit-progress-value {background:var(--aud-purple); border-radius:8px}
+.audience .aud-options button {display:grid; gap:9px; text-align:left; background:white; border:1.5px solid #dfdce9; padding:13px; border-radius:15px; min-height:58px; font-size:16px; line-height:1.3}
+.aud-choice,.aud-results {display:flex; gap:10px; align-items:center}
+.aud-choice > span {flex:1}
+.aud-choice b {display:grid; place-items:center; width:30px; height:30px; border-radius:50%; font-weight:500; background:#f0edf9; color:var(--aud-purple)}
+.aud-choice svg {flex:none}
+.aud-options button.aud-picked {border-color:var(--aud-purple); color:#422ba3; background:#f2efff}
+.aud-options button.aud-right {border-color:#26885c; color:#206143; background:#edf9f3}
+.aud-options button.aud-wrong {border-color:#da705d; color:#922d21; background:#fff3f1}
+.aud-options button[class^="aud-"] .aud-choice b {background:white; color:inherit}
+.aud-results > span {height:6px; background:#e7e4ef; border-radius:4px; flex:1}
+.aud-results i {display:block; height:100%; background:var(--aud-purple); border-radius:4px}
+.aud-right .aud-results i {background:#26885c}
+.aud-results strong {min-width:43px; text-align:right; font-size:14px}
+.aud-ranking > div + div {margin-top:14px}
+.aud-standby {text-align:center}
+.aud-standby img {width:132px; margin:0 auto}
+.aud-standby h2 {margin:10px 0 0}
+.aud-muted {text-align:center; padding:8px 0}
+.aud-vote {display:grid; place-items:center; padding:8px; min-width:46px; border-radius:14px; background:#f2efff; color:var(--aud-purple)}
+.aud-vote[aria-pressed=true] {color:white; background:var(--aud-purple)}
+.aud-reactions {position:fixed; bottom:0; inset-inline:0; background:white; border-top:1px solid #e2dfeb; padding:10px 16px calc(10px + env(safe-area-inset-bottom))}
+.aud-reactions .aud-flex {max-width:536px; margin:auto; gap:4px}
+.audience .aud-reactions button {display:grid; place-items:center; border-radius:14px; width:44px; background:#f5f4f9; font-size:22px}
+.aud-reactions button:disabled {opacity:.38}
+@media(max-width:410px) {
+  .aud-card {padding:17px}
+  .audience nav button {font-size:14px; gap:5px}
+  .aud-meta {font-size:13px}
+  .audience.aud-gate h1 {font-size:26px}
+}
+@media(max-width:340px) {
+  .audience nav svg,.aud-reactions small {display:none}
+  .aud-shell {padding-inline:10px}
+}
+.aud-form :is(input,textarea,select) {font-family:inherit}
+.audience .aud-options button:disabled {opacity:1; -webkit-text-fill-color:currentColor}
+.audience .aud-options button:not([class^="aud-"]) {color:#1f1b2e}
+.aud-options button.aud-picked {box-shadow:inset 0 0 0 1px var(--aud-purple)}
+.aud-options button.aud-right .aud-choice svg {background:#206143; color:white; border-radius:50%; padding:2px}
+.aud-meta strong:has(svg) {padding:5px 10px; border-radius:20px; background:#f0edff}

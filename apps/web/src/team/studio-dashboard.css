@@ -1,0 +1,96 @@
+.studio-home {
+  --sd-ink:#211d31; --sd-purple:#5b36df; --sd-muted:#6b687a; --sd-line:#e7e5ef;
+  color:var(--sd-ink); background:white; font:400 16px/1.4 "T-Sans",system-ui,sans-serif; min-height:100dvh;
+}
+.studio-home :is(button,a):not(:disabled) {cursor:pointer}
+.studio-home :focus-visible {outline:3px solid #8b6efa; outline-offset:3px}
+.studio-home main,.sd-simple {width:min(1240px,91%); margin:auto}
+.studio-home main {padding:clamp(32px,4vw,56px) 0 158px}
+.sd-simple,.sd-title,.sd-title > div,.sd-title button,.sd-filter,.sd-search,.sd-tools,.sd-tools button,.sd-public,.sd-empty,.sd-list p {display:flex; align-items:center; gap:10px}
+.sd-simple {min-height:72px; border-bottom:1px solid var(--sd-line)}
+.sd-simple span:not(.cue-logo) {margin-left:auto}
+.sd-simple button {color:var(--sd-purple)}
+.sd-title {justify-content:space-between; flex-wrap:wrap}
+.sd-title button,.sd-filter button,.sd-tools button {justify-content:center; min-height:42px; padding:0 14px; font-size:15px; font-weight:500; border-radius:12px}
+.sd-title button {background:#f4f3f8; min-height:46px; padding:0 18px}
+.sd-title button:hover,.sd-filter button:hover,.sd-tools button:hover {background:#eeeef6}
+.sd-title > div > button:last-child,.studio-home .sd-submit {background:var(--sd-purple); color:white}
+.sd-title > div > button:last-child:hover,.studio-home .sd-submit:hover {background:#4524be}
+.studio-home h1 {font-size:clamp(36px,4vw,52px); font-weight:700; line-height:1.04; letter-spacing:-.055em}
+.studio-home :is(section, .sd-title) > h2 {font-size:24px; font-weight:700; letter-spacing:-.035em}
+.studio-home h2 small {color:var(--sd-muted); font-size:17px; font-weight:400; margin-left:4px}
+.studio-home :is(.sd-list,.sd-empty) h3 {font-size:18px; font-weight:500; letter-spacing:-.02em}
+.studio-home section {margin-top:38px}
+.sd-start {display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:clamp(12px,1.7vw,24px); margin-top:16px}
+.sd-start button {display:block; text-align:left; font-size:18px; font-weight:500; line-height:1.2; letter-spacing:-.02em; border-radius:16px}
+.sd-thumb {display:block; position:relative; aspect-ratio:16/9; border-radius:16px; overflow:hidden; margin-bottom:12px; pointer-events:none; user-select:none}
+.sd-blank {display:grid; place-items:center; color:var(--sd-purple); background:#f6f5fa; border:1.5px dashed #cbc6dc}
+.sd-start button:hover {color:var(--sd-purple)}
+.sd-start button:hover .sd-thumb {box-shadow:0 7px 22px #34216819}
+.sd-search {height:44px; padding:0 14px; border:1px solid var(--sd-line); border-radius:14px; color:var(--sd-muted); width:300px}
+.sd-search input {min-width:0; flex:1; outline:none!important; color:var(--sd-ink); font-size:15px}
+.sd-search:focus-within {outline:2px solid var(--sd-purple)}
+.sd-filter {margin:12px 0 18px; flex-wrap:wrap; gap:4px}
+.sd-filter button {color:#645e77}
+.sd-filter [aria-pressed=true] {background:#f0ecff; color:var(--sd-purple)}
+.sd-empty {gap:22px; padding:22px 30px; background:#f6f5fb; border-radius:20px}
+.sd-empty img {width:86px}
+.sd-empty p {color:var(--sd-muted); margin-top:4px}
+.sd-empty button {color:var(--sd-purple); margin-top:6px}
+.sd-list > li {display:flex; gap:22px; align-items:center; border-top:1px solid #eeecf4}
+.sd-list > li:last-child {border-bottom:1px solid #eeecf4}
+.sd-list a {display:grid; grid-template-columns:48px minmax(0,1fr) 24% 128px; align-items:center; flex:1; gap:18px; min-width:0; padding:18px 0; color:var(--sd-muted); font-size:14px}
+.sd-list a > div {min-width:0}
+.sd-list i {background:#eeeaff; color:var(--sd-purple); width:48px; height:48px; display:grid; place-items:center; border-radius:14px}
+.sd-list h3,.sd-list p {white-space:nowrap; text-overflow:ellipsis; overflow:hidden}
+.sd-list p {display:block; margin-top:3px}
+.sd-list p svg {display:inline-block; vertical-align:-1px; margin-right:5px}
+.sd-list h3 {color:var(--sd-ink)}
+.sd-list a:hover h3 {color:var(--sd-purple)}
+.sd-tools {gap:6px; color:#4c445f}
+.sd-tools button {gap:7px; min-width:42px; padding:0 12px}
+.sd-tools > button:nth-child(2) {background:#f3f0ff; color:var(--sd-purple)}
+.sd-tools > button[data-live=true] {background:#e5f7ef; color:#1e7049}
+.sd-actions {position:relative}
+.sd-actions > div {position:absolute; right:0; top:100%; width:190px; background:white; box-shadow:0 12px 32px #211d311c; padding:6px; border:1px solid var(--sd-line); border-radius:16px; z-index:3}
+.sd-actions > div button {width:100%; justify-content:flex-start}
+.sd-delete,.studio-home [role=alert] {color:#af1740}
+.studio-home dialog {margin:auto; width:min(438px,92%); max-height:92dvh; padding:26px; border-radius:24px; overflow:auto; color:var(--sd-ink); background:white}
+.studio-home dialog::backdrop {background:rgba(31,27,46,.39)}
+.studio-home form {display:grid; gap:18px}
+.studio-home form .sd-title {display:grid; grid-template-columns:1fr 40px}
+.studio-home form .sd-title button {padding:0; min-height:40px}
+.studio-home form .sd-thumb {margin:0}
+.studio-home form input[type=text] {display:block; width:100%; height:48px; border:1px solid #dcd8e7; border-radius:12px; padding:0 14px; margin-top:8px}
+.sd-public {font-size:15px; cursor:pointer}
+.sd-public input {width:18px; height:18px; accent-color:var(--sd-purple)}
+.studio-home form p {overflow-wrap:anywhere}
+.sd-submit {display:block; min-height:50px; border-radius:14px; padding:12px; font-weight:500}
+@media(max-width:1040px){
+  .sd-list a {grid-template-columns:48px minmax(0,1fr) 35%}
+  .sd-list time {display:none}
+  .sd-tools button span {display:none}
+}
+@media(max-width:750px){
+  .sd-start {grid-template-columns:repeat(2,minmax(0,1fr)); gap:20px 12px}
+  .sd-start button {font-size:16px}
+  .sd-thumb {margin-bottom:8px; border-radius:12px}
+  .sd-title {gap:18px}
+  .sd-title > div {gap:6px}
+  .sd-title button {padding:0 12px; gap:7px; font-size:14px}
+  .sd-filter button {font-size:14px; padding:0 9px}
+  .sd-search {width:100%}
+  .sd-list > li {display:block; padding:14px 0}
+  .sd-list a {grid-template-columns:42px minmax(0,1fr); padding:0; gap:2px 12px}
+  .sd-list i {width:42px; height:42px}
+  .sd-list a > div:last-of-type {grid-column:2; display:flex; gap:8px; font-size:13px}
+  .sd-tools {justify-content:flex-end; margin-top:10px}
+  .sd-tools button span {display:inline}
+  .sd-tools button {padding:0 10px}
+  .sd-empty {padding:18px; gap:14px}
+  .sd-empty img {width:64px}
+}
+@media(prefers-reduced-motion:no-preference){
+  .sd-start .sd-thumb {transition:transform .2s ease,box-shadow .2s ease}
+  .sd-start button:hover .sd-thumb {transform:translateY(-3px)}
+}

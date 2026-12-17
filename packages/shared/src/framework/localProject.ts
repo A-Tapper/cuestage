@@ -1,0 +1,156 @@
+import { MOOD_THEME_LIST, type ThemeId } from "./themes.js";
+import type { Slide, PublicPresentationConfig } from "../types/deck.js";
+import { DESIGN_IDS, DESIGN_LAYOUTS, type DesignId } from "./designPacks.js";
+import { z } from "zod";
+
+const text = z.string();
+const raster = text.regex(/^data:image\/(png|jpeg|webp);base64,[a-zA-Z0-9+/=]+$/).optional();
+const base = z.object({
+  id: text.regex(/^[a-zA-Z0-9_-]+$/),
+  title: text,
+  notes: text,
+  comment: text,
+  designLayout: z.enum(DESIGN_LAYOUTS).optional(),
+});
+const slideSchema = z.discriminatedUnion("kind", [
+  base.extend({ kind: z.literal("metric"), value: text, caption: text }).strict(),
+  base
+    .extend({
+      kind: z.literal("story"),
+      cards: z.boolean().optional(),
+      body: text,
+      items: z.array(text).max(5),
+      image: raster,
+    })
+    .strict(),
+  base.extend({ kind: z.literal("image"), image: raster, caption: text, crop: z.boolean() }).strict(),
+  base
+    .extend({
+      kind: z.literal("chart"),
+      unit: text,
+      caption: text,
+      format: z.enum(["bar", "line"]),
+      points: z
+        .array(z.object({ label: text, value: z.number().finite().nonnegative() }).strict())
+        .min(2)
+        .max(8),
+    })
+    .strict(),
+  base
+    .extend({
+      kind: z.literal("question"),
+      choices: z.array(text).min(2).max(4),
+      correct: z.number().int().nullable(),
+    })
+    .strict(),
+]);
+export const localProjectSchema = z
+  .object({
+    format: z.literal("cuestage-local-1"),
+    title: text,
+    design: z.enum(DESIGN_IDS).optional(),
+    theme: z.custom<ThemeId>((v) => MOOD_THEME_LIST.some((t) => t.id === v)),
+    slides: z.array(slideSchema).min(1).max(80),
+  })
+  .strict()
+  .refine((p) => new Set(p.slides.map((s) => s.id)).size === p.slides.length)
+  .refine((p) =>
+    p.slides.every(
+      (s) => s.kind !== "question" || s.correct === null || (s.correct >= 0 && s.correct < s.choices.length),
+    ),
+  );
+export type LocalProject = z.infer<typeof localProjectSchema>;
+export type LocalPage = LocalProject["slides"][number];
+export function toSlide(s: LocalPage, themeOverride: ThemeId, prefix: string, design?: DesignId): Slide {
+  const common = { design, designLayout: design ? s.designLayout : undefined, id: prefix + s.id, themeOverride, productId: null, speakerNotes: s.notes };
+  const headline = s.title;
+  switch (s.kind) {
+    case "metric":
+      return { ...common, layout: "anchor", data: { headline, bigValue: s.value, subtext: s.caption } };
+    case "story":
+      if (s.cards && !s.image && s.items.some((x) => x.trim())) {
+        return {
+          ...common,
+          layout: "bento",
+          data: {
+            headline,
+            subtitle: s.body,
+            spotlightSteps: true,
+            items: s.items.filter((x) => x.trim()).map((title, i) => ({ tag: "0" + (i + 1), title, detail: "" })),
+          },
+        };
+      }
+      return {
+        ...common,
+        layout: "hero",
+        data: {
+          headline,
+          badge: "",
+          lead: s.body,
+          highlights: s.items,
+          imageUrl: s.image,
+          progressiveSteps: true,
+        },
+      };
+    case "image":
+      return {
+        ...common,
+        layout: "media",
+        data: {
+          headline,
+          tag: "",
+          imageUrl: s.image || "",
+          imageFit: s.crop ? "cover" : "contain",
+          caption: s.caption,
+        },
+      };
+    case "chart":
+      return {
+        ...common,
+        layout: "chart",
+        data: { headline, unit: s.unit, chartType: s.format, points: s.points, subtitle: s.caption },
+      };
+    // Local questions work without a live voting session.
+    case "question":
+      return {
+        ...common,
+        layout: "hero",
+        data: {
+          headline,
+          quizCorrectIndex: s.correct,
+          badge: s.correct === null ? "Обсуждение" : "Квиз",
+          lead: "",
+          highlights: s.choices.map((x, i) => i + 1 + ". " + x),
+        },
+      };
+  }
+}
+
+
+/** Local preview/export keeps question reveals offline. Studio replaces them with live activities. */
+export function toStudioDeck(input: LocalProject, includeNotes = false, live = true): PublicPresentationConfig {
+  const project = localProjectSchema.parse(input);
+  const deck: PublicPresentationConfig = {
+    title:project.title, subtitle:"", year:new Date().getFullYear(), stageKey:"",
+    curtain:{ badge:"",title:project.title,subtitle:"",effect:"prism" },
+    products:[], speakers:[], polls:Object.create(null), quizzes:Object.create(null), slides:[]
+  };
+  for (const page of project.slides) {
+    const slide = toSlide(page,project.theme,"",project.design);
+    if(!includeNotes) slide.speakerNotes="";
+    if(page.kind === "question"){
+      const id = live ? "activity-"+page.id : page.id;
+      const question = {id,productId:null,question:page.title,options:page.choices};
+      if(page.correct === null) deck.polls[id] = question;
+      else deck.quizzes[id]={...question,correctIndex:page.correct,durationSec:30};
+      if(live) {
+        deck.slides.push({ id:slide.id, productId:null, design:project.design,
+          layout:"interactive",themeOverride:project.theme,speakerNotes:slide.speakerNotes,
+          data:{interactiveType: page.correct === null?"poll":"quiz",interactiveId:id,headline:page.title,subtitle:""} });
+        continue;
+      }
+    }
+    deck.slides.push(slide);
+  }
+  return deck;
+}

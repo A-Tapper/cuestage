@@ -1,0 +1,219 @@
+/* T-Sans and the illustrations under /brand are for internal presentations. */
+@font-face {font-family:"T-Sans";font-style:normal;font-weight:400;font-display:block;src:url("/brand/fonts/t-sans-400.woff2") format("woff2")}
+@font-face {font-family:"T-Sans";font-style:normal;font-weight:500;font-display:block;src:url("/brand/fonts/t-sans-500.woff2") format("woff2")}
+@font-face {font-family:"T-Sans";font-style:normal;font-weight:700;font-display:block;src:url("/brand/fonts/t-sans-700.woff2") format("woff2")}
+
+/* One design unit is one pixel on the 1920 × 1080 master. The canvas,
+   preview and exported HTML share the same 12-column grid. */
+.ho-frame {position:absolute; inset:0; container-type:inline-size; overflow:hidden}
+.ho-slide {
+  --u:calc(100cqw / 1920);
+  --v:#5848c3; --deep:#2b1d86; --y:#ffdd2d; --lav:#ede8f6; --lil:#bab3ec; --ink:#1f1b2e;
+  --accent:var(--v); --page:#f4f2fb; --purple:var(--v); --yellow:var(--y);
+  --gap:1.25cqw; --radius:2.08333cqw; --weight:700;
+  --ease:cubic-bezier(.2,.8,.2,1);
+  position:absolute; inset:0; background:var(--page); color:var(--ink);
+  font:400 calc(34 * var(--u))/1.38 "T-Sans",system-ui,sans-serif;
+  letter-spacing:0; text-align:left; overflow-wrap:anywhere; white-space:pre-line;
+  -webkit-print-color-adjust:exact; print-color-adjust:exact; isolation:isolate;
+}
+.ho-slide *, .ho-slide *::before, .ho-slide *::after {box-sizing:border-box}
+.ho-slide :is(h2,h3,p,figure) {margin:0; padding:0}
+.ho-slide img {display:block; width:100%; height:100%; object-fit:contain}
+.ho-bets {--page:var(--lav)}
+.ho-brand {
+  --ink:#333; --page:linear-gradient(120deg,#f9f9fb,#f3f3f7 55%,#ececf1);
+  --purple:linear-gradient(120deg,#5848c3 50%,#7769d1);
+  --yellow:linear-gradient(120deg,#ffdd2d 45%,#ffe560);
+  --weight:500;
+}
+.ho-slide > div {position:absolute; inset:0; overflow:hidden}
+.ho-brand > div {inset:var(--gap); border-radius:2.5cqw}
+.ho-content {display:flex; flex-direction:column; padding:6.77cqw 5cqw 5.6cqw; gap:3.54cqw}
+.ho-content:has(.ho-badge), .ho-content.ho-dense {padding-top:5cqw}
+.ho-brand .ho-content {padding:4.17cqw 5cqw; background:linear-gradient(120deg,#ededf2,#e1e2ea)}
+.ho-heading {flex:none}
+.ho-badge {
+  display:table; padding:.45cqw 1.05cqw; margin-bottom:1.04cqw;
+  background:var(--v); color:white; border-radius:6cqw;
+  font-size:calc(22 * var(--u)); line-height:1; font-weight:500; letter-spacing:.03em;
+}
+.ho-frame .ho-heading h2 {
+  font:var(--weight) var(--title-size)/1 "T-Sans",system-ui,sans-serif;
+  letter-spacing:-.035em; text-wrap:balance;
+}
+.ho-word {display:inline-block; max-width:100%}
+.ho-accent {color:var(--accent)}
+.ho-frame .ho-brand .ho-heading h2 {letter-spacing:-.02em; font-size:calc(var(--title-size) * .9); line-height:1.05}
+.ho-brand .ho-accent {color:inherit}
+.ho-heading .ho-lead {margin-top:1.65cqw; max-width:76cqw}
+.ho-brand .ho-lead {font-size:calc(32 * var(--u))}
+.ho-lead {font-weight:400; line-height:1.38; text-wrap:pretty}
+
+/* J02, B02 and the split Big Bets cover */
+.ho-cover, .ho-statement {background:var(--yellow)}
+.ho-juicy .ho-cover, .ho-bets .ho-metric, .ho-juicy .ho-quiz {
+  --accent:var(--y); color:white; background-color:var(--v);
+  background-image:radial-gradient(rgba(255,255,255,.13) calc(2 * var(--u)),transparent calc(2 * var(--u)));
+  background-size:1.5625cqw 1.5625cqw;
+}
+.ho-juicy .ho-quiz {background-color:var(--deep)}
+.ho-bets .ho-cover::before {content:""; position:absolute; inset:0 0 0 58%; background:var(--deep)}
+.ho-art {position:absolute; width:43cqw; height:47cqw; top:4.6cqw; left:56.5cqw}
+.ho-art > div {width:100%; height:100%; position:relative}
+.ho-juicy .ho-art:not(.ho-user-art)::before {
+  content:""; position:absolute; top:6cqw; left:3.5cqw; width:35cqw; aspect-ratio:1; background:var(--y); border-radius:50%;
+}
+.ho-bets .ho-art {left:53cqw; width:46cqw}
+.ho-bets .ho-art[data-art="illus/portrait"] {left:57.5cqw; width:39cqw}
+.ho-brand .ho-art {left:54cqw; width:45cqw; top:2.5cqw}
+.ho-art:not(.ho-user-art) img, .ho-side:not(.ho-user-art) img {
+  filter:drop-shadow(0 1.56cqw 2.08cqw rgba(43,29,134,.22));
+}
+.ho-user-art {overflow:hidden; border-radius:var(--radius)}
+.ho-art.ho-user-art {left:auto; width:37cqw; right:4.5cqw; top:5cqw; height:calc(100% - 10cqw)}
+.ho-cover-copy, .ho-metric-copy {
+  position:absolute; inset:5cqw auto 5cqw 5cqw; display:flex; flex-direction:column; justify-content:center;
+}
+.ho-frame .ho-cover-copy h2 {text-transform:uppercase; line-height:.92; letter-spacing:-.045em; margin-left:-.4cqw}
+.ho-cover-copy .ho-lead {margin-top:3.125cqw}
+.ho-frame .ho-statement .ho-cover-copy h2, .ho-frame .ho-brand .ho-cover-copy h2 {text-transform:none; line-height:1; margin-left:0}
+.ho-brand .ho-cover-copy {justify-content:flex-end; bottom:10cqw}
+.ho-slide .ho-logo {position:absolute; top:5cqw; left:5cqw; height:2.91667cqw; width:auto}
+.ho-cover .ho-badge, .ho-statement .ho-badge {background:var(--ink)}
+.ho-juicy .ho-cover .ho-badge, .ho-quiz .ho-badge, .ho-metric .ho-badge {background:var(--y); color:var(--ink)}
+.ho-statement .ho-lead {max-width:58cqw}
+.ho-juicy .ho-statement .ho-lead {
+  display:table; background:white; border-radius:1.67cqw; padding:1.3cqw 2.3cqw;
+  rotate:-1.5deg; box-shadow:0 1cqw 1.8cqw rgba(43,29,134,.14);
+}
+
+/* One large number */
+.ho-metric {background:white}
+.ho-metric-copy {width:85%; gap:3cqw}
+.ho-juicy .ho-metric-copy {width:51%; gap:1.6cqw}
+.ho-juicy .ho-metric .ho-art {width:40cqw; top:3cqw}
+.ho-juicy .ho-metric .ho-art::before {left:2cqw}
+.ho-value {color:var(--accent); line-height:.94; font-weight:700; letter-spacing:-.06em; font-variant-numeric:tabular-nums}
+.ho-metric .ho-lead {max-width:47cqw}
+.ho-bets .ho-metric .ho-lead {font-size:2.3cqw; line-height:1.1; font-weight:500; max-width:61cqw}
+.ho-brand .ho-metric {background:var(--purple); --accent:var(--y); color:white}
+.ho-brand .ho-metric-copy {inset:5cqw; width:auto; justify-content:space-between}
+.ho-brand .ho-metric .ho-heading {max-width:73cqw}
+.ho-brand .ho-value {font-weight:500; max-width:57cqw}
+.ho-brand .ho-metric .ho-lead {position:absolute; right:0; bottom:1cqw; width:27cqw}
+
+/* Lists, cards, quizzes */
+.ho-main {display:flex; align-items:stretch; gap:var(--gap); flex:1; min-height:0}
+.ho-side {flex:none; width:31%; position:relative}
+.ho-side img {position:absolute; inset:0}
+.ho-side:not(.ho-user-art) img {height:110%; top:-6%}
+.ho-rows,.ho-tiles {flex:1; display:grid; gap:var(--gap); min-width:0; align-content:start; grid-auto-rows:1fr}
+.ho-rows {gap:.7cqw; grid-auto-rows:minmax(0,1fr); max-height:32cqw}
+.ho-rows:has(> :last-child:nth-child(2)) {max-height:20cqw}
+.ho-rows:has(> :only-child) {max-height:14cqw}
+.ho-tiles {max-height:27cqw}
+.ho-tiles:has(> :nth-child(5)) {max-height:none}
+.ho-item {
+  color:var(--ink); background:white; display:flex; flex-direction:column;
+  align-items:flex-start; padding:2.08cqw 2.29cqw; gap:1.8cqw; border-radius:var(--radius);
+}
+.ho-tiles .ho-item:nth-child(2) {background:var(--yellow)}
+.ho-tiles .ho-item:nth-child(3), .ho-tiles .ho-item:last-child:nth-child(2) {background:var(--purple); color:white}
+.ho-juicy .ho-tiles .ho-item:first-child {background:var(--purple); color:white}
+.ho-juicy .ho-tiles .ho-item:nth-child(3) {background:white; color:var(--ink)}
+.ho-brand .ho-tiles .ho-item:nth-child(2):not(:last-child) {background:linear-gradient(120deg,#ede8f6,#dcd6f3)}
+.ho-tag {
+  display:inline-flex; color:white; background:var(--v); border-radius:5cqw; flex:none;
+  min-width:3.54cqw; height:3.54cqw; align-items:center; justify-content:center; font-weight:700;
+  line-height:1; padding:0 .62cqw; font-size:1.66cqw; white-space:nowrap;
+}
+.ho-tag.ho-long-tag {font-size:1.25cqw; min-height:2.4cqw; height:auto; padding:.5cqw 1cqw; white-space:normal}
+.ho-tiles .ho-item:nth-child(3) .ho-tag, .ho-tiles .ho-item:last-child:nth-child(2) .ho-tag,
+.ho-juicy .ho-tiles .ho-item:first-child .ho-tag {background:var(--y); color:var(--ink)}
+.ho-juicy .ho-tiles .ho-item:nth-child(3) .ho-tag {background:var(--ink); color:white}
+.ho-item-copy {min-width:0}
+.ho-frame .ho-item h3 {font-weight:var(--weight); font-size:2.29cqw; line-height:1.09; letter-spacing:-.02em; text-wrap:pretty}
+.ho-frame .ho-brand .ho-item h3 {font-size:2.05cqw}
+.ho-item p {font-size:1.51cqw; line-height:1.3; margin-top:.65cqw}
+.ho-item strong {display:block; font-size:3.5cqw; line-height:1; margin-bottom:.6cqw; letter-spacing:-.045em}
+.ho-rows .ho-item {padding:.7cqw 2.08cqw; gap:1.5cqw; flex-direction:row; align-items:center; border-radius:1.875cqw}
+.ho-frame .ho-rows .ho-item h3 {font-size:2.08cqw}
+.ho-rows .ho-item p {margin-top:.25cqw}
+.ho-rows .ho-item strong {font-size:1.8cqw; margin-bottom:.25cqw}
+.ho-rows .ho-tag {max-width:25%}
+.ho-dense {gap:2.4cqw}
+.ho-dense .ho-tiles .ho-item {padding:1.25cqw 1.5cqw; gap:.84cqw}
+.ho-frame .ho-dense .ho-item h3 {font-size:1.875cqw}
+.ho-dense .ho-item p {font-size:1.36cqw}
+.ho-dense .ho-item .ho-tag {font-size:1.25cqw; min-width:2.8cqw; height:2.8cqw}
+.ho-slide .ho-tiles .ho-item.ho-on, .ho-rows .ho-item.ho-on {background:var(--yellow); color:var(--ink)}
+.ho-slide .ho-item.ho-on .ho-tag {background:var(--ink); color:white}
+.ho-check {margin-left:auto; width:3cqw; height:3cqw; flex:none; color:var(--v)}
+.ho-dim {opacity:.54}
+.ho-note {font-size:1.65cqw; font-weight:var(--weight); padding:1.2cqw 2cqw; border-radius:1.67cqw; background:var(--yellow)}
+.ho-juicy .ho-note {rotate:-1deg; box-shadow:0 .75cqw 1.8cqw rgba(43,29,134,.14)}
+
+/* Media */
+.ho-media {gap:2.2cqw}
+.ho-photo {position:relative; flex:1; border-radius:var(--radius); overflow:hidden; background:white}
+.ho-photo img {position:absolute; inset:0}
+.ho-photo svg {position:absolute; width:7cqw; height:7cqw; top:50%; left:50%; transform:translate(-50%,-50%); color:var(--lil)}
+.ho-media figure {display:flex; flex-direction:column; flex:1; min-width:0; gap:1.3cqw}
+.ho-caption, .ho-media figcaption {font-size:1.66cqw}
+
+/* Data */
+.ho-bets .ho-data {background:white}
+.ho-data {gap:2.3cqw}
+.ho-chart {padding:1.6cqw 2cqw; display:flex; flex-direction:column; background:white; flex:1; border-radius:var(--radius); gap:1cqw; min-height:0}
+.ho-data :is(.ho-chart,.ho-table,.ho-funnel) {font-variant-numeric:tabular-nums}
+.ho-plot,.ho-axis {display:flex; position:relative; text-align:center}
+.ho-plot {flex:1; min-height:0}
+.ho-column, .ho-axis span {position:relative; flex:1; min-width:0}
+.ho-column > div {display:contents}
+.ho-axis,.ho-legend {color:#5f5a70; font-size:1.36cqw; font-weight:500; line-height:1.2}
+.ho-axis span {padding:0 .25cqw}
+.ho-guide {position:absolute; width:100%; height:.1cqw; background:var(--lav)}
+.ho-column strong {position:absolute; line-height:1; transform:translate(-50%,calc(-100% - .95cqw)); white-space:nowrap}
+.ho-column strong.ho-under {transform:translate(-50%,.9cqw)}
+.ho-bar {position:absolute; transform:translateX(-50%); border-radius:.94cqw .94cqw 0 0}
+.ho-plot svg {position:absolute; inset:0; width:100%; height:100%}
+.ho-stroke {fill:none; stroke:var(--v); stroke-width:1.5; stroke-linejoin:round; stroke-linecap:round}
+.ho-stroke.ho-secondaryValue {stroke:var(--lil)}
+.ho-point {position:absolute; transform:translate(-50%,-50%); background:white; border:.35cqw solid; width:1.23cqw; height:1.23cqw; border-radius:100%}
+.ho-legend,.ho-key > div,.ho-legend span {display:flex; gap:1.04cqw; align-items:center}
+.ho-legend span::before, .ho-key i {content:""; display:block; width:1.25cqw; height:1.25cqw; border-radius:50%; background:var(--v); flex:none}
+.ho-legend span:nth-child(2)::before {background:var(--lil)}
+.ho-pie {display:flex; gap:5cqw; align-items:center; flex:1; min-height:0}
+.ho-ring {position:relative; height:96%; aspect-ratio:1; border-radius:50%; margin-left:3cqw}
+.ho-ring strong {position:absolute; inset:22%; background:white; display:grid; place-items:center; border-radius:50%; font-size:3.2cqw}
+.ho-key {flex:1; display:grid; gap:.85cqw}
+.ho-key b {margin-left:auto}
+.ho-funnel {display:grid; gap:.8cqw; flex:1}
+.ho-step {display:flex; align-items:center; justify-content:space-between; isolation:isolate; position:relative; padding:0 2cqw}
+.ho-step i {position:absolute; inset:0 auto 0 0; border-radius:1.25cqw; background:var(--lav); z-index:-1}
+.ho-step:last-child i {background:var(--y)}
+.ho-table {table-layout:fixed; width:100%; border-collapse:separate; border-spacing:0 .6cqw}
+.ho-table :is(th,td) {padding:.9cqw 1.5cqw; text-align:left}
+.ho-table tbody tr {background:white}
+.ho-table tbody tr:nth-child(odd) {background:var(--lav)}
+.ho-table th:first-child {border-radius:1.25cqw 0 0 1.25cqw; width:34%}
+.ho-table td:last-child {border-radius:0 1.25cqw 1.25cqw 0; color:var(--v); font-weight:700}
+
+/* Only enable motion during live playback. Static captures never start at opacity zero. */
+@media (prefers-reduced-motion:no-preference) {
+  .ho-frame:not([data-static]) .ho-word {animation:ho-title 1.15s var(--ease) backwards}
+  .ho-frame:not([data-static]) .ho-up {animation:ho-up .94s var(--ease) .6s backwards; transition:opacity .28s,background-color .28s}
+  .ho-frame:not([data-static]) :is(.ho-badge,.ho-logo) {animation-delay:.1s}
+  .ho-frame:not([data-static]) .ho-pop {animation:ho-pop .9s cubic-bezier(.3,1.5,.5,1) .45s backwards}
+  .ho-frame:not([data-static]) .ho-float {animation:ho-float 6s ease-in-out infinite}
+  .ho-frame:not([data-static]) .ho-bar {animation:ho-grow 1.1s var(--ease) backwards}
+  .ho-frame:not([data-static]) .ho-stroke {stroke-dasharray:1; animation:ho-draw 2.2s var(--ease) backwards}
+  .ho-frame:not([data-static]) .ho-photo img {transition:transform .4s var(--ease)}
+}
+@keyframes ho-title {from {opacity:0; transform:translateY(.5em); clip-path:inset(0 0 100% 0)} to {clip-path:inset(-15%)}}
+@keyframes ho-up {from {opacity:0; transform:translateY(1.354cqw); filter:blur(.42cqw)}}
+@keyframes ho-pop {from {opacity:0; transform:translateY(4.6875cqw) scale(.9)}}
+@keyframes ho-float {50% {transform:translateY(-.73cqw)}}
+@keyframes ho-grow {from {scale:1 0}}
+@keyframes ho-draw {from {stroke-dashoffset:1}}

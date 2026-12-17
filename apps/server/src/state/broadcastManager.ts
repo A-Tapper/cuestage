@@ -132,6 +132,13 @@ export class BroadcastManager {
     return room;
   }
 
+  removeBroadcast(deckId: string): void {
+    this.rooms.delete(deckId);
+    this.db.db.prepare("DELETE FROM kv_state WHERE key = ? OR key = ?").run(
+      this.metaKey(deckId), `session_nav:${deckId}`
+    );
+  }
+
   syncDeckIfLoaded(deckId: string): BroadcastRoom | null {
     const room = this.rooms.get(deckId);
     if (!room) return null;

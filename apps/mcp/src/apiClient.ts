@@ -2,6 +2,7 @@ export interface CueStageClientConfig {
   baseUrl: string;
   login: string;
   directorPin?: string;
+  token?: string;
 }
 
 export function loadClientConfigFromEnv(): CueStageClientConfig {
@@ -10,13 +11,24 @@ export function loadClientConfigFromEnv(): CueStageClientConfig {
     .replace(/\/+$/, "");
   const login = (process.env.CUESTAGE_LOGIN || "mcp-agent").trim() || "mcp-agent";
   const directorPin = (process.env.CUESTAGE_DIRECTOR_PIN || "").trim() || undefined;
-  return { baseUrl, login, directorPin };
+  const token = process.env.CUESTAGE_TOKEN?.trim() || undefined;
+  if (token) {
+    const url = new URL(baseUrl);
+    const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+    if (url.username || url.password || url.search || url.hash ||
+        url.protocol !== "https:" && !(local && url.protocol === "http:")) {
+      throw new Error("CUESTAGE_URL должен использовать HTTPS или локальный HTTP");
+    }
+  }
+  return { baseUrl, login, directorPin, token };
 }
 
 export class CueStageApiClient {
   constructor(private readonly cfg: CueStageClientConfig) {}
 
   private buildHeaders(extra?: Record<string, string>): Record<string, string> {
+    if (this.cfg.token) return { ...extra, Authorization: `Bearer ${this.cfg.token}` };
+
     const h: Record<string, string> = {
       "x-user-login": this.cfg.login,
       ...extra
@@ -38,6 +50,7 @@ export class CueStageApiClient {
       method,
       headers: this.buildHeaders(hasBody ? { "Content-Type": "application/json" } : undefined),
       body: hasBody ? JSON.stringify(body) : undefined,
+      redirect: this.cfg.token ? "error" : "follow",
       signal: AbortSignal.timeout(30_000)
     });
 
