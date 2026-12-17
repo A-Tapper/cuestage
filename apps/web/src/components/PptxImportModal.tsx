@@ -1,6 +1,7 @@
 import { EditorDialog } from "../local/EditorDialog";
 import { useEffect, useRef, useState, type DragEvent } from "react";
 import {
+  SLIDE_ARCHETYPES,
   MOOD_THEME_LIST,
   MOOD_THEMES,
   type PptxImportMode,
@@ -265,8 +266,7 @@ export function PptxImportModal({
   };
 
   const handleConfirmImport = async () => {
-    if (loading) return;
-    if (!previewSlides) return;
+    if (loading || !previewSlides) return;
     const chosen = previewSlides.filter((p) => selectedIds[p.index]);
     if (chosen.length === 0) {
       setError("Выберите хотя бы один слайд для импорта");
@@ -638,7 +638,7 @@ export function PptxImportModal({
                       className="rounded-lg bg-white/5 border border-white/15 px-2.5 py-1.5 text-xs text-white shrink-0"
                     >
                       <option value="transform" className="bg-[#0B1121]">
-                        В наш стиль ({p.transformSlide.layout})
+                        {SLIDE_ARCHETYPES.find(a => a.layout === p.transformSlide.layout)?.label ?? "Шаблон CueStage"}
                       </option>
                       <option value="canvas" className="bg-[#0B1121]">
                         Редактируемый холст ({p.canvasSlide.data.elements.length} эл.)
