@@ -9,3 +9,4 @@ export * from "./content/themes.js";
 export * from "./content/presentation.config.js";
 export * from "./framework/designPacks.js";
 export * from "./framework/localProject.js";
+export * from "./framework/preflight.js";

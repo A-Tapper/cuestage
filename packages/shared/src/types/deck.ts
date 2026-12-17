@@ -393,6 +393,7 @@ export interface PresentationConfig {
 export type PublicPresentationConfig = Omit<PresentationConfig, "directorPin">;
 
 export interface DeckSummary {
+  firstSlideDesign?: import("../framework/designPacks.js").DesignId;
   id: string;
   title: string;
   subtitle: string;

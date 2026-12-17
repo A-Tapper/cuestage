@@ -1,3 +1,7 @@
+import { HandoffSlide, usesHandoff } from "../handoff/HandoffSlide";
+import { artworkUrl } from "../handoff/artwork";
+import { EditorDialog } from "../local/EditorDialog";
+import { Logo } from "../team/Logo";
 import { StudioStyleButton } from "../local/StylePicker";
 import { ExportButton } from "../local/FileActions";
 import { StudioDashboard } from "../team/StudioDashboard";
@@ -66,6 +70,16 @@ import { SlideRenderer } from "../slides/SlideRenderer";
 
 const STUDIO_LOGIN_STORAGE = "annual_user_login";
 
+function StudioMini({slide}:{slide:Slide}){
+  if(slide.layout==="interactive")return <div className="le-studio-mini le-mini-quiz" aria-hidden="true">
+    <img src={artworkUrl("spot/question")} alt=""/>
+  </div>;
+  if(!slide.design || !usesHandoff(slide))return null;
+  return <div className="le-studio-mini" aria-hidden="true">
+    <HandoffSlide slide={slide} design={slide.design} staticFrame stepIndex={0}/>
+  </div>
+}
+
 function slideLabel(slide: Slide) {
   return SLIDE_ARCHETYPES.find(a => a.layout === slide.layout &&
     (slide.layout !== "interactive" || a.kind === slide.data.interactiveType))?.label ?? slide.layout;
@@ -107,7 +121,11 @@ export function DeckStudioView() {
   const [searchQuery, setSearchQuery] = useState("");
   const [newDeckTitle, setNewDeckTitle] = useState("");
   const [newDeckPublic, setNewDeckPublic] = useState(false);
-  const [listLoading, setListLoading] = useState(false);
+  const [listLoading, setListLoading] = useState(true);
+  const [listError,setListError]=useState("");
+  const [leaveTo,setLeaveTo]=useState("");
+  const latestList=useRef(0);
+  const latestDeck=useRef(0);
   const [shareTargetDeck, setShareTargetDeck] = useState<DeckSummary | null>(null);
   const importJsonRef = useRef<HTMLInputElement>(null);
 
@@ -128,7 +146,7 @@ export function DeckStudioView() {
   );
   const [showPptxModal, setShowPptxModal] = useState(false);
   const [showAiModal, setShowAiModal] = useState(false);
-  const [openPptxAfterCreate, setOpenPptxAfterCreate] = useState(false);
+  const openPptxAfterCreate=useRef(false);
 
   const [loadedVersion, setLoadedVersion] = useState<number>(1);
   const [remoteVersion, setRemoteVersion] = useState<number>(1);
@@ -190,30 +208,31 @@ export function DeckStudioView() {
   }, []);
 
   const fetchDecksList = useCallback(async () => {
-    if (!userLogin) return;
+    if(!userLogin) return;
+    const request=++latestList.current;
     setListLoading(true);
     try {
-      const res = await fetch("/api/studio/decks", { headers: { "x-user-login": userLogin } });
-      if (res.ok) {
-        const json = (await res.json()) as {
-          decks: DeckSummary[];
-        };
-        setDecksList(json.decks);
-      }
-    } finally {
-      setListLoading(false);
-    }
-  }, [userLogin]);
-
-  useEffect(() => {
-    if (userLogin && !deckId) {
-      void fetchDecksList();
-    }
-  }, [userLogin, deckId, fetchDecksList]);
+      const res=await fetch("/api/studio/decks",{headers:authHeaders,cache:"no-store"});
+      const data=await res.json();
+      if(!res.ok || !Array.isArray(data.decks))throw new Error(data.error||"Не удалось загрузить презентации.");
+      if(request!==latestList.current)return;
+      setDecksList(data.decks);
+      setListError("");
+    }catch(e){
+      if(request===latestList.current)setListError(e instanceof Error ? e.message : "Не удалось загрузить презентации.");
+    }finally{ if(request===latestList.current)setListLoading(false); }
+  },[userLogin,authHeaders]);
+  useEffect(()=>{
+    if (!userLogin || deckId)return;
+    void fetchDecksList();
+    window.addEventListener("focus",fetchDecksList);
+    return ()=>{latestList.current++;window.removeEventListener("focus",fetchDecksList)};
+  },[userLogin,deckId,fetchDecksList]);
 
   const loadStudioDeck = useCallback(
     async (preserveSelection = false) => {
       if (!userLogin || !deckId) return;
+      const request=++latestDeck.current;
       setDeckLoading(true);
       setDeckError(null);
       try {
@@ -221,9 +240,12 @@ export function DeckStudioView() {
           headers: { "x-user-login": userLogin }
         });
         const payload = (await res.json()) as StudioDeckPayload & { error?: string };
+        if(request!==latestDeck.current)return;
         if (!res.ok) {
           throw new Error(payload.error || `Ошибка загрузки (${res.status})`);
         }
+        if(payload.meta.id!==deckId)throw new Error("Выберите презентацию заново из списка Studio.");
+        document.title=payload.deck.title+" · Studio";
         setDraft(payload.deck);
         setDeckMeta(payload.meta);
         setLoadedVersion(payload.version || 1);
@@ -237,17 +259,18 @@ export function DeckStudioView() {
         });
         setSelectedCanvasElementId(null);
         setPreviewStep(0);
-        if (openPptxAfterCreate) {
+        if (openPptxAfterCreate.current) {
           setShowPptxModal(true);
-          setOpenPptxAfterCreate(false);
+          openPptxAfterCreate.current=false;
         }
       } catch (err) {
+        if(request!==latestDeck.current)return;
         setDeckError(err instanceof Error ? err.message : "Не удалось открыть презентацию");
       } finally {
-        setDeckLoading(false);
+        if(request===latestDeck.current)setDeckLoading(false);
       }
     },
-    [userLogin, deckId, clearDirtyState, openPptxAfterCreate]
+    [userLogin, deckId, clearDirtyState]
   );
 
   // Load selected deck when in /studio/:deckId
@@ -260,6 +283,12 @@ export function DeckStudioView() {
       clearDirtyState();
       return;
     }
+    setBroadcastModalTarget(null);
+    setShareTargetDeck(null);
+    setEditorBroadcastInfo(null);
+    setDraft(null);
+    clearDirtyState();
+    let alive=true;
     void loadStudioDeck(false);
 
     fetch(`/api/studio/decks/${encodeURIComponent(deckId)}/broadcast`, {
@@ -267,9 +296,10 @@ export function DeckStudioView() {
     })
       .then((r) => (r.ok ? r.json() : null))
       .then((json: { broadcast?: BroadcastInfo } | null) => {
-        if (json?.broadcast) setEditorBroadcastInfo(json.broadcast);
+        if (alive && json?.broadcast) setEditorBroadcastInfo(json.broadcast);
       })
       .catch(() => undefined);
+    return ()=>{alive=false; latestDeck.current++};
   }, [userLogin, deckId, loadStudioDeck, clearDirtyState]);
 
   // Passive version poll every 20s to notify about colleague saves without disrupting work
@@ -648,12 +678,12 @@ export function DeckStudioView() {
     return (
       <div>
         <StudioDashboard login={userLogin} logout={logout} headers={authHeaders}
-          decks={decksList} loading={listLoading} filter={listFilter} setFilter={setListFilter}
+          decks={decksList} listError={listError} loading={listLoading} filter={listFilter} setFilter={setListFilter}
           query={searchQuery} setQuery={setSearchQuery} title={newDeckTitle} setTitle={setNewDeckTitle}
           isPublic={newDeckPublic} setPublic={setNewDeckPublic} reload={fetchDecksList}
           share={setShareTargetDeck} broadcast={d => setBroadcastModalTarget({id:d.id,title:d.title})}
           fileRef={importJsonRef} openDeck={(id, pptx) => {
-            if (pptx) setOpenPptxAfterCreate(true);
+            if (pptx) openPptxAfterCreate.current=true;
             navigate("/studio/" + encodeURIComponent(id));
           }} />
 
@@ -666,7 +696,7 @@ export function DeckStudioView() {
             onClose={() => setShareTargetDeck(null)}
             onUpdated={(updatedMeta) => {
               setShareTargetDeck(updatedMeta);
-              setDecksList((prev) => prev.map((x) => (x.id === updatedMeta.id ? updatedMeta : x)));
+              setDecksList((prev) => prev.map((x) => (x.id === updatedMeta.id ? {...x,...updatedMeta} : x)));
             }}
           />
         )}
@@ -677,9 +707,7 @@ export function DeckStudioView() {
             deckTitle={broadcastModalTarget.title}
             userLogin={userLogin}
             onClose={() => setBroadcastModalTarget(null)}
-            onStatusChange={() => {
-              void fetchDecksList();
-            }}
+            onStatusChange={info=>setDecksList(prev=>prev.map(d=>d.id===info.deckId ? {...d,broadcastLive:info.isLive,broadcastAudienceCount:info.audienceCount} : d))}
           />
         )}
       </div>
@@ -687,39 +715,16 @@ export function DeckStudioView() {
   }
 
   // ---------------- COLLABORATIVE EDITOR (/studio/:deckId) ----------------
-  if (deckError) {
-    return (
-      <div className="min-h-screen aurora-bg text-slate-50 flex items-center justify-center p-6">
-        <div className="aurora-card p-6 max-w-md text-center space-y-4">
-          <h1 className="text-lg font-bold text-rose-300">Нет доступа или ошибка</h1>
-          <p className="text-xs text-slate-300">{deckError}</p>
-          <div className="flex items-center justify-center gap-2">
-            <Link
-              to="/studio"
-              className="px-4 py-2 rounded-xl text-xs font-bold aurora-accent-gradient text-slate-950"
-            >
-              К списку презентаций
-            </Link>
-            <button
-              type="button"
-              onClick={logout}
-              className="px-4 py-2 rounded-xl text-xs bg-white/8 text-slate-200"
-            >
-              Сменить логин (@{userLogin})
-            </button>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  if (deckLoading || !draft || !previewSnapshot) {
-    return (
-      <div className="min-h-screen aurora-bg flex items-center justify-center text-slate-300 text-sm">
-        Подключаю презентацию для совместной работы...
-      </div>
-    );
-  }
+  if(deckError)return <main className="le-import">
+    <section><Link to="/studio"><Logo/></Link>
+      <h1>Не удалось открыть презентацию</h1><p role="alert">{deckError}</p>
+      <button className="le-button le-play" onClick={()=>void loadStudioDeck()}>Повторить</button>
+      <Link to="/studio">К списку презентаций</Link>
+      {!team.teamMode && <button className="le-button" onClick={logout}>Сменить логин</button>}
+    </section>
+  </main>;
+  if(deckLoading || !draft || !previewSnapshot || deckMeta?.id!==deckId)
+    return <main className="le-loading" role="status">Открываем презентацию…</main>;
 
   const activeProductId = selectedSlide?.productId ?? focusedProductId;
   const selectedProduct = activeProductId
@@ -833,11 +838,13 @@ export function DeckStudioView() {
       {/* Studio Top Header */}
       <header className="le-studio-head">
         <div className="le-studio-name">
-          <Link to="/studio" title="Все презентации" aria-label="Все презентации">
+          <Link to="/studio" title="Все презентации" aria-label="Все презентации" onClick={e=>{
+            if(hasUnsavedChanges){e.preventDefault();setLeaveTo("/studio")}
+          }}>
             <ArrowLeft size={18}/> Studio
           </Link>
           <input
-            type="text" aria-label="Название презентации"
+            type="text" disabled={saving} aria-label="Название презентации"
             value={draft.title}
             onChange={(e) => {
               const title = e.target.value;
@@ -868,7 +875,7 @@ export function DeckStudioView() {
           {statusMsg && <span className="text-xs text-emerald-300">{statusMsg}</span>}
           {errorMsg && <span role="alert" className="text-xs text-rose-300">{errorMsg}</span>}
         </div>
-        <div className="le-studio-actions">
+        <div className="le-studio-actions" inert={saving}>
           <StudioStyleButton
             slides={draft.slides}
             index={selectedSlideIdx}
@@ -907,7 +914,7 @@ export function DeckStudioView() {
 
           <button
             type="button"
-            onClick={() => setBroadcastModalTarget({ id: deckId, title: draft.title })}
+            disabled={saving} onClick={() => setBroadcastModalTarget({ id: deckId, title: draft.title })}
             className={`le-broadcast px-3.5 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 border transition ${
               editorBroadcastInfo?.isLive
                 ? "bg-emerald-500/20 border-emerald-400/45 text-emerald-200 hover:bg-emerald-500/30"
@@ -919,12 +926,22 @@ export function DeckStudioView() {
             ) : (
               <Radio className="w-3.5 h-3.5 text-violet-300" />
             )}
-            Вещание
+            {editorBroadcastInfo?.isLive?"В эфире":"Вещание"}
           </button>
         </div>
       </header>
 
-      <div className="le-studio-grid grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+      {leaveTo && <EditorDialog title="Сохранить изменения?" busy={saving} close={()=>setLeaveTo("")}
+        footer={<>
+          <button className="le-button" disabled={saving} onClick={()=>{setLeaveTo("");navigate(leaveTo)}}>Выйти без сохранения</button>
+          <button className="le-button le-play" disabled={saving} onClick={async()=>{
+            if(await saveStudioChanges()){setLeaveTo("");navigate(leaveTo)}
+          }}>Сохранить и выйти</button>
+        </>}>
+        <p>В презентации «{draft.title}» есть несохранённые изменения.</p>
+        {errorMsg && <p role="alert">{errorMsg}</p>}
+      </EditorDialog>}
+      <div inert={saving} className="le-studio-grid grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
         {/* LEFT SIDEBAR: Section Settings + Nested Product -> Slides Tree */}
         <aside className="lg:col-span-4 space-y-4">
           <div className="le-studio-extra aurora-card">
@@ -1253,8 +1270,9 @@ export function DeckStudioView() {
                               type="button"
                               aria-current={active}
                               onClick={() => setSelectedSlideId(s.id)}
-                              className="flex-1 text-left min-w-0"
+                              className="le-slide-jump flex-1 text-left min-w-0"
                             >
+                              <StudioMini slide={s}/>
                               <div className="text-xs font-semibold text-white truncate flex items-center gap-1.5">
                                 <span className="truncate">
                                   {localIdx + 1}. {slideTitle(s)}
@@ -1465,8 +1483,10 @@ export function DeckStudioView() {
                                 <button
                                   type="button"
                                   onClick={() => setSelectedSlideId(s.id)}
-                                  className="flex-1 text-left min-w-0"
+                                  aria-current={active}
+                                  className="le-slide-jump flex-1 text-left min-w-0"
                                 >
+                                  <StudioMini slide={s}/>
                                   <div className="text-xs font-semibold text-white truncate flex items-center gap-1.5">
                                     <span className="truncate">
                                       {localIdx + 1}. {slideTitle(s)}
@@ -1654,6 +1674,7 @@ export function DeckStudioView() {
         open={showPicker}
         onClose={() => setShowPicker(false)}
         onPick={handleAddSlide}
+        design={selectedSlide?.design && team.catalog.enabledPackIds.includes(selectedSlide.design) ? selectedSlide.design:undefined}
       />
 
       {deckMeta && (
@@ -1731,6 +1752,8 @@ export function DeckStudioView() {
           deckTitle={broadcastModalTarget.title}
           userLogin={userLogin}
           onClose={() => setBroadcastModalTarget(null)}
+          draft={draft}
+          jump={id=>{setSelectedSlideId(id);window.scrollTo(0,0)}}
           onEnsureSaved={saveStudioChanges}
           onStatusChange={(info) => setEditorBroadcastInfo(info)}
         />

@@ -9,6 +9,8 @@ import type {
 import type { InteractivePhase, PollConfig, QuizConfig, ReactionEmoji } from "../types/interactive.js";
 import type { FloorControlMode, PresentationSnapshot } from "../types/session.js";
 
+export type ActivityAck = (result: { ok: boolean; message?: string }) => void;
+export type AudienceChoices = { polls: Record<string, number>; quizzes: Record<string, number> };
 export interface ClientToServerEvents {
   "slide:next": () => void;
   "slide:prev": () => void;
@@ -25,16 +27,16 @@ export interface ClientToServerEvents {
   "floor:assignSpeaker": (payload: { speakerId: string | null }) => void;
 
   "poll:setPhase": (payload: { pollId: string; phase: InteractivePhase }) => void;
-  "poll:vote": (payload: { pollId: string; optionIndex: number; audienceId: string }) => void;
+  "poll:vote": (payload: { pollId: string; optionIndex: number; audienceId: string }, ack?: ActivityAck) => void;
 
-  "qa:submit": (payload: { productId: string | null; author: string; text: string; audienceId: string }) => void;
-  "qa:upvote": (payload: { questionId: string; audienceId: string }) => void;
+  "qa:submit": (payload: { productId: string | null; author: string; text: string; audienceId: string }, ack?: ActivityAck) => void;
+  "qa:upvote": (payload: { questionId: string; audienceId: string }, ack?: ActivityAck) => void;
   "qa:feature": (payload: { questionId: string | null }) => void;
   "qa:markAnswered": (payload: { questionId: string; answered: boolean }) => void;
   "qa:hide": (payload: { questionId: string; hidden: boolean }) => void;
 
   "quiz:setPhase": (payload: { quizId: string; phase: InteractivePhase }) => void;
-  "quiz:answer": (payload: { quizId: string; optionIndex: number; audienceId: string; name: string }) => void;
+  "quiz:answer": (payload: { quizId: string; optionIndex: number; audienceId: string; name: string }, ack?: ActivityAck) => void;
 
   "reactions:toggle": (payload: { enabled: boolean }) => void;
   "reactions:send": (payload: { emoji: ReactionEmoji }) => void;
@@ -71,6 +73,8 @@ export interface ErrorNoticePayload {
 }
 
 export interface ServerToClientEvents {
+  "session:access": (access: { stageCanControl: boolean; stageCanUnlock:boolean; participantId: string }) => void;
+  "audience:choices": (choices: AudienceChoices) => void;
   "session:snapshot": (snapshot: PresentationSnapshot) => void;
   "deck:updated": (deck: PublicPresentationConfig) => void;
   "reaction:burst": (burst: ReactionBurstPayload) => void;

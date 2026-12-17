@@ -95,3 +95,32 @@
 .aud-options button.aud-picked {box-shadow:inset 0 0 0 1px var(--aud-purple)}
 .aud-options button.aud-right .aud-choice svg {background:#206143; color:white; border-radius:50%; padding:2px}
 .aud-meta strong:has(svg) {padding:5px 10px; border-radius:20px; background:#f0edff}
+.audience header h1 {display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; margin-top:4px; font-size:23px}
+.audience .aud-helper {font-size:14px; color:var(--aud-muted); display:flex; align-items:center; gap:6px; margin:0 0 13px}
+.audience .aud-helper svg {flex:none}
+.audience .aud-helper[data-success="true"] {color:#166943; font-weight:500}
+.aud-meta strong[data-urgent="true"] {color:#9a2417; background:#fff0ed}
+.aud-card:has([data-urgent="true"]) progress::-webkit-progress-value {background:#cc4537}
+.aud-options button.aud-picked .aud-choice b {color:white; background:var(--aud-purple)}
+.aud-ranking [data-self="true"] {color:var(--aud-purple); font-weight:700}
+.audience .aud-now {width:100%; display:flex; justify-content:center; align-items:center; gap:10px; margin-top:12px; color:white; background:var(--aud-purple); border-radius:14px}
+.aud-reactions button[data-active="true"] {background:#e6dfff; box-shadow:inset 0 0 0 1px #b8a6ff}
+.aud-error + .aud-options {margin-top:10px}
+.aud-flex .aud-primary {padding-inline:11px; gap:6px}
+.aud-shell:has(textarea:focus) + .aud-reactions {display:none}
+@media(prefers-reduced-motion:no-preference) {
+  .aud-reactions button[data-active="true"] {animation:aud-feedback .45s ease-out}
+  @keyframes aud-feedback {30% {transform:translateY(-7px) scale(1.12)}}
+}
+@media(max-width:410px) {
+  .aud-shell {padding:8px 12px calc(84px + env(safe-area-inset-bottom))}
+  .audience header h1 {font-size:21px}
+  .audience nav {margin-top:13px}
+  .audience .aud-options button {padding:10px; min-height:52px}
+  .aud-options {gap:8px}
+  .aud-card > h2 {margin:14px 0 12px}
+  .audience .aud-card {margin-top:12px}
+  .audience .aud-reactions {padding:8px 12px calc(8px + env(safe-area-inset-bottom))}
+  .audience .aud-flex .aud-primary {font-size:14px}
+  .audience .aud-flex .aud-primary svg {display:none}
+}

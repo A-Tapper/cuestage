@@ -48,6 +48,16 @@ export function connectPresentationSocket(opts: ConnectSocketOptions): () => voi
   });
 
   activeSocket = socket;
+  usePresentationStore.setState({
+    choices: null, snapshot: null, participantId: "", stageCanControl: false, stageCanUnlock:false,
+    deck: store.deck?.id === opts.deckId ? store.deck : null, lastNotice: null, connectionError: null
+  });
+  socket.on("session:access", access => {
+    if (activeSocket === socket) usePresentationStore.setState(access);
+  });
+  socket.on("audience:choices", choices => {
+    if (activeSocket === socket) usePresentationStore.setState({ choices });
+  });
 
   socket.on("connect", () => {
     usePresentationStore.getState().setConnected(true);
@@ -55,7 +65,7 @@ export function connectPresentationSocket(opts: ConnectSocketOptions): () => voi
   });
 
   socket.on("disconnect", () => {
-    usePresentationStore.getState().setConnected(false);
+    if(activeSocket===socket) usePresentationStore.setState({connected:false, stageCanControl:false,choices:null});
   });
 
   socket.on("connect_error", (err) => {
@@ -90,7 +100,7 @@ export function connectPresentationSocket(opts: ConnectSocketOptions): () => voi
     socket.disconnect();
     if (activeSocket === socket) {
       activeSocket = null;
+      usePresentationStore.setState({ connected:false, stageCanControl:false, choices:null });
     }
-    usePresentationStore.getState().setConnected(false);
   };
 }

@@ -13,7 +13,7 @@ export function AnswerOptions({state, selected, options, onPick, disabled}: Prop
   const quiz = "totalAnswers" in state;
   const total = quiz ? state.totalAnswers : state.totalVotes;
   const revealed = state.phase === "revealed";
-  const results = revealed || state.phase === "locked" || (!quiz && selected !== null);
+  const results = revealed || (!quiz && selected !== null);
 
   return <div className="aud-options">{options.map((text, i) => {
     const picked = selected === i;

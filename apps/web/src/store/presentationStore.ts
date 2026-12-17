@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import type {
+  AudienceChoices,
   ErrorNoticePayload,
   PresentationSnapshot,
   PublicPresentationConfig,
@@ -13,12 +14,12 @@ function getOrCreateAudienceId(): string {
   try {
     let id = localStorage.getItem(AUDIENCE_ID_KEY);
     if (!id) {
-      id = `aud-${Math.random().toString(36).slice(2, 10)}`;
+      id = "aud-" + Array.from(crypto.getRandomValues(new Uint8Array(16))).map(v=>v.toString(16).padStart(2,"0")).join("");
       localStorage.setItem(AUDIENCE_ID_KEY, id);
     }
     return id;
   } catch {
-    return `aud-${Math.random().toString(36).slice(2, 10)}`;
+    return "aud-" + Array.from(crypto.getRandomValues(new Uint8Array(16))).map(v=>v.toString(16).padStart(2,"0")).join("");
   }
 }
 
@@ -39,6 +40,10 @@ interface PresentationStoreState {
   reactions: ReactionBurstPayload[];
   audienceId: string;
   audienceName: string;
+  participantId: string;
+  stageCanControl: boolean;
+  stageCanUnlock: boolean;
+  choices: AudienceChoices | null;
 
   setDeck: (deck: PublicPresentationConfig) => void;
   setSnapshot: (snapshot: PresentationSnapshot) => void;
@@ -59,6 +64,10 @@ export const usePresentationStore = create<PresentationStoreState>((set) => ({
   reactions: [],
   audienceId: getOrCreateAudienceId(),
   audienceName: getSavedAudienceName(),
+  participantId: "",
+  stageCanControl: false,
+  stageCanUnlock: false,
+  choices: null,
 
   setDeck: (deck) => set({ deck }),
   setSnapshot: (snapshot) => set({ snapshot }),

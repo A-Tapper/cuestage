@@ -57,6 +57,8 @@ export class QuizPlugin implements ServerInteractivePlugin<QuizExportBundle> {
     const cfg = this.configs[quizId];
     if (!cfg) return { ok: false, message: "Квиз не найден" };
 
+    if (!["open","idle","locked","revealed"].includes(phase)) return {ok:false,message:"Неизвестный этап квиза"};
+    if (phase === "open" && this.meta[quizId]?.phase === "open") return {ok:true};
     const now = Date.now();
     if (phase === "idle") {
       this.db.db.prepare("DELETE FROM quiz_answers WHERE quiz_id = ?").run(this.dbQuizId(quizId));
@@ -94,7 +96,7 @@ export class QuizPlugin implements ServerInteractivePlugin<QuizExportBundle> {
       return { ok: false, message: "Раунд квиза не открыт" };
     }
     const now = Date.now();
-    if (m.endsAt && now > m.endsAt + 1500) {
+    if (m.endsAt && now >= m.endsAt) {
       return { ok: false, message: "Время на ответ вышло" };
     }
     if (!Number.isInteger(payload.optionIndex) || payload.optionIndex < 0 || payload.optionIndex >= cfg.options.length) {
@@ -134,11 +136,34 @@ export class QuizPlugin implements ServerInteractivePlugin<QuizExportBundle> {
     return { ok: true };
   }
 
-  getStates(): Record<string, QuizState> {
-    const rows = this.db.db
-      .prepare("SELECT quiz_id, option_index, COUNT(*) as cnt FROM quiz_answers GROUP BY quiz_id, option_index")
-      .all() as { quiz_id: string; option_index: number; cnt: number }[];
+  expireDue(now = Date.now()): boolean {
+    let changed=false;
+    for(const [id, m] of Object.entries(this.meta)) {
+      if(this.configs[id] && m.phase==="open" && m.endsAt!==null && m.endsAt<=now) {
+        m.phase="locked";
+        changed=true;
+      }
+    }
+    if(changed) this.db.setKv(this.kvKey(),this.meta);
+    return changed;
+  }
 
+  choicesFor(audienceId: string): Record<string,number> {
+    const scoped=new Map(Object.keys(this.configs).map(id=>[this.dbQuizId(id),id]));
+    if(!scoped.size || !audienceId) return {};
+    const rows=this.db.db.prepare(
+      `SELECT quiz_id, option_index FROM quiz_answers WHERE audience_id=? AND quiz_id IN (${Array.from(scoped,()=>"?").join(",")})`
+    ).all(audienceId,...scoped.keys()) as { quiz_id:string; option_index:number }[];
+    return Object.fromEntries(rows.map(r=>[scoped.get(r.quiz_id)!,Number(r.option_index)]));
+  }
+
+  getStates(): Record<string, QuizState> {
+    const ids=Object.keys(this.configs).map(id=>this.dbQuizId(id));
+    if(!ids.length) return {};
+    const rows = this.db.db.prepare(
+      `SELECT quiz_id, option_index, COUNT(*) AS cnt FROM quiz_answers
+        WHERE quiz_id IN (${ids.map(()=>"?").join(",")}) GROUP BY quiz_id, option_index`
+    ).all(...ids) as { quiz_id: string; option_index:number; cnt:number }[];
     const result: Record<string, QuizState> = {};
     for (const [quizId, cfg] of Object.entries(this.configs)) {
       const dbId = this.dbQuizId(quizId);
@@ -164,8 +189,10 @@ export class QuizPlugin implements ServerInteractivePlugin<QuizExportBundle> {
     return result;
   }
 
-  getLeaderboard(): LeaderboardEntry[] {
-    const scopedIds = Object.keys(this.configs).map((id) => this.dbQuizId(id));
+  getLeaderboard(onlyRevealed = false): LeaderboardEntry[] {
+    const scopedIds = Object.keys(this.configs)
+      .filter(id => !onlyRevealed || this.meta[id]?.phase === "revealed")
+      .map((id) => this.dbQuizId(id));
     if (scopedIds.length === 0) return [];
     const placeholders = scopedIds.map(() => "?").join(", ");
     const rows = this.db.db

@@ -1,3 +1,4 @@
+import type { DesignId } from "@annual/shared";
 import { lazy, Suspense, useCallback, useEffect, useState, useRef } from "react";
 import { Navigate, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { api, defaults, message, TeamContext, type Session, type TeamUser, type Catalog } from "./api";
@@ -10,10 +11,10 @@ export function TeamGate() {
   const location = useLocation();
   const navigate = useNavigate();
   const sequence = useRef(0);
-  const [initialToken, setToken] = useState(() => {
-    const fragment = new URLSearchParams(window.location.hash.slice(1));
-    return { invite: fragment.get("invite") || "", bootstrap: fragment.get("bootstrap") || "" };
-  });
+  // A second invitation can arrive via same-tab hash navigation without a reload.
+  const fragment = new URLSearchParams(location.hash.slice(1));
+  const invite = fragment.get("invite") || "";
+  const bootstrap = fragment.get("bootstrap") || "";
   const refresh = useCallback(async () => {
     const id = ++sequence.current;
     try {
@@ -34,21 +35,16 @@ export function TeamGate() {
   const logout = useCallback(async () => {
     await api("/api/auth/logout", "POST", {});
     sequence.current++;
-    setToken({ invite: "", bootstrap: "" });
     setCatalog(defaults);
     setSession({ teamMode: true, bootstrapAvailable: false, user: null });
     navigate("/", { replace: true });
   }, [navigate]);
 
   useEffect(() => {
-    if (
-      session?.user &&
-      !initialToken.invite &&
-      (location.hash.startsWith("#invite=") || location.hash.startsWith("#bootstrap="))
-    ) {
+    if (session?.user && bootstrap && !invite) {
       navigate(location.pathname + location.search, { replace: true });
     }
-  }, [location.hash, initialToken.invite, session?.user?.login]);
+  }, [location.hash, session?.user?.login]);
   useEffect(() => {
     void refresh();
     const check = () => {
@@ -64,11 +60,14 @@ export function TeamGate() {
       window.removeEventListener("cue-expired", check);
     };
   }, [refresh]);
-  const updateUser = async (user: TeamUser) => {
+  const updateUser = async (user: TeamUser, allowed?: DesignId[]) => {
     sequence.current++;
-    setToken({ invite: "", bootstrap: "" });
-    if (user.onboarding.complete) await reloadCatalog();
-    setSession({ teamMode: true, user, bootstrapAvailable: false });
+    const latest = user.onboarding.complete ? await api<Catalog>("/api/design-packs") : undefined;
+    const enabledPackIds = latest?.enabledPackIds ?? allowed ?? session?.enabledPackIds ?? defaults.enabledPackIds;
+    if (invite || bootstrap) navigate(location.pathname + location.search, { replace: true });
+    setCatalog(latest ?? defaults);
+    setSession({ teamMode:true, user, bootstrapAvailable:false, enabledPackIds });
+    return enabledPackIds;
   };
   if (error)
     return (
@@ -79,19 +78,21 @@ export function TeamGate() {
   if (!session) return <main role="status">Открываем CueStage…</main>;
   const { teamMode, user } = session;
   const replay = location.pathname === "/demo" && !!user?.onboarding.complete;
-  const welcome = teamMode && (!user?.onboarding.complete || replay || !!initialToken.invite);
+  const welcome = teamMode && (!user?.onboarding.complete || replay || !!invite);
   const denied = location.pathname === "/admin" && user?.role !== "admin";
   return (
     <TeamContext.Provider value={{ user, teamMode, catalog, refresh, reloadCatalog, logout }}>
       <Suspense fallback={<main role="status">Открываем CueStage…</main>}>
         {welcome ? (
           <Welcome
-            session={session}
-            invite={initialToken.invite}
-            bootstrap={initialToken.bootstrap}
+            key={location.key}
+            session={replay ? {...session,enabledPackIds:catalog.enabledPackIds} : session}
+            invite={invite}
+            bootstrap={bootstrap}
             onUser={updateUser}
             replay={replay}
-            onFinish={() => navigate("/", { replace: true })}
+            onFinish={(style,unavailable) => navigate(style ? "/local?design=" + style : "/",
+              {replace:true, state:unavailable ? {unavailable:true} : null})}
           />
         ) : denied ? (
           <Navigate to="/" replace />

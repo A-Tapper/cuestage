@@ -12,6 +12,7 @@ import {
   MOOD_THEME_LIST,
   SLIDE_ARCHETYPES,
   buildDesignGuideMarkdown,
+  checkPresentation,
   localProjectSchema,
   toStudioDeck
 } from "@annual/shared";
@@ -496,6 +497,22 @@ server.registerTool(
     }
   }
 );
+
+server.registerTool("cuestage_check_project", {
+  title: "Проверить презентацию до отправки",
+  description: "Локально проверяет проект, макеты, вопросы и данные графиков без обращения к Studio. Возвращает номера слайдов и рекомендации. Не проверяет достоверность источников.",
+  inputSchema: { project: localProjectSchema }
+}, async ({project}) => {
+  const deck=toStudioDeck(project,false,true);
+  const issues=checkPresentation(deck).map(issue=>({
+    ...issue,
+    slideNumber: issue.slideId ? deck.slides.findIndex(s=>s.id===issue.slideId)+1 : undefined
+  }));
+  return okJson({
+    slides: deck.slides.length, polls: Object.keys(deck.polls).length, quizzes:Object.keys(deck.quizzes).length,
+    errors: issues.filter(i=>i.severity==="error").length, issues
+  });
+});
 
 if (clientConfig.token) {
   server.registerResource(

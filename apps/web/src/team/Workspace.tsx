@@ -1,12 +1,13 @@
+import { artworkUrl } from "../handoff/artwork";
 import { useEffect, useState } from "react";
-import { ArrowRight, ArrowUpRight, CirclePlay, Cloud, Laptop, Plus, Presentation, Trash2 } from "lucide-react";
-import { Link } from "react-router-dom";
+import { ArrowRight, ArrowUpRight, CirclePlay, Cloud, Laptop, Plus, Presentation, Search, Trash2, Upload, X } from "lucide-react";
+import { Link, useLocation } from "react-router-dom";
 import type { DeckSummary } from "@annual/shared";
 import { TeamHeader } from "./Logo";
 import { api, useTeam } from "./api";
-import { demo } from "../local/project";
+import { demo, type Project } from "../local/project";
 import { Preview } from "../local/Preview";
-import { listDrafts, removeDraft, type Summary } from "../local/storage";
+import { draft, listDrafts, removeDraft, type Summary } from "../local/storage";
 import "./workspace.css";
 
 const designDescriptions = {
@@ -21,6 +22,22 @@ function slideCount(value:number) {
   return value + (rule === "one" ? " слайд" : rule === "few" ? " слайда" : " слайдов");
 }
 
+const groups = [["all","Все"],["local","В браузере"],["studio","Studio"]] as const;
+
+function RecentPreview({login,item}:{login:string;item:Summary}) {
+  const [project,setProject] = useState<Project>();
+  useEffect(() => {
+    let mounted = true;
+    void draft(undefined,login,item.id).then(data => {
+      if (mounted) setProject(data);
+    }).catch(() => { if (mounted) setProject(undefined); });
+    return () => { mounted = false; };
+  },[login,item.id,item.updatedAt]);
+  return project?.slides.length ? <div className="ws-mini" aria-hidden="true">
+    <Preview project={project} index={0} small/>
+  </div> : <span className="ws-icon" data-local="true"><Presentation size={24}/></span>;
+}
+
 export default function Workspace() {
   const {user,catalog} = useTeam();
   const [drafts, setDrafts] = useState<Summary[]>([]);
@@ -32,6 +49,9 @@ export default function Workspace() {
   const [ready, setReady] = useState(false);
   const [limit, setLimit] = useState(6);
   const login = user?.login || "";
+  const [group,setGroup] = useState<typeof groups[number][0]>("all");
+  const [query,setQuery] = useState("");
+  const [unavailable,setUnavailable] = useState(useLocation().state?.unavailable === true);
 
   useEffect(() => {
     let active = true;
@@ -62,44 +82,71 @@ export default function Workspace() {
     ...decks.map(item => ({...item, local:false, href:"/studio/" + encodeURIComponent(item.id)})),
   ].sort((a,b) => b.updatedAt - a.updatedAt);
   const packs = catalog.packs.filter(pack => catalog.enabledPackIds.includes(pack.id));
+  const search = query.toLowerCase().trim();
+  const filtered = items.filter(item =>
+    (group === "all" || item.local === (group === "local")) &&
+    (item.title || "Без названия").toLowerCase().includes(search));
+  const empty = !!items.length && !filtered.length;
+  const reset = () => { setGroup("all"); setQuery(""); setLimit(6); };
+  const templates = packs.length > 0 && <section className="ws-design">
+    <h2>Начать с примера</h2>
+    <div>{packs.map(pack => (
+      <Link to={"/local?design=" + pack.id} key={pack.id} aria-label={"Создать копию примера в стиле «" + pack.name + "»"}>
+        <div className="ws-cover" aria-hidden="true">
+          <Preview project={{...demo,design:pack.id}} index={pack.id === "bets" ? 1 : 0} small/>
+        </div>
+        <div><h3>{pack.name}</h3><span>{designDescriptions[pack.id]}</span><ArrowUpRight size={19}/></div>
+      </Link>
+    ))}</div>
+  </section>;
   return <div className="ws-home">
     <TeamHeader/>
     <main>
       <div className="ws-title">
         <h1>Презентации</h1>
-        <div>
-          <Link to="/demo"><CirclePlay size={20}/>Пройти демо</Link>
-          <Link to="/local?new=1"><Plus size={21}/>Создать</Link>
-        </div>
+        <Link to="/demo"><CirclePlay size={19}/>Пройти демо</Link>
       </div>
-      {packs.length > 0 && <section className="ws-design">
-        <h2>Начать с примера</h2>
-        <div>{packs.map(pack => {
-          const index = pack.id === "bets" ? 1 : 0;
-          return <Link to={"/local?design=" + pack.id} key={pack.id} aria-label={"Создать копию примера в стиле «" + pack.name + "»"}>
-            <div className="ws-cover" aria-hidden="true">
-              <Preview project={{...demo,design:pack.id}} index={index} small/>
-            </div>
-            <div><h3>{pack.name}</h3><span>{designDescriptions[pack.id]}</span><ArrowUpRight size={19}/></div>
-          </Link>;
-        })}</div>
-      </section>}
+      {unavailable && <div role="status" className="ws-unavailable">
+        Выбранный стиль больше недоступен. Начните с другого примера или с пустого слайда.
+        <button onClick={() => setUnavailable(false)} aria-label="Закрыть"><X size={19}/></button>
+      </div>}
+      <nav className="ws-start" aria-label="Новая презентация">
+        <Link to="/local?new=1"><span><strong>Создать</strong>С пустого слайда</span><Plus size={34}/></Link>
+        <Link to="/local?import=1"><span><strong>Открыть файл</strong>Проект .cue.json</span><Upload size={25}/></Link>
+        <Link to="/agent"><span><strong>Начать с агентом</strong>Из ваших материалов</span><img src={artworkUrl("illus/skill")} alt=""/></Link>
+      </nav>
+      {ready && !items.length && templates}
       <section className="ws-projects">
         <div><h2>Недавние</h2><Link to="/studio">Открыть Studio<ArrowRight size={18}/></Link></div>
+        {!!items.length && <div className="ws-filters">
+          <div role="group" aria-label="Где хранится проект">
+            {groups.map(([id,label]) => <button key={id} aria-pressed={id===group}
+              onClick={() => { setGroup(id); setLimit(6); }}>{label}</button>)}
+          </div>
+          <label><Search size={18}/><input type="search" placeholder="Поиск по названию" aria-label="Поиск по названию"
+            value={query} onChange={e => {setQuery(e.target.value);setLimit(6);}}/></label>
+        </div>}
+        {empty && <div className="ws-none" role="status">
+          <p>{search ? "По этому запросу ничего не нашли." : group === "local" ?
+            "В этом браузере пока нет черновиков." : "В Studio пока нет доступных проектов."}</p>
+          <button onClick={reset}>Показать все</button>
+        </div>}
         {(localError || remoteError) && <p role="alert">Не удалось загрузить {localError && remoteError ? "проекты" :
           localError ? "локальные черновики" : "проекты Studio"}. <button onClick={() => setReload(n => n+1)}>Повторить</button></p>}
         {removeError && <p role="alert">{removeError}</p>}
         {!ready && !items.length && <p role="status">Загружаем проекты…</p>}
         {ready && !items.length && !localError && !remoteError && <div className="ws-empty">
-          <img src="/brand/illus/prep.webp" alt=""/>
+          <img src={artworkUrl("illus/prep")} alt=""/>
           <div><h3>Здесь появятся ваши проекты</h3><p>Черновики хранятся в этом браузере. Для работы с командой отправьте копию в Studio.</p></div>
         </div>}
-        <ul>{items.slice(0,limit).map(item => {
+        <ul>{filtered.slice(0,limit).map(item => {
           const title = item.title || "Без названия";
-          return <li key={item.href}>
+          const recent = item.local && item.id === drafts[0]?.id;
+          return <li key={item.href} className={recent ? "ws-recent" : undefined}>
             <Link to={item.href}>
-              <span className="ws-icon" data-local={item.local}><Presentation size={24}/></span>
-              <strong>{title}</strong>
+              {recent ? <RecentPreview key={item.id} login={login} item={item}/> :
+                <span className="ws-icon" data-local={item.local}><Presentation size={23}/></span>}
+              <div className="ws-name">{recent && <small>Продолжить работу</small>}<strong>{title}</strong></div>
               <span>{item.local ? <><Laptop size={16}/>В браузере</> : <><Cloud size={17}/>Studio</>}</span>
               <span>{slideCount(item.slidesCount)}</span>
               <time dateTime={new Date(item.updatedAt).toISOString()}>{date.format(item.updatedAt)}</time>
@@ -107,8 +154,9 @@ export default function Workspace() {
             {item.local && <button aria-label={"Удалить черновик «" + title + "»"} onClick={() => void discard(item)}><Trash2 size={17}/></button>}
           </li>;
         })}</ul>
-        {items.length > limit && <button onClick={() => setLimit(limit+12)}>Показать ещё</button>}
+        {filtered.length > limit && <button onClick={() => setLimit(limit+12)}>Показать ещё</button>}
       </section>
+      {!!items.length && !search && templates}
     </main>
   </div>;
 }

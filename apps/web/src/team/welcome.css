@@ -174,3 +174,17 @@
   .cw-login form:has(input[name=displayName]) .cw-mascot {display:none}
 }
 @media(max-height:700px){.cw-mascot {display:none}}
+.cw-switch-user {padding:14px 16px; border-radius:14px; background:#f3efff; color:#493e6f; font-size:15px; overflow-wrap:anywhere; margin-bottom:16px}
+.cw-player:has(.cw-finish) {width:min(92%,max(640px,calc(166dvh - 525px)),1120px)}
+.cw-finish {display:flex; align-items:center; justify-content:space-between; gap:22px; margin:24px 0; padding-bottom:22px; border-bottom:1px solid var(--line)}
+.cw-finish h2 {font-weight:700; font-size:23px; letter-spacing:-.025em}
+.cw-finish p {font-size:15px; color:var(--sub); margin-top:4px; text-wrap:pretty}
+.cw-finish button {flex:none}
+.cw-controls .cw-return {display:flex; gap:8px; align-items:center; font-weight:500; color:var(--violet)}
+@media(max-width:760px){
+  .cw-finish {display:block; margin:20px 0}
+  .cw-finish button {margin-top:18px; width:100%}
+  .cw-designs:has(> button:only-child) {grid-template-columns:1fr}
+  .cw-designs:has(> button:only-child) button {flex-direction:row; justify-content:center; gap:15px}
+  .cw-designs:has(> button:nth-child(2):last-child) {grid-template-columns:1fr 1fr}
+}

@@ -1,3 +1,4 @@
+import { EditorDialog } from "../local/EditorDialog";
 import { useEffect, useState } from "react";
 import type { Product, Slide } from "@annual/shared";
 import {
@@ -6,8 +7,7 @@ import {
   Plus,
   Sparkles,
   Square,
-  Wand2,
-  X
+  Wand2
 } from "lucide-react";
 import {
   AiModelPicker,
@@ -190,27 +190,8 @@ export function AiAssistModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="aurora-card w-full max-w-3xl max-h-[90vh] overflow-y-auto p-6 space-y-4 shadow-2xl">
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <div className="flex items-center gap-2 text-amber-300 text-xs font-bold uppercase tracking-wider">
-              <Sparkles className="w-4 h-4" />
-              <span>ИИ-помощник студии</span>
-            </div>
-            <h2 className="text-lg font-bold text-white mt-1">
-              Выбор модели, генерация и доработка слайдов
-            </h2>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-2 rounded-lg bg-white/5 hover:bg-white/10 text-slate-300"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
+    <EditorDialog title="ИИ-помощник" close={onClose} wide busy={loading}>
+      <div className="le-studio-tool space-y-4">
         <AiModelPicker value={aiConfig} onChange={setAiConfig} authHeaders={authHeaders} />
 
         {/* Mode Tabs */}
@@ -249,9 +230,8 @@ export function AiAssistModal({
         {tab === "improve" && currentSlide && (
           <div className="space-y-3">
             <div className="text-xs text-slate-300">
-              Активный слайд:{" "}
+              Текущий слайд ·{" "}
               <span className="text-white font-semibold">{previewSlideHeadline(currentSlide)}</span>{" "}
-              <span className="text-slate-400">({currentSlide.layout})</span>
             </div>
 
             <div className="flex flex-wrap gap-1.5">
@@ -422,6 +402,6 @@ export function AiAssistModal({
           </div>
         )}
       </div>
-    </div>
+    </EditorDialog>
   );
 }

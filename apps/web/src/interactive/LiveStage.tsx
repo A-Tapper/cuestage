@@ -1,3 +1,4 @@
+import { artworkUrl } from "../handoff/artwork";
 import type { DesignId, LeaderboardEntry, PollConfig, PollState, QuizConfig, QuizState } from "@annual/shared";
 import { Check, Trophy } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
@@ -15,7 +16,7 @@ type Props = {
 export function LiveStage({ config, state, design = "bets", joinUrl, leaderboard, seconds }: Props) {
   const quiz = "totalAnswers" in state;
   const total = quiz ? state.totalAnswers : state.totalVotes;
-  const showResults = state.phase === "revealed" || state.phase === "locked";
+  const showResults = state.phase === "revealed";
   const meta = state.phase === "idle" ? "Скоро начнём"
     : state.phase === "open" ? quiz ? seconds ? "Осталось " + seconds + " с" : "Время вышло" : "Голосование открыто"
     : state.phase === "locked" ? "Приём ответов закрыт" : "Результаты";
@@ -40,7 +41,7 @@ export function LiveStage({ config, state, design = "bets", joinUrl, leaderboard
               <b>{quiz ? String.fromCharCode(65 + i) : i+1}</b>
               <span>{option}</span>
               {correct && <Check aria-label="Правильный ответ" strokeWidth={3} />}
-              {(!quiz || showResults) && <>
+              {(showResults || (!quiz && state.phase !== "idle")) && <>
                 <small>{count}</small><strong>{pct}%</strong>
                 <div><i style={{width:pct+"%"}} /></div>
               </>}
@@ -60,7 +61,7 @@ export function LiveStage({ config, state, design = "bets", joinUrl, leaderboard
             <h3>Участвуйте с телефона</h3>
             <QRCodeSVG value={joinUrl} size={260} level="M" fgColor="#1f1b2e" title="Войти по QR-коду" />
             <span>{joinUrl.replace(/^https?:\/\//, "")}</span>
-          </div> : <img src="/brand/spot/question.webp" alt="" />}
+          </div> : <img src={artworkUrl("spot/question")} alt="" />}
       </aside>
     </div>
   </div>;

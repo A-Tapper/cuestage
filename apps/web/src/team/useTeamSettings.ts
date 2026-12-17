@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from "react";
+import type { Definition } from "./PresetCheck";
 import { useLocation } from "react-router-dom";
 import type { DesignId, DesignLayout } from "@annual/shared";
 import { api, useTeam, type TeamUser, message, inviteUrl, downloadFile } from "./api";
@@ -10,11 +11,14 @@ export function useTeamSettings() {
   const [users, setUsers] = useState<TeamUser[]>([]);
   const [invite, setInvite] = useState<{ login: string; url: string } | null>(null);
   const [token, setToken] = useState("");
+  const [loading,setLoading] = useState(false);
+  const [revision,setRevision] = useState(0);
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const clearInvite = () => setInvite(null);
+  const clearError = () => setError("");
   const clearToken = () => setToken("");
   function update(entry: TeamUser) {
     setUsers((prev) =>
@@ -30,18 +34,19 @@ export function useTeamSettings() {
     setError("");
     setNotice("");
     if (user?.role === "admin" && pathname === "/admin") {
+      setLoading(true);
       api<{ users: TeamUser[] }>("/api/admin/users")
         .then((data) => {
           if (active) setUsers(data.users);
         })
         .catch((e) => {
           if (active) setError(message(e));
-        });
+        }).finally(() => { if (active) setLoading(false); });
     }
     return () => {
       active = false;
     };
-  }, [pathname, user?.login]);
+  }, [pathname, user?.login,revision]);
   async function act(fn: () => Promise<void>, result: string) {
     if (lock.current) return false;
     lock.current = true;
@@ -53,7 +58,7 @@ export function useTeamSettings() {
       setNotice(result);
       return true;
     } catch (e) {
-      setError(message(e));
+      setError(e instanceof TypeError ? "Сервер недоступен. Проверьте подключение и попробуйте ещё раз." : message(e));
       return false;
     } finally {
       lock.current = false;
@@ -126,28 +131,24 @@ export function useTeamSettings() {
       "templates.json",
     );
   };
-  const importPresets = (file: File) =>
+  const importPresets = (presets: Definition[]) =>
     act(async () => {
-      if (file.size > 65536) throw new Error("Размер файла с макетами не должен превышать 64 КБ");
-      let data;
-      try {
-        data = JSON.parse(await file.text());
-      } catch {
-        throw new Error("Проверьте формат JSON или скачайте пример");
-      }
-      await api("/api/admin/design-presets/import", "POST", data);
+      await api("/api/admin/design-presets/import", "POST", {format:"cuestage-presets-1",presets});
       await reloadCatalog();
     }, "Макеты добавлены в каталог команды");
   return {
     user,
     catalog,
     users,
+    loading,
+    refreshUsers:() => setRevision(n => n+1),
     busy,
     error,
     notice,
     invite,
     token,
     clearInvite,
+    clearError,
     clearToken,
     issue,
     renew,

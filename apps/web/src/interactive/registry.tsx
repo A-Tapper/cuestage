@@ -1,3 +1,4 @@
+import { audienceLink, needsLocalViewer } from "./audienceLink";
 import type { InteractiveSnapshot, PublicPresentationConfig, Slide } from "@annual/shared";
 import { PollStageWidget } from "./modules/poll/PollStageWidget";
 import { PollAudienceWidget } from "./modules/poll/PollAudienceWidget";
@@ -11,8 +12,8 @@ export function renderInteractiveStage(
   deck: PublicPresentationConfig,
   interactive: InteractiveSnapshot
 ) {
-  const base = deck.publicUrl || (typeof window !== "undefined" ? window.location.origin : "");
-  const joinUrl = deck.id ? base.replace(/\/$/, "") + "/join/" + encodeURIComponent(deck.id) : undefined;
+  const url = audienceLink(deck);
+  const joinUrl = deck.id && !needsLocalViewer(url) ? url : undefined;
   if (slide.data.interactiveType === "poll") {
     const cfg = deck.polls[slide.data.interactiveId];
     const st = interactive.polls[slide.data.interactiveId];
@@ -35,44 +36,21 @@ export function renderInteractiveStage(
 
 export function renderActiveAudienceInteractive(
   deck: PublicPresentationConfig,
-  interactive: InteractiveSnapshot
+  interactive: InteractiveSnapshot,
+  slide?: Slide,
 ) {
-  // Prioritize any currently open quiz or poll, else fall back to slide's active interactive
-  const openQuiz = Object.values(interactive.quizzes).find((q) => q.phase === "open");
-  if (openQuiz && deck.quizzes[openQuiz.id]) {
-    return (
-      <QuizAudienceWidget
-        config={deck.quizzes[openQuiz.id]}
-        state={openQuiz}
-        leaderboard={interactive.leaderboard}
-      />
-    );
+  const { quizzes, polls, leaderboard } = interactive;
+  const current = slide?.layout === "interactive" ? slide.data : null;
+  const quizId = current?.interactiveType === "quiz" ? current.interactiveId : interactive.activeQuizId;
+  const pollId = current?.interactiveType === "poll" ? current.interactiveId : interactive.activePollId;
+  const quiz = quizId && quizzes[quizId];
+  const poll = pollId && polls[pollId];
+  if (quiz && deck.quizzes[quiz.id] && (current?.interactiveType === "quiz" || (!current && quiz.phase === "open"))) {
+    return <QuizAudienceWidget key={quiz.id + ":" + quiz.startedAt} config={deck.quizzes[quiz.id]} state={quiz} leaderboard={leaderboard} />;
   }
-
-  const openPoll = Object.values(interactive.polls).find((p) => p.phase === "open");
-  if (openPoll && deck.polls[openPoll.id]) {
-    return <PollAudienceWidget config={deck.polls[openPoll.id]} state={openPoll} />;
+  if (poll && deck.polls[poll.id] && (current?.interactiveType === "poll" || (!current && poll.phase === "open"))) {
+    return <PollAudienceWidget key={poll.id + ":" + (poll.phase === "idle")} config={deck.polls[poll.id]} state={poll} />;
   }
-
-  if (interactive.activeQuizId && deck.quizzes[interactive.activeQuizId] && interactive.quizzes[interactive.activeQuizId]) {
-    return (
-      <QuizAudienceWidget
-        config={deck.quizzes[interactive.activeQuizId]}
-        state={interactive.quizzes[interactive.activeQuizId]}
-        leaderboard={interactive.leaderboard}
-      />
-    );
-  }
-
-  if (interactive.activePollId && deck.polls[interactive.activePollId] && interactive.polls[interactive.activePollId]) {
-    return (
-      <PollAudienceWidget
-        config={deck.polls[interactive.activePollId]}
-        state={interactive.polls[interactive.activePollId]}
-      />
-    );
-  }
-
   return null;
 }
 
@@ -85,21 +63,12 @@ export function renderDirectorInteractiveControls(
     if (slide.data.interactiveType === "poll") {
       const cfg = deck.polls[slide.data.interactiveId];
       const st = interactive.polls[slide.data.interactiveId];
-      if (cfg && st) return <PollDirectorControls config={cfg} state={st} />;
+      if (cfg && st) return <PollDirectorControls key={st.id} state={st} />;
     } else {
       const cfg = deck.quizzes[slide.data.interactiveId];
       const st = interactive.quizzes[slide.data.interactiveId];
-      if (cfg && st) return <QuizDirectorControls config={cfg} state={st} />;
+      if (cfg && st) return <QuizDirectorControls key={st.id} config={cfg} state={st} />;
     }
-  }
-
-  if (interactive.activePollId && deck.polls[interactive.activePollId] && interactive.polls[interactive.activePollId]) {
-    return (
-      <PollDirectorControls
-        config={deck.polls[interactive.activePollId]}
-        state={interactive.polls[interactive.activePollId]}
-      />
-    );
   }
 
   return null;

@@ -1,235 +1,143 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Navigate, useParams } from "react-router-dom";
-import { Clock, Keyboard, Maximize2, Minimize2, ShieldAlert } from "lucide-react";
-import { connectPresentationSocket, getSocket } from "../app/socketClient";
-import { StageCanvas } from "../design-system/StageCanvas";
-import { QaStageOverlay } from "../interactive/modules/qa/QaStageOverlay";
-import { ReactionsOverlay } from "../interactive/modules/reactions/ReactionsOverlay";
+import { Clock, Keyboard, Maximize2, Minimize2, Monitor, RefreshCw, Scan, X } from "lucide-react";
+import { getSocket } from "../app/socketClient";
+import { ShowScreen } from "../interactive/ShowScreen";
+import { readPin, savePin, useRoom } from "../interactive/useRoom";
 import { AssetPreloader } from "../slides/AssetPreloader";
-import { SlideRenderer } from "../slides/SlideRenderer";
-import { loadDeckConfig, usePresentationStore } from "../store/presentationStore";
-
-const DIRECTOR_PIN_STORAGE = "annual_director_pin";
+import { usePresentationStore } from "../store/presentationStore";
+import { Logo } from "../team/Logo";
 
 export function StageView() {
   const { deckId } = useParams<{ deckId?: string }>();
-  const deck = usePresentationStore((s) => s.deck);
-  const snapshot = usePresentationStore((s) => s.snapshot);
-  const connected = usePresentationStore((s) => s.connected);
+  const [pin, setPin] = useState("");
+  const {deck, snapshot, ready, phase, error, notice, retry} = useRoom({deckId, role:"stage", pin});
+  const permitted = usePresentationStore(s => s.stageCanControl);
+  const canUnlock = usePresentationStore(s => s.stageCanUnlock);
+  const [safe, setSafe] = useState(false);
+  const [timer, setTimer] = useState(false);
+  const [keys, setKeys] = useState(false);
+  const [idle, setIdle] = useState(false);
+  const [fullscreen, setFullscreen] = useState(false);
+  const [alert, setAlert] = useState("");
+  const [remaining, setRemaining] = useState(480);
+  const container = useRef<HTMLDivElement>(null);
+  const current = snapshot && deck?.slides[snapshot.currentSlideIndex];
+  const product = deck?.products.find(p => p.id === current?.productId);
+  const duration = product?.slotDurationSec ?? 480;
+  const intro = snapshot?.curtainOpen === false;
 
-  const [showZoomSafe, setShowZoomSafe] = useState(false);
-  const [showTimer, setShowTimer] = useState(false);
-  const [failsafeEnabled, setFailsafeEnabled] = useState(false);
-  const [cursorIdle, setCursorIdle] = useState(false);
-  const [isFullscreen, setIsFullscreen] = useState(false);
-  const [slotRemainingSec, setSlotRemainingSec] = useState(480);
-  const containerRef = useRef<HTMLDivElement>(null);
-
+  useEffect(() => setRemaining(duration), [product?.id, duration]);
   useEffect(() => {
-    if (!deckId) return;
-    loadDeckConfig(deckId).catch(() => {});
-  }, [deckId]);
-
-  useEffect(() => {
-    if (!deckId) return;
-    let savedPin: string | undefined;
-    if (failsafeEnabled) {
-      try {
-        savedPin = sessionStorage.getItem(DIRECTOR_PIN_STORAGE) || undefined;
-      } catch {
-        savedPin = undefined;
-      }
-      if (!savedPin) {
-        const entered = window.prompt("Введите PIN режиссёра для локального управления с клавиатуры (по умолчанию 2026):");
-        if (entered) {
-          savedPin = entered.trim();
-          try {
-            sessionStorage.setItem(DIRECTOR_PIN_STORAGE, savedPin);
-          } catch {
-            // ignore
-          }
-        } else {
-          setFailsafeEnabled(false);
-          return;
-        }
-      }
-    }
-    const disconnect = connectPresentationSocket({ role: "stage", deckId, pin: savedPin });
-    return disconnect;
-  }, [deckId, failsafeEnabled]);
-
-  if (!deckId) {
-    return <Navigate to="/studio" replace />;
-  }
-
-  const currentSlide = deck && snapshot ? deck.slides[snapshot.currentSlideIndex] : undefined;
-  const currentProductId = currentSlide?.productId ?? null;
-  const currentProduct = currentProductId && deck
-    ? deck.products.find((p) => p.id === currentProductId)
-    : undefined;
-  const slotTotalSec = currentProduct?.slotDurationSec ?? 480;
-
-  useEffect(() => {
-    setSlotRemainingSec(slotTotalSec);
-  }, [currentProductId, slotTotalSec]);
-
-  useEffect(() => {
-    if (!showTimer) return;
-    const id = window.setInterval(() => setSlotRemainingSec((s) => s - 1), 1000);
+    if (!timer || !ready) return;
+    const id = window.setInterval(() => setRemaining(n => n - 1), 1000);
     return () => window.clearInterval(id);
-  }, [showTimer]);
+  }, [timer, ready]);
 
   useEffect(() => {
-    let timer: number | null = null;
-    const wake = () => {
-      setCursorIdle(false);
-      if (timer) window.clearTimeout(timer);
-      timer = window.setTimeout(() => setCursorIdle(true), 2800);
-    };
+    if (!ready) return;
+    if (keys && !permitted) {
+      setKeys(false);
+      setAlert("Управление со сцены недоступно. Проверьте права или PIN.");
+      savePin("");
+    }
+    let timeout: number;
+    function wake() {
+      setIdle(false);
+      window.clearTimeout(timeout);
+      timeout = window.setTimeout(() => setIdle(true), 2700);
+    }
     wake();
-    window.addEventListener("mousemove", wake);
+    window.addEventListener("pointermove", wake);
+    window.addEventListener("pointerdown", wake);
     return () => {
-      window.removeEventListener("mousemove", wake);
-      if (timer) window.clearTimeout(timer);
+      window.removeEventListener("pointermove", wake);
+      window.removeEventListener("pointerdown", wake);
+      window.clearTimeout(timeout);
     };
+  }, [keys, permitted, ready]);
+
+  const toggleFullscreen = useCallback(async () => {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else await container.current?.requestFullscreen();
+    } catch {
+      setAlert("В этом браузере нельзя включить полноэкранный режим.");
+    }
   }, []);
 
-  const toggleFullscreen = () => {
-    if (!document.fullscreenElement) {
-      containerRef.current?.requestFullscreen().catch(() => {});
-    } else {
-      document.exitFullscreen().catch(() => {});
-    }
-  };
-
   useEffect(() => {
-    const onFs = () => setIsFullscreen(Boolean(document.fullscreenElement));
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "z" || e.key === "Z" || e.key === "я" || e.key === "Я") {
-        setShowZoomSafe((v) => !v);
-      } else if (e.key === "f" || e.key === "F" || e.key === "а" || e.key === "А") {
-        toggleFullscreen();
-      } else if (e.key === "t" || e.key === "T" || e.key === "е" || e.key === "Е") {
-        setShowTimer((v) => !v);
-      } else if (failsafeEnabled) {
-        if (e.key === "ArrowRight" || e.key === " ") {
+    const changed = () => setFullscreen(!!document.fullscreenElement);
+    function onKey(e: KeyboardEvent) {
+      if (!ready || e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
+      if (e.code === "KeyZ") setSafe(v => !v);
+      else if (e.code === "KeyF") void toggleFullscreen();
+      else if (e.code === "KeyT") setTimer(v => !v);
+      else if (keys && permitted && getSocket()?.connected) {
+        if (e.code === "Space" && e.target instanceof HTMLButtonElement) return;
+        if (["ArrowRight", "Space", "PageDown"].includes(e.code)) {
           e.preventDefault();
-          getSocket()?.emit("step:next");
-        } else if (e.key === "ArrowLeft") {
+          if (intro) getSocket()?.emit("curtain:setOpen", {open:true});
+          else getSocket()?.emit("step:next");
+        } else if (["ArrowLeft", "PageUp"].includes(e.code)) {
           e.preventDefault();
           getSocket()?.emit("step:prev");
         }
       }
-    };
-    document.addEventListener("fullscreenchange", onFs);
+    }
+    document.addEventListener("fullscreenchange", changed);
     window.addEventListener("keydown", onKey);
     return () => {
-      document.removeEventListener("fullscreenchange", onFs);
+      document.removeEventListener("fullscreenchange", changed);
       window.removeEventListener("keydown", onKey);
     };
-  }, [failsafeEnabled]);
+  }, [keys, permitted, ready, toggleFullscreen, intro]);
 
-  if (!deck || !snapshot) {
-    return (
-      <div className="min-h-screen bg-black flex items-center justify-center text-slate-300 text-sm">
-        Подключение экрана показа к эфиру...
-      </div>
-    );
+  if (!deckId) return <Navigate to="/studio" replace />;
+  if (!deck || !snapshot || phase === "denied" || phase === "waiting") {
+    return <main className="show-gate"><div role="status">
+      <Logo/>
+      <h1>{phase === "denied" ? "Нет доступа к экрану" : phase === "waiting" ? "Ждём начала эфира" :
+        phase === "offline" ? "Потеряна связь" : "Подключаем экран…"}</h1>
+      {phase !== "connecting" && <>
+        <p>{phase === "denied" ? error : "Проверьте ссылку и подключение. Повторим попытку автоматически."}</p>
+        <button onClick={retry}><RefreshCw size={17}/>Подключиться снова</button>
+      </>}
+    </div></main>;
   }
-
-  const featuredQuestion = snapshot.interactive.featuredQaId
-    ? snapshot.interactive.qa.find((q) => q.id === snapshot.interactive.featuredQaId && !q.hidden)
-    : undefined;
-
-  return (
-    <div
-      ref={containerRef}
-      className={`min-h-screen w-full bg-black flex items-center justify-center relative overflow-hidden ${
-        cursorIdle ? "cursor-none" : ""
-      }`}
-    >
-      <div className="w-full max-w-[177.78vh] mx-auto relative">
-        <StageCanvas
-          deck={deck}
-          snapshot={snapshot}
-          showZoomSafe={showZoomSafe}
-          slotRemainingSec={showTimer ? slotRemainingSec : null}
-          qaOverlay={
-            featuredQuestion ? (
-              <QaStageOverlay question={featuredQuestion} products={deck.products} />
-            ) : undefined
-          }
-        >
-          <SlideRenderer deck={deck} snapshot={snapshot} />
-          <ReactionsOverlay />
-        </StageCanvas>
-        <AssetPreloader slides={deck.slides} currentIndex={snapshot.currentSlideIndex} />
-      </div>
-
-      {/* Discrete hover controls for Zoom operator */}
-      <div
-        className={`fixed bottom-4 left-4 z-50 flex flex-wrap items-center gap-2 transition-opacity duration-300 ${
-          cursorIdle ? "opacity-0 pointer-events-none" : "opacity-90 hover:opacity-100"
-        }`}
-      >
-        <span
-          className={`px-2.5 py-1.5 rounded-lg text-xs font-medium border backdrop-blur-md ${
-            connected
-              ? "bg-black/75 border-emerald-500/40 text-emerald-300"
-              : "bg-black/75 border-rose-500/40 text-rose-300"
-          }`}
-        >
-          {connected ? "● Эфир подключён" : "○ Переподключение..."}
-        </span>
-
-        <button
-          type="button"
-          onClick={() => setShowZoomSafe((v) => !v)}
-          className={`px-3 py-1.5 rounded-lg text-xs font-medium border backdrop-blur-md inline-flex items-center gap-1.5 transition ${
-            showZoomSafe
-              ? "bg-amber-500/25 border-amber-400 text-amber-200"
-              : "bg-black/75 border-white/15 text-slate-200 hover:bg-white/10"
-          }`}
-        >
-          <ShieldAlert className="w-3.5 h-3.5" />
-          Zoom Safe Area (Z)
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setShowTimer((v) => !v)}
-          className={`px-3 py-1.5 rounded-lg text-xs font-medium border backdrop-blur-md inline-flex items-center gap-1.5 transition ${
-            showTimer
-              ? "bg-amber-500/25 border-amber-400 text-amber-200"
-              : "bg-black/75 border-white/15 text-slate-200 hover:bg-white/10"
-          }`}
-        >
-          <Clock className="w-3.5 h-3.5" />
-          Таймер (T)
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setFailsafeEnabled((v) => !v)}
-          className={`px-3 py-1.5 rounded-lg text-xs font-medium border backdrop-blur-md inline-flex items-center gap-1.5 transition ${
-            failsafeEnabled
-              ? "bg-emerald-500/25 border-emerald-400 text-emerald-200"
-              : "bg-black/75 border-white/15 text-slate-200 hover:bg-white/10"
-          }`}
-        >
-          <Keyboard className="w-3.5 h-3.5" />
-          {failsafeEnabled ? "Клавиатура активна" : "Резерв с клавиатуры"}
-        </button>
-
-        <button
-          type="button"
-          onClick={toggleFullscreen}
-          className="px-3 py-1.5 rounded-lg text-xs font-medium border border-white/15 bg-black/75 text-slate-200 hover:bg-white/10 backdrop-blur-md inline-flex items-center gap-1.5 transition"
-        >
-          {isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
-          {isFullscreen ? "Выйти (F)" : "Полный экран (F)"}
-        </button>
-      </div>
+  const time = Math.abs(remaining);
+  const message = !ready ? "Связь прервалась. Восстанавливаем показ…" : alert || notice?.message;
+  return <div ref={container} className="show-page" data-idle={idle && !message}>
+    <div className="show-window">
+      <ShowScreen deck={deck} snapshot={snapshot} safe={safe}/>
+      <AssetPreloader slides={deck.slides} currentIndex={snapshot.currentSlideIndex}/>
     </div>
-  );
+    {message && <div className="show-alert" role="alert">{message}
+      {!ready ? <button onClick={retry}>Повторить</button> : alert && <button onClick={()=>setAlert("")} aria-label="Закрыть"><X size={16}/></button>}
+    </div>}
+    {timer && <div className="show-timer" data-late={remaining < 0}>
+      {remaining < 0 ? "−" : ""}{String(Math.floor(time / 60)).padStart(2, "0")}:{String(time % 60).padStart(2, "0")}
+    </div>}
+    <div className="show-toolbar" role="toolbar" aria-label="Экран показа"
+      onClick={e => {if (e.detail > 0) (e.target as HTMLElement).closest("button")?.blur();}}>
+      <span data-live={ready && snapshot.broadcastLive}><Monitor/>{!ready ? "Нет связи" : snapshot.broadcastLive ? "В эфире" : "Репетиция"}</span>
+      <button aria-pressed={safe} onClick={()=>setSafe(v=>!v)}><Scan/>Зона Zoom <kbd>Z</kbd></button>
+      <button aria-pressed={timer} onClick={()=>setTimer(v=>!v)}><Clock/>Таймер <kbd>T</kbd></button>
+      {(permitted || canUnlock) && <button disabled={!ready} aria-pressed={keys && permitted}
+        title="Листать стрелками или пробелом" onClick={() => {
+          if (!permitted && !keys) {
+            const value = readPin() || window.prompt("Введите PIN ведущего для управления со сцены")?.trim();
+            if (!value) return;
+            savePin(value);
+            if (value === pin) retry();
+            setPin(value);
+          }
+          setKeys(v=>!v);
+        }}><Keyboard/>{keys ? "Листайте стрелками" : "Клавиатура"}</button>}
+      {permitted && !snapshot.curtainOpen && <button onClick={()=>getSocket()?.connected && getSocket()?.emit("curtain:setOpen",{open:true})}>Показать слайд</button>}
+      {document.fullscreenEnabled && <button onClick={toggleFullscreen}>
+        {fullscreen ? <Minimize2/> : <Maximize2/>}{fullscreen ? "Выйти" : "Полный экран"} <kbd>F</kbd>
+      </button>}
+    </div>
+  </div>;
 }

@@ -126,6 +126,7 @@ export class BroadcastManager {
   stopBroadcast(deckId: string): BroadcastRoom | null {
     const room = this.getOrCreateRoom(deckId);
     if (!room) return null;
+    room.interactive.lockOthers();
     room.isLive = false;
     room.startedAt = null;
     this.persistMeta(deckId, room);

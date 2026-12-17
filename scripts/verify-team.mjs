@@ -74,9 +74,87 @@ const project = {
       items: [],
       designLayout: "cover",
     },
+    {id:"quiz",kind:"question",title:"На сколько выросла конверсия?",choices:["На 5 п. п.","На 25 п. п."],correct:0,notes:"",comment:""},
+    {id:"poll",kind:"question",title:"Как вам формат?",choices:["Удобно","Есть вопросы"],correct:null,notes:"",comment:""},
   ],
 };
 const password = randomBytes(24).toString("base64url");
+
+function waitEvent(client,event,test=()=>true) {
+  return new Promise((resolve,reject)=>{
+    function listener(value){
+      if(!test(value)) return;
+      cleanup();
+      resolve(value);
+    }
+    function cleanup(){clearTimeout(timeout); client.off(event,listener)}
+    const timeout=setTimeout(()=>{cleanup(); reject(new Error("Timeout waiting for "+event+" "+test.toString()))},4000);
+    client.on(event,listener);
+  });
+}
+
+async function verifyRoom(openSocket, deckId, director) {
+  const quizId="activity-quiz";
+  const pollId="activity-poll";
+  const auth={role:"audience", deckId,name:"Анна",audienceId:"personal-test-browser"};
+  const first=openSocket(auth);
+  const access=await waitEvent(first,"session:access");
+  assert.equal(access.stageCanControl,false);
+  assert.notEqual(access.participantId,auth.audienceId);
+  const stage=openSocket({role:"stage",deckId});
+  assert.equal((await waitEvent(stage,"session:access")).stageCanControl,false);
+  const opened=waitEvent(first,"session:snapshot",s=>s.interactive.quizzes[quizId]?.phase==="open");
+  director.emit("quiz:setPhase",{quizId,phase:"open"});
+  assert.equal((await opened).broadcastLive,true);
+  const choice=waitEvent(first,"audience:choices",c=>c.quizzes[quizId]===0);
+  const counted=waitEvent(first,"session:snapshot",s=>s.interactive.quizzes[quizId].totalAnswers===1);
+  const reply=await first.timeout(3000).emitWithAck("quiz:answer",{...auth,quizId,optionIndex:0});
+  assert.equal(reply.ok,true);
+  await choice;
+  const beforeReveal=(await counted).interactive;
+  assert.equal(beforeReveal.quizzes[quizId].correctIndex,undefined);
+  assert.deepEqual(beforeReveal.leaderboard,[]);
+  first.disconnect();
+  const member=openSocket(auth);
+  const restored=await waitEvent(member,"audience:choices");
+  assert.equal(restored.quizzes[quizId],0);
+  const duplicate=await member.timeout(3000).emitWithAck("quiz:answer",{...auth,quizId,optionIndex:1});
+  assert.equal(duplicate.ok,false);
+  const reveal=waitEvent(member,"session:snapshot",s=>s.interactive.quizzes[quizId].phase==="revealed");
+  director.emit("quiz:setPhase",{quizId,phase:"revealed"});
+  const after=(await reveal).interactive;
+  assert.equal(after.quizzes[quizId].correctIndex,0);
+  assert.equal(after.leaderboard[0].audienceId,access.participantId);
+  const poll=waitEvent(member,"session:snapshot",s=>s.interactive.polls[pollId].phase==="open");
+  director.emit("poll:setPhase",{pollId,phase:"open"});
+  await poll;
+  for(const optionIndex of [0,1]){
+    const saved=waitEvent(member,"audience:choices",c=>c.polls[pollId]===optionIndex);
+    const result=await member.timeout(3000).emitWithAck("poll:vote",{...auth,pollId,optionIndex});
+    assert.equal(result.ok,true);
+    await saved;
+  }
+  const question=waitEvent(director,"session:snapshot",s=>s.interactive.qa.length===1);
+  const submitted=await member.timeout(3000).emitWithAck("qa:submit",{text:"Какая база сравнения?",productId:null,author:auth.name,audienceId:auth.audienceId});
+  assert.equal(submitted.ok,true);
+  const panel=(await question).interactive;
+  assert.deepEqual(panel.polls[pollId].counts,[0,1]);
+  const questionId=panel.qa[0].id;
+  const feature=waitEvent(stage,"session:snapshot",s=>s.interactive.featuredQaId===questionId);
+  director.emit("qa:feature",{questionId});
+  await feature;
+  const hidden=waitEvent(stage,"session:snapshot",s=>!s.interactive.featuredQaId);
+  director.emit("qa:hide",{questionId,hidden:true});
+  assert.deepEqual((await hidden).interactive.qa,[]);
+  const reset=waitEvent(member,"audience:choices",c=>c.quizzes[quizId]===undefined);
+  director.emit("quiz:setPhase",{quizId,phase:"idle"});
+  await reset;
+  const cleared=waitEvent(member,"audience:choices",c=>c.polls[pollId]===undefined);
+  director.emit("poll:setPhase",{pollId,phase:"idle"});
+  await cleared;
+  member.disconnect();
+  stage.disconnect();
+}
 
 async function onboard(cookie) {
   for (const step of [1, 2, 3]) {
@@ -95,6 +173,7 @@ try {
   await post("/api/auth/bootstrap", 403, bootstrap, { headers: { Origin: "https://another.example" } });
   const admin = await post("/api/auth/bootstrap", 200, bootstrap);
   assert.equal(admin.data.user.login, "owner");
+  assert.ok(admin.data.enabledPackIds.includes("bets"));
   assert.match(admin.cookie, /HttpOnly/);
   assert.match(admin.cookie, /SameSite=Strict/);
   const adminCookie = admin.cookie.split(";")[0];
@@ -115,6 +194,7 @@ try {
   const memberSpec = { login: "Maker", displayName: "Участник", role: "member" };
   const adminAuth = { cookie: adminCookie };
   const invitation = await post("/api/admin/users", 200, memberSpec, adminAuth);
+  assert.ok(invitation.data.user.inviteExpiresAt > Date.now());
   const replacement = await post("/api/admin/users/maker/invite", 200, {}, adminAuth);
   await post("/api/auth/accept", 403, { token: invitation.data.token, password });
   const member = await post("/api/auth/accept", 200, { token: replacement.data.token, password });
@@ -126,7 +206,13 @@ try {
   await api("/api/admin/users", 403, memberAuth);
   const actorSocket = openSocket({ role: "studio", login: "owner" }, { Cookie: memberCookie });
   await once(actorSocket, "connect", { signal: AbortSignal.timeout(5000) });
+  const old = (await post("/api/auth/mcp-token",200,{},memberAuth)).data.token;
+  await api("/api/design-packs",200,{bearer:old});
   const token = (await post("/api/auth/mcp-token", 200, {}, memberAuth)).data.token;
+  await api("/api/design-packs",401,{bearer:old});
+  const fresh=(await api("/api/auth/session",200,memberAuth)).data.user;
+  assert.ok(fresh.mcpTokenCreatedAt>0);
+  assert.equal(fresh.mcpLastUsedAt,null);
   await api("/api/admin/users", 401, { bearer: token });
   assert.equal((await api("/api/auth/session", 200, memberAuth)).data.user.hasMcpToken, true);
 
@@ -166,7 +252,10 @@ try {
       if (name === "mcp")
         await writeFile(path.join(dir, "server.mjs"), await zip.file("server.mjs").async("nodebuffer"));
       if (name === "brand") assert.ok(zip.file("start.py") && zip.file("editor/index.html"));
-      if (name === "skill") assert.ok(zip.file("cuestage/SKILL.md"));
+      if (name === "skill") {
+        assert.ok(zip.file("cuestage/SKILL.md"));
+        assert.ok(zip.file("install.py"));
+      }
     }
   }
 
@@ -184,7 +273,17 @@ try {
     return JSON.parse(res.content[0].text);
   }
 
+  const check=await tool("cuestage_check_project",{project});
+  assert.equal(check.errors,0);
+  assert.equal(check.polls,1);
+  assert.equal(check.quizzes,1);
+  const invalid=structuredClone(project);
+  invalid.slides[1].choices=["A","a"];
+  const issues=await tool("cuestage_check_project",{project:invalid});
+  assert.equal(issues.errors,1);
+  assert.equal(issues.issues[0].slideNumber,2);
   const packs = await tool("cuestage_get_style_packs");
+  assert.ok((await api("/api/auth/session",200,memberAuth)).data.user.mcpLastUsedAt>=fresh.mcpTokenCreatedAt);
   assert.ok(packs.packs.some((pack) => pack.id === "brand" && pack.version));
   await tool("cuestage_publish_local_project", { project, requestId: "test-confirm" }, true);
   const args = { project, requestId: "test-publish", confirm: true, includeNotes: true };
@@ -192,6 +291,14 @@ try {
   const again = await tool("cuestage_publish_local_project", args);
   const deckId = publication.deck.id;
   assert.equal(again.deck.id, deckId);
+  // The system administrator has no implicit access to another author's private deck.
+  const adminList = await api("/api/studio/decks", 200, adminAuth);
+  assert.ok(!adminList.data.decks.some(d => d.id === deckId));
+  await api(`/api/studio/decks/${deckId}/version`, 403, adminAuth);
+  await api(`/api/decks/${deckId}/public`, 404, adminAuth);
+  const uninvited = openSocket({ role: "director", deckId }, { Cookie: adminCookie });
+  await once(uninvited, "connect_error", { signal: AbortSignal.timeout(5000) });
+  uninvited.close();
   await tool("cuestage_publish_local_project", { ...args, includeNotes: false }, true);
   const version = await tool("cuestage_get_deck_version", { deckId });
   assert.ok(version.version > 0);
@@ -218,6 +325,7 @@ try {
   const audience = openSocket({ role: "audience", deckId, name: "Зритель" });
   const [viewerDeck] = await once(audience, "deck:updated", { signal: AbortSignal.timeout(5000) });
   assert.equal(viewerDeck.slides[0].speakerNotes, "");
+  await verifyRoom(openSocket,deckId,director);
   const viewerLeft = once(audience, "disconnect", { signal: AbortSignal.timeout(5000) });
   await post(`/api/studio/decks/${deckId}/broadcast/stop`, 200, {}, memberAuth);
   await viewerLeft;

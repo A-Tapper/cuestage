@@ -73,12 +73,7 @@
 .ts-hero div {max-width:520px}
 .ts-hero img {height:180px; width:24%; object-fit:contain}
 .ts-agent section {margin-top:40px}
-.ts-downloads {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:20px; margin-top:20px}
-.ts-downloads > div,.ts-key {padding:24px; border-radius:18px; border:1px solid var(--line)}
-.ts-downloads > div {display:flex; flex-direction:column; align-items:start}
-.ts-downloads > div > svg,.ts-key > svg {color:var(--v); margin-bottom:14px}
-.ts-downloads p {font-size:15px; margin-bottom:20px}
-.ts-downloads .ts-btn {margin-top:auto}
+.ts-key {padding:24px; border-radius:18px; border:1px solid var(--line)}
 .ts-key {margin-top:20px}
 .ts-key > svg {margin-bottom:0}
 .ts-key .ts-row {margin-left:auto}
@@ -114,7 +109,6 @@
   .ts-tools .ts-row {gap:8px}
   .ts-tools .ts-text {width:100%; justify-content:start}
   .ts-tools .ts-btn {flex:1; padding:10px; min-width:128px}
-  .ts-downloads {grid-template-columns:1fr; gap:14px}
   .ts-key {flex-wrap:wrap; padding:16px}
   .ts-key .ts-row {width:100%; justify-content:space-between}
   .ts-hero {position:relative; padding:24px 20px}
@@ -127,4 +121,44 @@
   position:fixed; z-index:40; bottom:24px; left:50%; transform:translateX(-50%); padding:13px 20px;
   background:#28243b; color:#fff; box-shadow:0 8px 24px #1e193533; width:max-content; max-width:90vw;
   border-radius:14px; font-size:15px; pointer-events:none;
+}
+.ts-agent .ts-switch {margin-top:16px}
+.ts-steps {counter-reset:agent}
+.ts-agent .ts-steps section {margin-top:0; padding:0 0 32px 58px; position:relative; counter-increment:agent}
+.ts-steps section:before {
+  content:counter(agent); position:absolute; top:-3px; left:0; width:38px; height:38px;
+  border-radius:50%; display:grid; place-items:center; background:#efebff; color:var(--v); font-weight:700;
+}
+.ts-steps section:not(:last-child):after {content:""; position:absolute; top:46px; left:18px; bottom:12px; border-left:1px solid #dfd7ff}
+.ts-steps .ts-btn {margin-top:14px}
+.ts-steps .ts-key .ts-btn {margin-top:0}
+.ts-steps details {margin-top:18px}
+.ts-steps .ts-key {background:#faf9fe; padding:18px 22px}
+.ts-steps .ts-key > button {margin-left:auto}
+.ts-copybox {background:#f7f6fa; border-radius:16px; margin-top:16px; padding:16px 20px 6px}
+.ts-copybox > div {color:#3b3551; user-select:all; overflow-wrap:anywhere}
+.ts-copybox code {display:block; color:#3b3551; background:transparent; white-space:pre-wrap; padding:0; user-select:all}
+.ts-steps .ts-connection p[role=status] {color:#106941}
+.ts-key > svg {flex:none}
+@media(max-width:690px) {
+  .ts-agent .ts-steps section {padding-left:0}
+  .ts-steps section:not(:last-child):after {display:none}
+  .ts-steps h2 {padding-left:44px; font-size:21px; min-height:36px; display:flex; align-items:center}
+  .ts-steps section:before {width:32px; height:32px; top:2px}
+  .ts-agent .ts-switch {gap:16px; font-size:15px}
+  .ts-steps .ts-key {padding:14px}
+  .ts-steps .ts-key > button {margin-left:0; width:100%}
+  .ts-copybox {padding:14px 16px 6px}
+}
+.ts-page main .ts-user-filter {width:auto; margin-right:auto; max-width:100%}
+.ts-preview {aspect-ratio:16/9; overflow:hidden; border-radius:10px; margin-top:16px; width:100%}
+.ts-preview :is(h2,h3,p) {font-size:inherit; text-wrap:initial}
+.ts-preset .ts-preview {width:112px; flex:none; margin-top:0}
+.ts-preset > div:nth-child(2) {flex:1; min-width:0}
+.ts-tools:has(.ts-search) {justify-content:start}
+@media(max-width:690px){
+  .ts-page main .ts-user-filter {flex:1; min-width:140px}
+  .ts-tools .ts-reload {width:44px}
+  .ts-preset .ts-preview {width:78px}
+  .ts-preset {gap:10px}
 }

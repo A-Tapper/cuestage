@@ -179,6 +179,7 @@ export function AiModelPicker({ value, onChange, authHeaders, compact }: AiModel
         <div className="md:col-span-4">
           <label className="text-[11px] text-slate-400">Провайдер ИИ</label>
           <select
+            aria-label="Провайдер ИИ"
             value={value.provider}
             onChange={(e) => handleProviderChange(e.target.value as AiProviderType)}
             className="w-full mt-1 rounded-lg bg-white/5 border border-white/15 px-2.5 py-2 text-xs text-white"
@@ -202,7 +203,7 @@ export function AiModelPicker({ value, onChange, authHeaders, compact }: AiModel
           <label className="text-[11px] text-slate-400 flex items-center justify-between">
             <span className="inline-flex items-center gap-1">
               <KeyRound className="w-3 h-3 text-amber-300" />
-              API-ключ (хранится только в текущей вкладке браузера)
+              API-ключ для этой вкладки
             </span>
             {value.apiKey && (
               <button
@@ -220,6 +221,7 @@ export function AiModelPicker({ value, onChange, authHeaders, compact }: AiModel
           <div className="flex gap-2 mt-1">
             <input
               type="password"
+              aria-label="API-ключ"
               value={value.apiKey}
               onChange={(e) => {
                 setFetchError(null);
@@ -253,6 +255,7 @@ export function AiModelPicker({ value, onChange, authHeaders, compact }: AiModel
           </label>
           <input
             type="text"
+            aria-label="Базовый URL"
             value={value.baseUrl}
             onChange={(e) => {
               setFetchError(null);
@@ -275,6 +278,7 @@ export function AiModelPicker({ value, onChange, authHeaders, compact }: AiModel
         </div>
         {value.models.length > 0 ? (
           <select
+            aria-label="Модель для работы"
             value={value.model}
             onChange={(e) => update({ model: e.target.value })}
             className="w-full rounded-lg bg-white/5 border border-white/15 px-2.5 py-2 text-xs text-white"
@@ -287,12 +291,14 @@ export function AiModelPicker({ value, onChange, authHeaders, compact }: AiModel
           </select>
         ) : (
           <div className="rounded-lg border border-dashed border-white/15 px-3 py-2 text-[11px] text-slate-400">
-            Вставьте ключ и нажмите «Получить модели» — список доступных вашему ключу моделей
-            загрузится с сервера (автозапросы отключены для защиты от блокировки fail2ban).
+            Нажмите «Получить модели», чтобы запросить список у провайдера через сервер Studio.
           </div>
         )}
       </div>
 
+      <p className="le-hint">
+        При запуске Studio передаст ключ и выбранные материалы провайдеру. Проверьте адрес сервера.
+      </p>
       {fetchError && (
         <div className="p-2.5 rounded-lg bg-rose-500/15 border border-rose-400/40 text-xs text-rose-200 flex items-start gap-2">
           <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5 text-rose-300" />

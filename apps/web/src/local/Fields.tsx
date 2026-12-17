@@ -1,3 +1,4 @@
+import { ChartPaste } from "./ChartPaste";
 import { useState } from "react";
 import { BarChart3, LineChart, ImagePlus, Plus, X } from "lucide-react";
 import { type Page, type Project } from "./project";
@@ -62,6 +63,7 @@ export function Fields({
           {field("Единица измерения", s.unit, (v) => update({ ...s, unit: v }))}
           <div className="le-list">
             <span>Данные графика</span>
+            <ChartPaste apply={(points, unit) => update({ ...s, points, unit: unit || s.unit })} />
             {s.points.map((p, i) => (
               <div key={i}>
                 <input

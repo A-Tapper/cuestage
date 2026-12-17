@@ -1,4 +1,6 @@
+import {ChartPaste} from "../local/ChartPaste";
 import {
+  SLIDE_ARCHETYPES,
   BG_STYLE_OPTIONS,
   MOOD_THEME_LIST,
   QUICK_ACCENT_COLORS,
@@ -56,7 +58,7 @@ export function SlideEditorPanel({
           <div className="space-y-2.5 pb-2 border-b border-white/10">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-semibold uppercase tracking-wider text-amber-300">
-                Контент слайда ({slide.layout})
+                {SLIDE_ARCHETYPES.find(a=>a.layout===slide.layout && (slide.layout!=="interactive" || slide.data.interactiveType===a.kind))?.label || "Содержимое слайда"}
               </span>
 
               <div className="flex flex-wrap items-center gap-2">
@@ -2184,7 +2186,10 @@ export function SlideEditorPanel({
                 />
               </div>
               <div className="flex items-center justify-between">
-                <span className="text-xs text-slate-300">Точки данных ({slide.data.points.length})</span>
+                <ChartPaste
+                  hasExtraData={!!slide.data.secondaryLabel || slide.data.points.some(p=>p.secondaryValue!==undefined || p.tag)}
+                  apply={(points,unit)=>onChangeSlide(s=>s.layout==="chart" ?
+                  {...s,data:{...s.data,points,unit:unit||s.data.unit,secondaryLabel:""}} : s)}/>
                 <button
                   type="button"
                   onClick={() =>

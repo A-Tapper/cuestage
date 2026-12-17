@@ -19,6 +19,9 @@ type User = {
   step: number;
   password: string | null;
   mcp_digest: string | null;
+  invite_expires: number | null;
+  mcp_created_at: number | null;
+  mcp_last_used_at: number | null;
 };
 
 export interface TeamUser {
@@ -28,6 +31,9 @@ export interface TeamUser {
   active: boolean;
   pending: boolean;
   hasMcpToken: boolean;
+  mcpLastUsedAt: number | null;
+  mcpTokenCreatedAt: number | null;
+  inviteExpiresAt: number | null;
   onboarding: { completedSteps: number[]; complete: boolean };
 }
 
@@ -57,6 +63,9 @@ function toTeamUser(user: User): TeamUser {
     active: user.active === 1,
     pending: user.password === null,
     hasMcpToken: user.mcp_digest !== null,
+    mcpLastUsedAt: user.mcp_digest ? user.mcp_last_used_at : null,
+    mcpTokenCreatedAt: user.mcp_digest ? user.mcp_created_at : null,
+    inviteExpiresAt: user.invite_expires,
     onboarding: {
       completedSteps: Array.from({ length: user.step }, (_, index) => index + 1),
       complete: user.step === 3
@@ -107,6 +116,11 @@ export class TeamAccess {
       CREATE INDEX IF NOT EXISTS team_sessions_login ON team_sessions(login);
       CREATE INDEX IF NOT EXISTS team_sessions_expires ON team_sessions(expires);
     `);
+    // Additive migration, including workspaces with active invites or keys.
+    const columns = this.db.prepare("PRAGMA table_info(team_users)").all() as { name: string }[];
+    for (const column of ["mcp_created_at", "mcp_last_used_at"]) {
+      if (!columns.some(c => c.name === column)) this.db.exec(`ALTER TABLE team_users ADD COLUMN ${column} INTEGER`);
+    }
   }
 
   private getUser(login: string): User | undefined {
@@ -212,7 +226,13 @@ export class TeamAccess {
     const user = this.db.prepare(`
       SELECT * FROM team_users WHERE mcp_digest = ? AND active = 1 AND step = 3
     `).get(digest(token)) as User | undefined;
-    return user ? toTeamUser(user) : null;
+    if (!user) return null;
+    const now = Date.now();
+    if (!user.mcp_last_used_at || now - user.mcp_last_used_at >= 1000) {
+      this.db.prepare("UPDATE team_users SET mcp_last_used_at = ? WHERE login = ?").run(now, user.login);
+      user.mcp_last_used_at = now;
+    }
+    return toTeamUser(user);
   }
 
   markStep(login: string, step: number): TeamUser | undefined {
@@ -224,13 +244,13 @@ export class TeamAccess {
 
   rotateMcpToken(login: string): { token: string; user: TeamUser } | undefined {
     const token = issueToken();
-    const result = this.db.prepare("UPDATE team_users SET mcp_digest = ? WHERE login = ? AND active = 1 AND step = 3")
-      .run(digest(token), login);
+    const result = this.db.prepare("UPDATE team_users SET mcp_digest = ?, mcp_created_at = ?, mcp_last_used_at = NULL WHERE login = ? AND active = 1 AND step = 3")
+      .run(digest(token), Date.now(), login);
     if (Number(result.changes) === 1) return { token, user: toTeamUser(this.getUser(login)!) };
   }
 
   revokeMcpToken(login: string): TeamUser {
-    this.db.prepare("UPDATE team_users SET mcp_digest = NULL WHERE login = ?").run(login);
+    this.db.prepare("UPDATE team_users SET mcp_digest = NULL, mcp_created_at = NULL, mcp_last_used_at = NULL WHERE login = ?").run(login);
     return toTeamUser(this.getUser(login)!);
   }
 
@@ -251,7 +271,10 @@ export class TeamAccess {
         )
       `).run(+active, +active, +active, +active, login, +active, login);
       const user = Number(result.changes) === 1 ? this.getUser(login) : undefined;
-      if (user && !active) this.db.prepare("DELETE FROM team_sessions WHERE login = ?").run(login);
+      if (user && !active) {
+        this.db.prepare("DELETE FROM team_sessions WHERE login = ?").run(login);
+        this.db.prepare("UPDATE team_users SET mcp_created_at = NULL, mcp_last_used_at = NULL WHERE login = ?").run(login);
+      }
       this.db.exec("COMMIT");
       return user ? toTeamUser(user) : undefined;
     } catch (error) {

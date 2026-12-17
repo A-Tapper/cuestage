@@ -133,7 +133,8 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     dispose: disposeGateway, broadcastDeckAndSnapshot, disconnectUser, disconnectSession, disconnectViewers, revokeDeckSockets
   } = attachSocketGateway(io, deckStore, directorPin, broadcastManager, teamAccess);
   registerTeamAccess(app, teamAccess, disconnectUser, disconnectSession, (deckId) =>
-    broadcastManager.getRoomIfLoaded(deckId)?.isLive === true
+    broadcastManager.getRoomIfLoaded(deckId)?.isLive === true,
+    () => designs.enabledPackIds()
   );
   designs.registerRoutes(app);
 
@@ -211,9 +212,10 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     return "\uFEFF" + lines.join("\r\n");
   };
 
+  // Managing accounts and design packs does not grant access to private decks.
+  // The legacy director PIN is only valid outside team mode.
   const isDirectorHeader = (req: FastifyRequest): boolean =>
-    teamMode ? req.teamUser?.role === "admin" && req.teamUser.onboarding.complete
-      : req.headers["x-director-pin"] === directorPin;
+    !teamMode && req.headers["x-director-pin"] === directorPin;
 
   const getStudioLogin = (req: FastifyRequest): string => {
     if (teamMode) return req.teamUser?.onboarding.complete ? req.teamUser.login : "";

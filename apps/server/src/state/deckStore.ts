@@ -216,7 +216,7 @@ export class DeckStore {
     return {
       ...rest,
       id: deckId,
-      publicUrl: publicUrlOverride || rest.publicUrl
+      publicUrl: publicUrlOverride
     };
   }
 
@@ -234,6 +234,7 @@ export class DeckStore {
       year: rec.config.year || 2026,
       productsCount: rec.config.products?.length ?? 0,
       slidesCount: rec.config.slides?.length ?? 0,
+      firstSlideDesign: rec.config.slides?.[0]?.design,
       isActive: rec.isActive,
       updatedAt: rec.updatedAt,
       ownerLogin: rec.ownerLogin,

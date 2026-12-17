@@ -48,6 +48,7 @@ export class PollPlugin implements ServerInteractivePlugin<PollExportItem[]> {
     if (!this.configs[pollId]) {
       return { ok: false, message: "Опрос не найден" };
     }
+    if (!["open","idle","locked","revealed"].includes(phase)) return {ok:false,message:"Неизвестный этап опроса"};
     if (phase === "idle") {
       this.db.db.prepare("DELETE FROM poll_votes WHERE poll_id = ?").run(this.dbPollId(pollId));
     }
@@ -76,11 +77,22 @@ export class PollPlugin implements ServerInteractivePlugin<PollExportItem[]> {
     return { ok: true };
   }
 
-  getStates(): Record<string, PollState> {
-    const rows = this.db.db
-      .prepare("SELECT poll_id, option_index, COUNT(*) as cnt FROM poll_votes GROUP BY poll_id, option_index")
-      .all() as { poll_id: string; option_index: number; cnt: number }[];
+  choicesFor(audienceId: string): Record<string,number> {
+    const scoped=new Map(Object.keys(this.configs).map(id=>[this.dbPollId(id),id]));
+    if(!scoped.size || !audienceId) return {};
+    const rows=this.db.db.prepare(
+      `SELECT poll_id, option_index FROM poll_votes WHERE audience_id=? AND poll_id IN (${Array.from(scoped,()=>"?").join(",")})`
+    ).all(audienceId,...scoped.keys()) as { poll_id:string; option_index:number }[];
+    return Object.fromEntries(rows.map(r=>[scoped.get(r.poll_id)!,Number(r.option_index)]));
+  }
 
+  getStates(): Record<string, PollState> {
+    const ids=Object.keys(this.configs).map(id=>this.dbPollId(id));
+    if(!ids.length) return {};
+    const rows = this.db.db.prepare(
+      `SELECT poll_id, option_index, COUNT(*) AS cnt FROM poll_votes
+        WHERE poll_id IN (${ids.map(()=>"?").join(",")}) GROUP BY poll_id, option_index`
+    ).all(...ids) as { poll_id: string; option_index:number; cnt:number }[];
     const result: Record<string, PollState> = {};
     for (const [pollId, cfg] of Object.entries(this.configs)) {
       const dbId = this.dbPollId(pollId);

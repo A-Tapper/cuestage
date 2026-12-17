@@ -1,3 +1,4 @@
+import { EditorDialog } from "../local/EditorDialog";
 import { useEffect, useRef, useState, type DragEvent } from "react";
 import {
   MOOD_THEME_LIST,
@@ -15,8 +16,7 @@ import {
   Loader2,
   Sparkles,
   Square,
-  Wand2,
-  X
+  Wand2
 } from "lucide-react";
 import {
   AiModelPicker,
@@ -75,18 +75,18 @@ function uploadMultipartWithProgress<T>(
 const MODE_CARDS: { id: PptxImportMode; title: string; desc: string }[] = [
   {
     id: "transform",
-    title: "В наш стиль (17 шаблонов)",
-    desc: "Разбирает тексты, таблицы, графики, картинки и суфлёр в единый дизайн шоу"
+    title: "Шаблоны CueStage",
+    desc: "Тексты, таблицы и графики займут места в подходящих макетах."
   },
   {
     id: "canvas",
     title: "Редактируемый холст",
-    desc: "Переносит блоки по координатам PowerPoint — можно править текст и двигать элементы"
+    desc: "Сохраняет положение блоков. Текст и элементы можно менять."
   },
   {
     id: "exact",
-    title: "Точный 1-в-1 + суфлёр",
-    desc: "Рендерит слайд точной копией через LibreOffice/PDF и переносит заметки в суфлёр"
+    title: "Изображения слайдов",
+    desc: "Каждый слайд станет картинкой. Заметки останутся в суфлёре."
   }
 ];
 
@@ -320,30 +320,8 @@ export function PptxImportModal({
     : 0;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="aurora-card w-full max-w-4xl max-h-[90vh] overflow-y-auto p-6 space-y-5 shadow-2xl">
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <div className="flex items-center gap-2 text-amber-300 text-xs font-bold uppercase tracking-wider">
-              <FileUp className="w-4 h-4" />
-              <span>Импорт PowerPoint (.pptx) и PDF</span>
-            </div>
-            <h2 className="text-lg font-bold text-white mt-1">
-              Перенос слайдов с заметками суфлёра
-            </h2>
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              resetAll();
-              onClose();
-            }}
-            className="p-2 rounded-lg bg-white/5 hover:bg-white/10 text-slate-300"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
+    <EditorDialog title="Импорт PowerPoint и PDF" close={() => {resetAll(); onClose()}} wide busy={loading}>
+      <div className="le-studio-tool space-y-4">
         {!previewSlides ? (
           <div className="space-y-4">
             {/* Step 1: Default Mode Cards */}
@@ -356,6 +334,7 @@ export function PptxImportModal({
                     key={card.id}
                     type="button"
                     disabled={disabled}
+                    aria-pressed={active}
                     onClick={() => setDefaultMode(card.id)}
                     className={`p-3.5 rounded-xl border text-left space-y-1.5 transition ${
                       active
@@ -382,7 +361,7 @@ export function PptxImportModal({
                     onChange={(e) => setGenerateExactToo(e.target.checked)}
                   />
                   <span>
-                    Подготовить также 1-в-1 копии (можно переключать режим на каждом слайде)
+                    Также подготовить копии в виде картинок
                   </span>
                 </label>
               )}
@@ -393,7 +372,7 @@ export function PptxImportModal({
                 className="text-xs text-amber-300 hover:underline inline-flex items-center gap-1 ml-auto"
               >
                 <Sparkles className="w-3.5 h-3.5" />
-                {showAi ? "Скрыть ИИ-настройки" : "Улучшить через ИИ (опционально)"}
+                {showAi ? "Отключить обработку с ИИ" : "Настроить обработку с ИИ"}
               </button>
             </div>
 
@@ -408,13 +387,13 @@ export function PptxImportModal({
                 <div className="p-3 rounded-xl bg-white/[0.03] border border-white/10 space-y-2">
                   <div>
                     <label className="text-[11px] text-slate-400">
-                      Пожелания для ИИ при трансформации в стиль CueStage (опционально)
+                      Что изменить на слайдах
                     </label>
                     <textarea
                       rows={2}
                       value={aiCustomPrompt}
                       onChange={(e) => setAiCustomPrompt(e.target.value)}
-                      placeholder="Например: стиль executive-отчёта, максимум 3 тезиса на слайд, подробный суфлёр для ведущего"
+                      placeholder="Например, оставь по три тезиса, остальные детали вынеси в заметки"
                       className="w-full mt-1 rounded-lg bg-white/5 border border-white/15 px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-amber-400"
                     />
                   </div>
@@ -425,7 +404,7 @@ export function PptxImportModal({
                       onChange={(e) => setAiUseVision(e.target.checked)}
                     />
                     <span>
-                      Передавать изображения слайдов в ИИ (Vision — помогает понять контекст картинок, GIF, PDF и схем)
+                      Отправить модели и изображения слайдов
                     </span>
                   </label>
                   <label className="inline-flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer block">
@@ -435,7 +414,7 @@ export function PptxImportModal({
                       onChange={(e) => setAiRestructureSlides(e.target.checked)}
                     />
                     <span>
-                      ИИ сам оптимизирует количество слайдов (объединяет пустые и разбивает перегруженные)
+                      Разрешить модели объединять и разбивать слайды
                     </span>
                   </label>
                 </div>
@@ -521,7 +500,7 @@ export function PptxImportModal({
                   <div className="text-sm font-semibold">
                     {uploadProgress !== null && uploadProgress < 100
                       ? `Загрузка файла на сервер: ${uploadProgress}%`
-                      : "Разбираю слайды, картинки, заметки и рендер 1-в-1..."}
+                      : "Переносим слайды и заметки…"}
                   </div>
                   {uploadProgress !== null && uploadProgress < 100 && (
                     <div className="w-full max-w-xs h-2 rounded-full bg-white/10 overflow-hidden">
@@ -532,7 +511,7 @@ export function PptxImportModal({
                     </div>
                   )}
                   <div className="text-xs text-slate-400">
-                    Для больших презентаций с рендером 1-в-1 это может занять до 1–3 минут
+                    Подготовка изображений может занять несколько минут.
                   </div>
                 </div>
               ) : (
@@ -543,14 +522,14 @@ export function PptxImportModal({
                     <span className="text-amber-300">.pdf</span> сюда
                   </div>
                   <div className="text-[11px] text-slate-400">
-                    До 200 МБ · потоковая загрузка
+                    До 200 МБ · файл загрузится в Studio
                   </div>
                   <button
                     type="button"
                     onClick={() => inputRef.current?.click()}
                     className="px-5 py-2 rounded-xl text-xs font-bold aurora-accent-gradient text-slate-950"
                   >
-                    Выбрать файл на компьютере
+                    Выбрать файл
                   </button>
                 </div>
               )}
@@ -644,7 +623,7 @@ export function PptxImportModal({
                       </option>
                       {p.exactSlide && (
                         <option value="exact" className="bg-[#0B1121]">
-                          Точный 1-в-1 (картинка + суфлёр)
+                          Изображение с заметками
                         </option>
                       )}
                     </select>
@@ -698,6 +677,6 @@ export function PptxImportModal({
           </div>
         )}
       </div>
-    </div>
+    </EditorDialog>
   );
 }

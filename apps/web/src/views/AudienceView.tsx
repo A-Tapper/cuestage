@@ -1,74 +1,33 @@
+import { artworkUrl } from "../handoff/artwork";
 import { useEffect, useState } from "react";
 import { Navigate, useParams } from "react-router-dom";
 import { ArrowRight, BarChart3, MessageCircle, Pencil, RefreshCw } from "lucide-react";
-import { connectPresentationSocket, getSocket } from "../app/socketClient";
+import { useRoom } from "../interactive/useRoom";
 import { QaAudienceWidget } from "../interactive/modules/qa/QaAudienceWidget";
 import { ReactionsAudienceBar } from "../interactive/modules/reactions/ReactionsAudienceBar";
 import { renderActiveAudienceInteractive } from "../interactive/registry";
-import { loadDeckConfig, usePresentationStore } from "../store/presentationStore";
+import { usePresentationStore } from "../store/presentationStore";
 import { Logo } from "../team/Logo";
 import "../interactive/audience.css";
 
-type Status = "connecting" | "offline" | "waiting" | "ready";
-
-function useAudienceConnection(deckId: string | undefined, name: string) {
-  const [status, setStatus] = useState<Status>("connecting");
-  const [attempt, setAttempt] = useState(0);
-  const retry = () => setAttempt(n => n + 1);
-  useEffect(() => {
-    if (!deckId) return;
-    let active = true;
-    let disconnect: (() => void) | undefined;
-    setStatus("connecting");
-    const timeout = window.setTimeout(() => setStatus("offline"), 10000);
-    const update = (value: Status) => {
-      if (!active) return;
-      window.clearTimeout(timeout);
-      setStatus(value);
-    };
-    // A public deck is only available to guests during the broadcast.
-    loadDeckConfig(deckId).then(() => {
-      if (!active) return;
-      if (name.length < 2) return update("ready");
-      disconnect = connectPresentationSocket({role:"audience", deckId, name});
-      const socket = getSocket();
-      socket?.on("session:snapshot", () => update("ready"));
-      socket?.on("connect_error", error => update(/эфир|не найден/i.test(error.message) ? "waiting" : "offline"));
-      socket?.on("disconnect", reason => update(reason === "io server disconnect" ? "waiting" : "offline"));
-    }).catch(error => update(String(error).includes("404") ? "waiting" : "offline"));
-    return () => {
-      active = false;
-      window.clearTimeout(timeout);
-      disconnect?.();
-    };
-  }, [deckId, name, attempt]);
-
-  useEffect(() => {
-    if (status !== "waiting" && status !== "offline") return;
-    const timer = window.setTimeout(retry, 10000);
-    window.addEventListener("online", retry);
-    return () => {
-      window.clearTimeout(timer);
-      window.removeEventListener("online", retry);
-    };
-  }, [status]);
-  return {status, retry};
-}
-
 export function AudienceView() {
   const { deckId } = useParams<{ deckId?: string }>();
-  const deck = usePresentationStore(s => s.deck);
-  const snapshot = usePresentationStore(s => s.snapshot);
   const audienceName = usePresentationStore(s => s.audienceName).trim();
   const setAudienceName = usePresentationStore(s => s.setAudienceName);
-  const lastNotice = usePresentationStore(s => s.lastNotice);
+  const [question, setQuestion] = useState<{text:string; topic:string|null}>({text:"", topic:null});
   const [tab, setTab] = useState<"interactive" | "qa">("interactive");
   const [editingName, setEditingName] = useState(false);
   const [draft, setDraft] = useState(audienceName);
-  const {status, retry} = useAudienceConnection(deckId, audienceName);
+  const {phase:status, retry, deck, snapshot, notice:lastNotice, ready} = useRoom({role:"audience", deckId, name:audienceName});
   const failed = status === "waiting" || status === "offline";
   const joining = audienceName.length < 2;
   const clean = draft.replace(/\s+/g, " ").trim().slice(0, 40);
+
+  useEffect(() => {
+    setQuestion({text:"", topic:null});
+    setTab("interactive");
+    setEditingName(false);
+  }, [deckId]);
 
   if (!deckId) return <Navigate to="/studio" replace />;
 
@@ -88,15 +47,15 @@ export function AudienceView() {
     </button>
   </form>;
 
-  if (joining || status !== "ready" || !deck || !snapshot) {
+  if (joining || !ready || !deck || !snapshot) {
     return <main className="audience aud-gate">
       <div className="aud-shell">
         <Logo />
         <section className="aud-card">
-          <div className="aud-art"><img alt="" src="/brand/illus/rehearsal.webp" /></div>
+          <div className="aud-art"><img alt="" src={artworkUrl("illus/rehearsal")} /></div>
           {failed ? <div role="status">
             <h1>{status === "waiting" ? "Сейчас нет эфира" : "Соединение прервалось"}</h1>
-            <p>{status === "waiting" ? "Проверьте ссылку или уточните время начала у ведущего." : "Проверьте подключение к интернету."} Повторим попытку через 10 секунд.</p>
+            <p>{status === "waiting" ? "Проверьте ссылку или уточните время начала у ведущего." : "Проверьте подключение к интернету. Принятые ответы сохранены."} Подключимся автоматически.</p>
             <button className="aud-primary" onClick={retry}><RefreshCw size={17}/>Подключиться снова</button>
           </div> : joining ? <>
             <div className="aud-kicker">Участие в эфире</div>
@@ -111,8 +70,9 @@ export function AudienceView() {
   const current = deck.slides[snapshot.currentSlideIndex];
   const product = deck.products.find(p => p.id === current?.productId);
   const live = snapshot.interactive;
-  const hasOpen = [...Object.values(live.polls), ...Object.values(live.quizzes)].some(p => p.phase === "open");
-  const widget = renderActiveAudienceInteractive(deck, live);
+  const hasOpen = (live.activePollId && live.polls[live.activePollId]?.phase === "open") ||
+    (live.activeQuizId && live.quizzes[live.activeQuizId]?.phase === "open");
+  const widget = renderActiveAudienceInteractive(deck, live, current);
   return <main className="audience">
     <div className="aud-shell">
       <header>
@@ -124,29 +84,32 @@ export function AudienceView() {
           }}><span>{audienceName}</span><Pencil size={15} /></button>
         </div>
         {editingName && nameForm}
-        <h1>{deck.title}</h1>
+        <h1 title={deck.title}>{deck.title}</h1>
         <p>{product?.name && product.name + " · "}Слайд {snapshot.currentSlideIndex + 1} из {deck.slides.length}</p>
       </header>
       <nav aria-label="Участие в эфире">
         <button aria-pressed={tab === "interactive"} onClick={() => setTab("interactive")}>
-          <BarChart3 size={18} />Интерактив{hasOpen && <i aria-label="Идёт голосование" />}
+          <BarChart3 size={18} />{hasOpen ? "Голосование" : "Участие"}{hasOpen && <i aria-label="Идёт голосование" />}
         </button>
         <button aria-pressed={tab === "qa"} onClick={() => setTab("qa")}>
           <MessageCircle size={18} />Вопросы {live.qa.filter(q => !q.hidden).length}
         </button>
       </nav>
+      {tab === "qa" && hasOpen && <button className="aud-now" onClick={() => setTab("interactive")}>
+        Идёт голосование <ArrowRight size={17}/>
+      </button>}
       {lastNotice && <div className="aud-error" role="alert">{lastNotice.message}</div>}
       {/* Keep selections and unfinished questions when switching tabs. */}
       <div hidden={tab !== "interactive"}>
         {widget ?? <section className="aud-card aud-standby">
-          <img src="/brand/illus/skill.webp" alt="" />
+          <img src={artworkUrl("illus/skill")} alt="" />
           <h2>Вы в зале</h2>
           <p>Когда ведущий откроет голосование, здесь появятся варианты ответа.</p>
           <button className="aud-primary" onClick={() => setTab("qa")}>Задать вопрос</button>
         </section>}
       </div>
       <div hidden={tab !== "qa"}>
-        <QaAudienceWidget questions={live.qa} products={deck.products} currentProductId={current?.productId ?? null} />
+        <QaAudienceWidget draft={question} onDraft={setQuestion} questions={live.qa} products={deck.products} currentProductId={current?.productId ?? null} />
       </div>
     </div>
     <ReactionsAudienceBar enabled={live.reactionsEnabled} />

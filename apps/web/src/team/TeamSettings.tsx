@@ -1,8 +1,11 @@
+import { artworkUrl } from "../handoff/artwork";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { designArt } from "../handoff/coverArt";
 import { useLocation } from "react-router-dom";
-import { Check, Copy, Download, Eye, EyeOff, FileArchive, KeyRound, Plus, Search, Trash2, Upload, UserPlus, X } from "lucide-react";
+import { Check, Copy, Download, Eye, EyeOff, Plus, RefreshCw, Search, Trash2, Upload, UserPlus, X } from "lucide-react";
 import type { DesignId, DesignLayout } from "@annual/shared";
+import { CheckPresets, readPresets, PresetPreview, type Definition } from "./PresetCheck";
+import { AgentSetup } from "./AgentSetup";
 import { TeamHeader } from "./Logo";
 import { useTeamSettings } from "./useTeamSettings";
 import "./teamSettings.css";
@@ -62,28 +65,46 @@ function Secret({label,value,mask=false}:{label:string; value:string; mask?:bool
 function Members({s}:{s:Settings}) {
   const [adding,setAdding] = useState(false);
   const [filter,setFilter] = useState("");
-  const users = s.users.filter(u => (u.displayName + " @" + u.login).toLowerCase().includes(filter.toLowerCase().trim()));
-  function close() { setAdding(false); s.clearInvite(); }
+  const [scope,setScope] = useState("all");
+  const users = s.users.filter(u => {
+    const match = (u.displayName + " @" + u.login).toLowerCase().includes(filter.toLowerCase().trim());
+    const status = !u.active ? "blocked" : u.pending ? "invited" : "active";
+    return match && (scope === "all" || scope === status);
+  });
+  function close() { setAdding(false); s.clearInvite(); s.clearError(); }
   return <>
     <div className="ts-heading ts-tools">
       <label className="ts-search"><Search size={18}/><input type="search" aria-label="Поиск участников" placeholder="Поиск по имени или логину"
         value={filter} onChange={e => setFilter(e.target.value)}/></label>
-      <button className="ts-btn ts-primary" disabled={s.busy} onClick={() => setAdding(true)}><UserPlus size={19}/>Пригласить</button>
+      <select aria-label="Фильтр участников" className="ts-user-filter" value={scope} onChange={e => setScope(e.target.value)}>
+        <option value="all">Все участники</option>
+        <option value="active">С доступом</option>
+        <option value="invited">Приглашённые</option>
+        <option value="blocked">Без доступа</option>
+      </select>
+      <button className="ts-icon ts-reload" aria-label="Обновить участников" disabled={s.loading || s.busy} onClick={s.refreshUsers}><RefreshCw size={18}/></button>
+      <button className="ts-btn ts-primary" disabled={s.busy || s.loading} onClick={() => {s.clearError(); setAdding(true);}}><UserPlus size={19}/>Пригласить</button>
     </div>
+    {s.loading && <p role="status">Обновляем список…</p>}
     <div className="ts-people">
       <div aria-hidden="true"><span>Участник</span><span>Роль</span><span>Статус</span></div>
-      {users.map(u => <div key={u.login}>
+      {users.map(u => {
+        const expired = u.pending && u.active && !!u.inviteExpiresAt && u.inviteExpiresAt <= Date.now();
+        const needLink = u.pending && u.active && !u.inviteExpiresAt;
+        return <div key={u.login}>
         <div className="ts-person"><span>{u.displayName[0].toUpperCase()}</span>
           <div><strong>{u.displayName}</strong><p>@{u.login}</p></div>
         </div>
         <span>{u.role === "admin" ? "Администратор" : "Участник"}</span>
-        <span className="ts-status" data-state={!u.active ? "off" : u.pending || !u.onboarding.complete ? "pending" : "on"}>
-          {!u.active ? "Доступ закрыт" : u.pending ? "Ожидает входа" : u.onboarding.complete ? "Активен" : "Проходит демо"}
+        <span className="ts-status" data-state={!u.active || expired || needLink ? "off" : u.pending || !u.onboarding.complete ? "pending" : "on"}>
+          {!u.active ? "Доступ закрыт" : expired ? "Ссылка истекла" : needLink ? "Нужна ссылка" :
+            u.pending ? "Ссылка до " + new Date(u.inviteExpiresAt!).toLocaleDateString("ru", {day:"numeric",month:"short"}) :
+            u.onboarding.complete ? "Активен" : "Проходит демо"}
         </span>
         <div className="ts-user-actions">
           {u.login === s.user?.login ? <span>Это вы</span> : <>
             {u.active && u.pending && <button className="ts-text" disabled={s.busy} onClick={() => {
-              if (window.confirm("Заменить приглашение для @" + u.login + "? Старая ссылка перестанет работать.")) void s.renew(u.login);
+              if (expired || needLink || window.confirm("Заменить приглашение для @" + u.login + "? Старая ссылка перестанет работать.")) void s.renew(u.login);
             }}>Новая ссылка</button>}
             <button className={"ts-text" + (u.active ? " ts-danger" : "")} disabled={s.busy} onClick={() => {
               if (!u.active || window.confirm("Закрыть доступ для @" + u.login + "? Сеансы завершатся, ключ и приглашение перестанут работать.")) {
@@ -92,9 +113,12 @@ function Members({s}:{s:Settings}) {
             }}>{u.active ? u.pending ? "Отозвать" : "Закрыть доступ" : "Вернуть доступ"}</button>
           </>}
         </div>
-      </div>)}
+      </div>;
+      })}
     </div>
-    {filter && !users.length && <p>Никого не нашли. Попробуйте другой запрос.</p>}
+    {(filter || scope !== "all") && !users.length && !s.loading && <div className="ts-row">Никого не нашли.
+      <button className="ts-text" onClick={() => {setScope("all");setFilter("");}}>Сбросить фильтры</button>
+    </div>}
     {(adding || s.invite) && <Modal busy={s.busy} title={s.invite ? "Приглашение готово" : "Пригласить в команду"} close={close}>
       {s.invite ? <>
         <p>Отправьте ссылку и логин <strong>@{s.invite.login}</strong> коллеге лично. Ссылка действует 7 дней или до первого входа. После закрытия окна её можно только заменить.</p>
@@ -123,7 +147,17 @@ function Designs({s}:{s:Settings}) {
   const {packs,enabledPackIds,presets} = s.catalog;
   const [creating,setCreating] = useState(false);
   const [style,setStyle] = useState<DesignId>(enabledPackIds[0]);
+  const [layout,setLayout] = useState<DesignLayout>("auto");
+  const [review,setReview] = useState<Definition[]>([]);
+  const [issue,setIssue] = useState("");
+  const [reading,setReading] = useState(false);
   const file = useRef<HTMLInputElement>(null);
+  async function check(file:File) {
+    setReading(true); setIssue(""); s.clearError();
+    try { setReview(await readPresets(file,s.catalog)); }
+    catch (e) { setIssue(e instanceof Error ? e.message : "Не удалось проверить файл."); }
+    finally { setReading(false); }
+  }
   const layouts = packs.find(p => p.id === style)?.layouts;
   const shared = presets.filter(p => p.shared);
   return <>
@@ -132,7 +166,7 @@ function Designs({s}:{s:Settings}) {
     <div className="ts-packs">
       {packs.map(pack => <button key={pack.id} role="switch" aria-checked={enabledPackIds.includes(pack.id)}
         className={"ts-" + pack.id} onClick={() => void s.togglePack(pack.id)} disabled={s.busy}>
-        <img src={"/brand/" + designArt[pack.id] + ".webp"} alt=""/>
+        <img src={artworkUrl(designArt[pack.id])} alt=""/>
         <strong>{pack.name}</strong><span/>
       </button>)}
     </div>
@@ -142,104 +176,55 @@ function Designs({s}:{s:Settings}) {
         <button className="ts-text" onClick={s.downloadExample}><Download size={16}/>Пример JSON</button>
         <input hidden type="file" accept=".json,application/json" ref={file} onChange={e => {
           const selected = e.target.files?.[0];
-          if (selected) void s.importPresets(selected);
+          if (selected) void check(selected);
           e.target.value = "";
         }}/>
-        <button className="ts-btn" disabled={s.busy || !enabledPackIds.length} onClick={() => file.current?.click()}><Upload size={17}/>Загрузить JSON</button>
-        <button className="ts-btn ts-primary" disabled={s.busy || !enabledPackIds.length} onClick={() => {
-          setStyle(enabledPackIds[0]); setCreating(true);
+        <button className="ts-btn" disabled={s.busy || reading || !enabledPackIds.length} onClick={() => file.current?.click()}><Upload size={17}/>Загрузить JSON</button>
+        <button className="ts-btn ts-primary" disabled={s.busy || reading || !enabledPackIds.length} onClick={() => {
+          s.clearError();setIssue("");setLayout("auto");setStyle(enabledPackIds[0]);setCreating(true);
         }}><Plus size={18}/>Добавить макет</button>
       </div>
     </div>
+    {issue && <p role="alert">{issue}</p>}
+    {reading && <p role="status">Проверяем файл…</p>}
+    {review.length > 0 && <Modal busy={s.busy} title="Проверка макетов" close={() => {setReview([]);s.clearError();}}>
+      <CheckPresets items={review} catalog={s.catalog}/>
+      {s.error && <p role="alert">{s.error}</p>}
+      <button className="ts-btn ts-primary" disabled={s.busy} onClick={async () => {
+        if (await s.importPresets(review)) setReview([]);
+      }}>Импортировать ({review.length})</button>
+    </Modal>}
     {!enabledPackIds.length && <p>Чтобы добавить макет, включите хотя бы один стиль.</p>}
     {!shared.length && <p>Сохраните стиль и расположение элементов как макет. Можно загрузить до 50 макетов одним файлом до 64 КБ.</p>}
     {shared.map(p => {
       const pack = packs.find(item => item.id === p.packId);
       return <div className="ts-preset" key={p.id}>
-        <div><strong>{p.name}</strong><p>{pack?.name} · {pack?.layouts.find(l => l.id === p.layout)?.name}
-          {!enabledPackIds.includes(p.packId) && " · Стиль отключён"}</p></div>
+        <PresetPreview preset={p}/><div><strong>{p.name}</strong><p>{pack?.name} · {pack?.layouts.find(l => l.id === p.layout)?.name}
+          {!enabledPackIds.includes(p.packId) && " · Стиль отключён"}</p>{p.description && <p>{p.description}</p>}</div>
         <button className="ts-icon ts-danger" aria-label={"Удалить макет «" + p.name + "»"} disabled={s.busy}
           onClick={() => { if (window.confirm("Удалить общий макет «" + p.name + "» для всей команды?")) void s.removePreset(p.id); }}>
           <Trash2 size={18}/>
         </button>
       </div>;
     })}
-    {creating && <Modal busy={s.busy} title="Новый макет" close={() => setCreating(false)}>
+    {creating && <Modal busy={s.busy} title="Новый макет" close={() => {setCreating(false);s.clearError();}}>
       <form onSubmit={async e => {
         e.preventDefault();
         const data = new FormData(e.currentTarget);
-        if (await s.savePreset(String(data.get("name")).trim(),style,data.get("layout") as DesignLayout)) setCreating(false);
+        const name = String(data.get("name")).trim();
+        if (await s.savePreset(name,style,layout)) setCreating(false);
       }}>
         <label>Название<input name="name" placeholder="Итоги квартала" required maxLength={80}/></label>
         <label>Стиль<select value={style} onChange={e => setStyle(e.target.value as DesignId)}>
           {packs.filter(p => enabledPackIds.includes(p.id)).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
         </select></label>
-        <label>Композиция<select name="layout">{layouts?.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}</select></label>
+        <label>Композиция<select name="layout" value={layout} onChange={e => setLayout(e.target.value as DesignLayout)}>{layouts?.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}</select></label>
         {s.error && <p role="alert">{s.error}</p>}
+        <PresetPreview preset={{packId:style,layout}}/>
         <button className="ts-btn ts-primary" disabled={s.busy}>Сохранить для команды</button>
       </form>
     </Modal>}
   </>;
-}
-
-function Agent({s}:{s:Settings}) {
-  const active = s.user?.hasMcpToken;
-  return <div className="ts-agent">
-    <div className="ts-hero">
-      <div><h1>Подключить агента</h1>
-        <p>Дайте агенту правила оформления CueStage. Для работы с презентациями в Studio подключите MCP.</p></div>
-      <img src="/brand/illus/skill.webp" alt=""/>
-    </div>
-    <section>
-      <h2>Работа на компьютере</h2>
-      <p>Для подготовки и просмотра черновика ключ не нужен.</p>
-      <div className="ts-downloads">
-        <div><FileArchive size={24}/><h3>Навык для агента</h3>
-          <p>Распакуйте архив и добавьте папку <code>cuestage</code> в каталог навыков агента. Попросите собрать черновик в формате <code>.cue.json</code>.</p>
-          <a className="ts-btn" download href="/api/team/skill.zip"><Download size={17}/>Скачать навык</a>
-        </div>
-        <div><FileArchive size={24}/><h3>Офлайн-редактор</h3>
-          <p>Распакуйте архив и запустите <code>python3 start.py</code> из его папки. Фирменные шрифты и иллюстрации внутри. Используйте только в команде.</p>
-          <a className="ts-btn" download href="/api/team/brand.zip"><Download size={17}/>Скачать редактор</a>
-        </div>
-      </div>
-    </section>
-    <section>
-      <h2>Доступ к Studio через MCP</h2>
-      <p>Агент сможет работать с проектами от вашего имени. Подключайте только доверенный клиент.</p>
-      <div className="ts-key">
-        <KeyRound size={24}/><div><h3>Личный ключ</h3><p>{active ? "Ключ действует" : "Ключ не создан"}</p></div>
-        <div className="ts-row">
-          {active && <button className="ts-text ts-danger" disabled={s.busy} onClick={() => {
-            if (window.confirm("Отозвать ключ? Агент потеряет доступ к Studio.")) void s.revokeToken();
-          }}>Отозвать</button>}
-          <button className="ts-btn ts-primary" disabled={s.busy} onClick={() => {
-            if (!active || window.confirm("Заменить ключ? Предыдущий ключ сразу перестанет работать.")) void s.rotateToken();
-          }}>{active ? "Заменить ключ" : "Создать ключ"}</button>
-        </div>
-      </div>
-      <ol>
-        <li><a download href="/api/team/mcp.zip">Скачайте MCP-сервер</a> и распакуйте архив. Понадобится Node.js 22 или новее.</li>
-        <li>В клиенте агента выберите транспорт <code>stdio</code>, команду <code>node</code> и передайте полный путь к <code>server.mjs</code> как аргумент.</li>
-        <li>Задайте <code>CUESTAGE_URL={location.origin}</code>. Передайте <code>CUESTAGE_TOKEN</code> из хранилища секретов в окружение процесса. Не вставляйте ключ в чат или репозиторий.</li>
-        <li>Перезапустите клиент и попросите агента вызвать <code>cuestage_get_style_packs</code>. В ответе появится каталог стилей.</li>
-      </ol>
-      <details><summary>Команды агента</summary>
-        <dl>
-          <dt>cuestage_list_decks</dt><dd>Показать доступные презентации.</dd>
-          <dt>cuestage_get_design_guide</dt><dd>Прочитать правила оформления.</dd>
-          <dt>cuestage_sync_offline_kit</dt><dd>Скачать редактор с актуальными стилями и макетами на компьютер агента.</dd>
-          <dt>cuestage_publish_local_project</dt><dd>Загрузить локальный проект в Studio по вашему поручению.</dd>
-          <dt>cuestage_start_broadcast</dt><dd>Запустить эфир по отдельной команде.</dd>
-        </dl>
-      </details>
-    </section>
-    {s.token && <Modal busy={s.busy} title="Сохраните ключ" close={s.clearToken}>
-      <p>Скопируйте его в хранилище секретов. После закрытия окна получить значение ещё раз не получится.</p>
-      <Secret label="CUESTAGE_TOKEN" value={s.token} mask/>
-      <button className="ts-text" onClick={s.clearToken}>Готово</button>
-    </Modal>}
-  </div>;
 }
 
 export default function TeamSettings() {
@@ -260,13 +245,18 @@ export default function TeamSettings() {
       {admin && <>
         <h1>Управление командой</h1>
         <div className="ts-switch">
-          <button aria-pressed={!design} onClick={() => setDesign(false)}>Участники</button>
-          <button aria-pressed={design} onClick={() => setDesign(true)}>Оформление</button>
+          <button aria-pressed={!design} onClick={() => {s.clearError();setDesign(false);}}>Участники</button>
+          <button aria-pressed={design} onClick={() => {s.clearError();setDesign(true);}}>Оформление</button>
         </div>
       </>}
       {s.error && <p role="alert">{s.error}</p>}
       {notice && <p className="ts-notice" role="status">{notice}</p>}
-      {admin ? design ? <Designs s={s}/> : <Members s={s}/> : <Agent s={s}/>}
+      {admin ? design ? <Designs s={s}/> : <Members s={s}/> : <AgentSetup s={s}/>}
+      {s.token && <Modal busy={s.busy} title="Сохраните ключ" close={s.clearToken}>
+        <p>Скопируйте его в хранилище секретов. После закрытия окна получить значение ещё раз не получится.</p>
+        <Secret label="CUESTAGE_TOKEN" value={s.token} mask/>
+        <button className="ts-text" onClick={s.clearToken}>Готово</button>
+      </Modal>}
     </main>
   </div>;
 }
