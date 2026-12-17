@@ -16,12 +16,13 @@ export class InteractiveEngine {
 
   constructor(
     private readonly db: AppDatabase,
-    config: PresentationConfig
+    config: PresentationConfig,
+    scopeKey = ""
   ) {
-    this.poll = new PollPlugin(db, config.polls);
-    this.qa = new QaPlugin(db);
-    this.quiz = new QuizPlugin(db, config.quizzes);
-    this.reactions = new ReactionsPlugin(db);
+    this.poll = new PollPlugin(db, config.polls, scopeKey);
+    this.qa = new QaPlugin(db, scopeKey);
+    this.quiz = new QuizPlugin(db, config.quizzes, scopeKey);
+    this.reactions = new ReactionsPlugin(db, scopeKey);
 
     this.poll.hydrate();
     this.qa.hydrate();

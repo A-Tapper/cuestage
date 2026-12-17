@@ -25,6 +25,7 @@ import {
   type PublicPresentationConfig,
   type ServerToClientEvents,
   type Slide,
+  type StudioSavePayload,
   type ThemeId
 } from "@annual/shared";
 import {
@@ -38,8 +39,8 @@ import { createDatabase } from "./db/database.js";
 import { detectExactCapabilities, parseUploadedPresentation } from "./import/pptxImporter.js";
 import { InteractiveEngine } from "./interactive/engine.js";
 import { attachSocketGateway } from "./realtime/socketGateway.js";
+import { BroadcastManager } from "./state/broadcastManager.js";
 import { DeckStore, normalizeLogin } from "./state/deckStore.js";
-import { LiveSessionStore } from "./state/liveSessionStore.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_DB_PATH = path.resolve(__dirname, "../../../data/presentation.sqlite");
@@ -92,8 +93,8 @@ export async function startPresentationServer(options: ServerOptions = {}) {
 
   const db = createDatabase(dbPath);
   const deckStore = new DeckStore(db);
-  const interactive = new InteractiveEngine(db, deckStore.getConfig());
-  const store = new LiveSessionStore(db, deckStore, interactive);
+  const broadcastManager = new BroadcastManager(db, deckStore);
+  const getLegacyRoom = () => broadcastManager.getOrCreateRoom(deckStore.getActiveDeckId())!;
 
   const app = Fastify({ logger: false, bodyLimit: 65 * 1024 * 1024 });
   await app.register(cors, { origin: true });
@@ -113,13 +114,63 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     perMessageDeflate: false
   });
 
-  const disposeGateway = attachSocketGateway(io, deckStore, directorPin, store, interactive);
+  const { dispose: disposeGateway, broadcastDeckAndSnapshot } = attachSocketGateway(
+    io,
+    deckStore,
+    directorPin,
+    broadcastManager
+  );
 
-  const broadcastDeckAndSnapshot = () => {
-    const publicDeck = deckStore.getPublicConfig(process.env.PUBLIC_URL);
-    io.emit("deck:updated", publicDeck);
-    io.emit("session:snapshot", store.getSnapshot());
-    return publicDeck;
+  const getRequestBaseUrl = (req: { headers: Record<string, unknown>; protocol?: string }): string => {
+    if (process.env.PUBLIC_URL) return process.env.PUBLIC_URL.replace(/\/$/, "");
+    const proto = String(req.headers["x-forwarded-proto"] || req.protocol || "https").split(",")[0].trim();
+    const host = String(req.headers["x-forwarded-host"] || req.headers.host || "").split(",")[0].trim();
+    return host ? `${proto}://${host}` : `http://localhost:${port}`;
+  };
+
+  const buildInteractiveCsv = (engine: InteractiveEngine): string => {
+    const bundle = engine.getExportBundle();
+    const lines: string[] = [];
+    lines.push("Тип,Раздел,Автор/Вариант,Текст/Вопрос,Голоса/Очки,Статус");
+    for (const poll of bundle.polls) {
+      for (const opt of poll.options) {
+        lines.push(
+          [
+            escapeCsvCell("Опрос"),
+            escapeCsvCell(poll.id),
+            escapeCsvCell(opt.label),
+            escapeCsvCell(poll.question),
+            escapeCsvCell(opt.votes),
+            escapeCsvCell(poll.phase)
+          ].join(",")
+        );
+      }
+    }
+    for (const q of bundle.qa) {
+      lines.push(
+        [
+          escapeCsvCell("Q&A"),
+          escapeCsvCell(q.productId ?? "Общее"),
+          escapeCsvCell(q.author),
+          escapeCsvCell(q.text),
+          escapeCsvCell(q.upvotes),
+          escapeCsvCell(q.answered ? "Отвечен" : q.hidden ? "Скрыт" : "Активен")
+        ].join(",")
+      );
+    }
+    for (const entry of bundle.quiz.leaderboard) {
+      lines.push(
+        [
+          escapeCsvCell("Квиз-рейтинг"),
+          escapeCsvCell("Топ-10"),
+          escapeCsvCell(entry.name),
+          escapeCsvCell(`Правильных ответов: ${entry.correctCount}`),
+          escapeCsvCell(entry.score),
+          escapeCsvCell("Участник")
+        ].join(",")
+      );
+    }
+    return "\uFEFF" + lines.join("\r\n");
   };
 
   const isDirectorHeader = (pinHeader: string | string[] | undefined): boolean =>
@@ -271,9 +322,9 @@ export async function startPresentationServer(options: ServerOptions = {}) {
         return reply.code(400).send({ error: res.message });
       }
 
-      interactive.syncConfig(deckStore.getConfig());
-      store.clampCurrentSlide();
-      const publicDeck = broadcastDeckAndSnapshot();
+      const legacyId = deckStore.getActiveDeckId();
+      broadcastManager.syncDeckIfLoaded(legacyId);
+      const publicDeck = broadcastDeckAndSnapshot(legacyId);
       return { ok: true, deck: publicDeck };
     }
   );
@@ -299,17 +350,121 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     };
   });
 
+  app.get<{ Params: { deckId: string } }>("/api/decks/:deckId/public", async (req, reply) => {
+    const pub = deckStore.getPublicConfigById(req.params.deckId, process.env.PUBLIC_URL);
+    if (!pub) {
+      return reply.code(404).send({ error: "Презентация не найдена" });
+    }
+    return pub;
+  });
+
   app.get("/api/studio/decks", async (req, reply) => {
     const login = getStudioLogin(req.headers["x-user-login"]);
     const isDirector = isDirectorHeader(req.headers["x-director-pin"]);
     if (login.length < 2 && !isDirector) {
       return reply.code(401).send({ error: "Введите логин (минимум 2 символа)" });
     }
+    const statuses = broadcastManager.listLiveStatuses();
+    const decks = deckStore.listDecksForUser(login, isDirector).map((d) => {
+      const st = statuses.get(d.id);
+      return {
+        ...d,
+        broadcastLive: st?.isLive ?? false,
+        broadcastAudienceCount: st?.audienceCount ?? 0
+      };
+    });
     return {
       login,
       activeDeckId: deckStore.getActiveDeckId(),
-      decks: deckStore.listDecksForUser(login, isDirector)
+      decks
     };
+  });
+
+  app.get<{ Params: { deckId: string } }>("/api/studio/decks/:deckId/version", async (req, reply) => {
+    const login = getStudioLogin(req.headers["x-user-login"]);
+    const isDirector = isDirectorHeader(req.headers["x-director-pin"]);
+    if (login.length < 2 && !isDirector) {
+      return reply.code(401).send({ error: "Введите логин" });
+    }
+    if (!deckStore.canAccessDeck(req.params.deckId, login, isDirector)) {
+      return reply.code(403).send({ error: "Нет доступа к презентации" });
+    }
+    const info = deckStore.getDeckVersionInfo(req.params.deckId);
+    if (!info) {
+      return reply.code(404).send({ error: "Презентация не найдена" });
+    }
+    return { ok: true, ...info };
+  });
+
+  app.post<{ Params: { deckId: string } }>("/api/studio/decks/:deckId/save", async (req, reply) => {
+    const login = getStudioLogin(req.headers["x-user-login"]);
+    const isDirector = isDirectorHeader(req.headers["x-director-pin"]);
+    if (login.length < 2 && !isDirector) {
+      return reply.code(401).send({ error: "Введите логин" });
+    }
+    const body = (req.body ?? {}) as StudioSavePayload;
+    const saved = deckStore.saveStudioMerge(req.params.deckId, login, isDirector, body, process.env.PUBLIC_URL);
+    if (!saved.ok) {
+      return reply.code(saved.status).send({ error: saved.message });
+    }
+    syncActiveDeckIfMatched(req.params.deckId);
+    return {
+      ok: true,
+      ...saved.payload,
+      mergedWithRemote: saved.mergedWithRemote
+    };
+  });
+
+  app.get<{ Params: { deckId: string } }>("/api/studio/decks/:deckId/broadcast", async (req, reply) => {
+    const login = getStudioLogin(req.headers["x-user-login"]);
+    const isDirector = isDirectorHeader(req.headers["x-director-pin"]);
+    if (login.length < 2 && !isDirector) {
+      return reply.code(401).send({ error: "Введите логин" });
+    }
+    if (!deckStore.canAccessDeck(req.params.deckId, login, isDirector)) {
+      return reply.code(403).send({ error: "Нет доступа к презентации" });
+    }
+    const info = broadcastManager.getBroadcastInfo(req.params.deckId, getRequestBaseUrl(req));
+    if (!info) {
+      return reply.code(404).send({ error: "Презентация не найдена" });
+    }
+    return { ok: true, broadcast: info };
+  });
+
+  app.post<{ Params: { deckId: string } }>("/api/studio/decks/:deckId/broadcast/start", async (req, reply) => {
+    const login = getStudioLogin(req.headers["x-user-login"]);
+    const isDirector = isDirectorHeader(req.headers["x-director-pin"]);
+    if (login.length < 2 && !isDirector) {
+      return reply.code(401).send({ error: "Введите логин" });
+    }
+    if (!deckStore.canAccessDeck(req.params.deckId, login, isDirector)) {
+      return reply.code(403).send({ error: "Нет доступа к презентации" });
+    }
+    const room = broadcastManager.startBroadcast(req.params.deckId);
+    if (!room) {
+      return reply.code(404).send({ error: "Презентация не найдена" });
+    }
+    broadcastDeckAndSnapshot(req.params.deckId);
+    const info = broadcastManager.getBroadcastInfo(req.params.deckId, getRequestBaseUrl(req));
+    return { ok: true, broadcast: info };
+  });
+
+  app.post<{ Params: { deckId: string } }>("/api/studio/decks/:deckId/broadcast/stop", async (req, reply) => {
+    const login = getStudioLogin(req.headers["x-user-login"]);
+    const isDirector = isDirectorHeader(req.headers["x-director-pin"]);
+    if (login.length < 2 && !isDirector) {
+      return reply.code(401).send({ error: "Введите логин" });
+    }
+    if (!deckStore.canAccessDeck(req.params.deckId, login, isDirector)) {
+      return reply.code(403).send({ error: "Нет доступа к презентации" });
+    }
+    const room = broadcastManager.stopBroadcast(req.params.deckId);
+    if (!room) {
+      return reply.code(404).send({ error: "Презентация не найдена" });
+    }
+    broadcastDeckAndSnapshot(req.params.deckId);
+    const info = broadcastManager.getBroadcastInfo(req.params.deckId, getRequestBaseUrl(req));
+    return { ok: true, broadcast: info };
   });
 
   app.get<{ Params: { deckId: string } }>("/api/studio/decks/:deckId", async (req, reply) => {
@@ -377,13 +532,16 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     if (!res.ok) {
       return reply.code(404).send({ error: res.message });
     }
-    interactive.syncConfig(deckStore.getConfig());
-    if (!alreadyActive) {
-      store.resetForDeckSwitch();
-    } else {
-      store.clampCurrentSlide();
+    const room = broadcastManager.getOrCreateRoom(req.params.deckId);
+    if (room) {
+      room.interactive.syncConfig(deckStore.getConfig());
+      if (!alreadyActive) {
+        room.store.resetForDeckSwitch();
+      } else {
+        room.store.clampCurrentSlide();
+      }
     }
-    const publicDeck = broadcastDeckAndSnapshot();
+    const publicDeck = broadcastDeckAndSnapshot(req.params.deckId);
     return { ok: true, deck: publicDeck };
   });
 
@@ -458,10 +616,8 @@ export async function startPresentationServer(options: ServerOptions = {}) {
   }
 
   function syncActiveDeckIfMatched(deckId: string) {
-    if (deckId === deckStore.getActiveDeckId()) {
-      interactive.syncConfig(deckStore.getConfig());
-      store.clampCurrentSlide();
-      broadcastDeckAndSnapshot();
+    if (broadcastManager.syncDeckIfLoaded(deckId)) {
+      broadcastDeckAndSnapshot(deckId);
     }
   }
 
@@ -517,12 +673,6 @@ export async function startPresentationServer(options: ServerOptions = {}) {
       return reply.code(400).send({ error: res.message });
     }
     syncActiveDeckIfMatched(req.params.deckId);
-    io.to(`studio:${req.params.deckId}`).emit("studio:deckSynced", {
-      deckId: req.params.deckId,
-      deck: res.deck,
-      byLogin: login || "director",
-      version: res.version
-    });
     const savedProd = res.deck.products.find((p) => p.id === product.id) || product;
     return { ok: true, product: savedProd, version: res.version, deck: res.deck };
   });
@@ -575,12 +725,6 @@ export async function startPresentationServer(options: ServerOptions = {}) {
       return reply.code(400).send({ error: res.message });
     }
     syncActiveDeckIfMatched(req.params.deckId);
-    io.to(`studio:${req.params.deckId}`).emit("studio:deckSynced", {
-      deckId: req.params.deckId,
-      deck: res.deck,
-      byLogin: login || "director",
-      version: res.version
-    });
     return { ok: true, slides: sanitizedSlides, newProduct, version: res.version, deck: res.deck };
   });
 
@@ -656,13 +800,6 @@ export async function startPresentationServer(options: ServerOptions = {}) {
         return reply.code(400).send({ error: res.message });
       }
       syncActiveDeckIfMatched(req.params.deckId);
-      io.to(`studio:${req.params.deckId}`).emit("studio:slidePatched", {
-        deckId: req.params.deckId,
-        slideId: req.params.slideId,
-        slide: res.slide,
-        byLogin: login || "director",
-        version: res.version
-      });
       return { ok: true, slide: res.slide, version: res.version };
     }
   );
@@ -686,12 +823,6 @@ export async function startPresentationServer(options: ServerOptions = {}) {
         return reply.code(400).send({ error: res.message });
       }
       syncActiveDeckIfMatched(req.params.deckId);
-      io.to(`studio:${req.params.deckId}`).emit("studio:deckSynced", {
-        deckId: req.params.deckId,
-        deck: res.deck,
-        byLogin: login || "director",
-        version: res.version
-      });
       return { ok: true, version: res.version, deck: res.deck };
     }
   );
@@ -713,12 +844,6 @@ export async function startPresentationServer(options: ServerOptions = {}) {
       return reply.code(404).send({ error: res.message });
     }
     syncActiveDeckIfMatched(req.params.deckId);
-    io.to(`studio:${req.params.deckId}`).emit("studio:metaPatched", {
-      deckId: req.params.deckId,
-      patch,
-      byLogin: login || "director",
-      version: res.version
-    });
     return { ok: true, version: res.version };
   });
 
@@ -936,9 +1061,12 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     if (!res.ok) {
       return reply.code(404).send({ error: res.message });
     }
-    interactive.syncConfig(deckStore.getConfig());
-    store.resetForDeckSwitch();
-    const publicDeck = broadcastDeckAndSnapshot();
+    const room = broadcastManager.getOrCreateRoom(req.params.deckId);
+    if (room) {
+      room.interactive.syncConfig(deckStore.getConfig());
+      room.store.resetForDeckSwitch();
+    }
+    const publicDeck = broadcastDeckAndSnapshot(req.params.deckId);
     return { ok: true, deck: publicDeck };
   });
 
@@ -962,9 +1090,9 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     if (!res.ok) {
       return reply.code(400).send({ error: res.message });
     }
-    interactive.syncConfig(deckStore.getConfig());
-    store.clampCurrentSlide();
-    const publicDeck = broadcastDeckAndSnapshot();
+    const activeId = deckStore.getActiveDeckId();
+    broadcastManager.syncDeckIfLoaded(activeId);
+    const publicDeck = broadcastDeckAndSnapshot(activeId);
     return { ok: true, deck: publicDeck };
   });
 
@@ -1001,10 +1129,12 @@ export async function startPresentationServer(options: ServerOptions = {}) {
 
     const patch = (req.body ?? {}) as Partial<CurtainConfig>;
     deckStore.updateCurtain(patch);
-    if (patch.effect) {
-      store.setCurtainEffect(patch.effect);
+    const activeId = deckStore.getActiveDeckId();
+    const room = broadcastManager.getOrCreateRoom(activeId);
+    if (room && patch.effect) {
+      room.store.setCurtainEffect(patch.effect);
     }
-    const publicDeck = broadcastDeckAndSnapshot();
+    const publicDeck = broadcastDeckAndSnapshot(activeId);
     return { ok: true, deck: publicDeck };
   });
 
@@ -1018,69 +1148,44 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     if (!res.ok) {
       return reply.code(400).send({ error: res.message });
     }
-    interactive.syncConfig(deckStore.getConfig());
-    store.clampCurrentSlide();
-    const publicDeck = broadcastDeckAndSnapshot();
+    const activeId = deckStore.getActiveDeckId();
+    broadcastManager.syncDeckIfLoaded(activeId);
+    const publicDeck = broadcastDeckAndSnapshot(activeId);
     return { ok: true, deck: publicDeck };
   });
 
   app.get("/api/export/json", async (_req, reply) => {
-    const bundle = interactive.getExportBundle();
+    const bundle = getLegacyRoom().interactive.getExportBundle();
     reply.header("Content-Type", "application/json; charset=utf-8");
     reply.header("Content-Disposition", "attachment; filename=\"annual-2026-interactive.json\"");
     return bundle;
   });
 
   app.get("/api/export/csv", async (_req, reply) => {
-    const bundle = interactive.getExportBundle();
-    const lines: string[] = [];
-
-    lines.push("Тип,Раздел,Автор/Вариант,Текст/Вопрос,Голоса/Очки,Статус");
-    for (const poll of bundle.polls) {
-      for (const opt of poll.options) {
-        lines.push(
-          [
-            escapeCsvCell("Опрос"),
-            escapeCsvCell(poll.id),
-            escapeCsvCell(opt.label),
-            escapeCsvCell(poll.question),
-            escapeCsvCell(opt.votes),
-            escapeCsvCell(poll.phase)
-          ].join(",")
-        );
-      }
-    }
-
-    for (const q of bundle.qa) {
-      lines.push(
-        [
-          escapeCsvCell("Q&A"),
-          escapeCsvCell(q.productId ?? "Общее"),
-          escapeCsvCell(q.author),
-          escapeCsvCell(q.text),
-          escapeCsvCell(q.upvotes),
-          escapeCsvCell(q.answered ? "Отвечен" : q.hidden ? "Скрыт" : "Активен")
-        ].join(",")
-      );
-    }
-
-    for (const entry of bundle.quiz.leaderboard) {
-      lines.push(
-        [
-          escapeCsvCell("Квиз-рейтинг"),
-          escapeCsvCell("Топ-10"),
-          escapeCsvCell(entry.name),
-          escapeCsvCell(`Правильных ответов: ${entry.correctCount}`),
-          escapeCsvCell(entry.score),
-          escapeCsvCell("Участник")
-        ].join(",")
-      );
-    }
-
-    const bomCsv = "\uFEFF" + lines.join("\r\n");
+    const bomCsv = buildInteractiveCsv(getLegacyRoom().interactive);
     reply.header("Content-Type", "text/csv; charset=utf-8");
     reply.header("Content-Disposition", "attachment; filename=\"annual-2026-interactive.csv\"");
     return bomCsv;
+  });
+
+  app.get<{ Params: { deckId: string } }>("/api/decks/:deckId/export/json", async (req, reply) => {
+    const room = broadcastManager.getOrCreateRoom(req.params.deckId);
+    if (!room) {
+      return reply.code(404).send({ error: "Презентация не найдена" });
+    }
+    reply.header("Content-Type", "application/json; charset=utf-8");
+    reply.header("Content-Disposition", `attachment; filename="${req.params.deckId}-interactive.json"`);
+    return room.interactive.getExportBundle();
+  });
+
+  app.get<{ Params: { deckId: string } }>("/api/decks/:deckId/export/csv", async (req, reply) => {
+    const room = broadcastManager.getOrCreateRoom(req.params.deckId);
+    if (!room) {
+      return reply.code(404).send({ error: "Презентация не найдена" });
+    }
+    reply.header("Content-Type", "text/csv; charset=utf-8");
+    reply.header("Content-Disposition", `attachment; filename="${req.params.deckId}-interactive.csv"`);
+    return buildInteractiveCsv(room.interactive);
   });
 
   if (fs.existsSync(WEB_DIST_DIR)) {
@@ -1103,7 +1208,10 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     io,
     db,
     deckStore,
-    store,
+    broadcastManager,
+    get store() {
+      return getLegacyRoom().store;
+    },
     port,
     close: async () => {
       disposeGateway();

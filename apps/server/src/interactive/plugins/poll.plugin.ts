@@ -16,8 +16,17 @@ export class PollPlugin implements ServerInteractivePlugin<PollExportItem[]> {
 
   constructor(
     private readonly db: AppDatabase,
-    private configs: Record<string, PollConfig>
+    private configs: Record<string, PollConfig>,
+    private readonly scopeKey = ""
   ) {}
+
+  private kvKey(): string {
+    return this.scopeKey ? `poll_phases:${this.scopeKey}` : "poll_phases";
+  }
+
+  private dbPollId(pollId: string): string {
+    return this.scopeKey ? `${this.scopeKey}::${pollId}` : pollId;
+  }
 
   syncConfigs(configs: Record<string, PollConfig>): void {
     this.configs = configs;
@@ -29,7 +38,7 @@ export class PollPlugin implements ServerInteractivePlugin<PollExportItem[]> {
   }
 
   hydrate(): void {
-    const saved = this.db.getKv<Record<string, InteractivePhase>>("poll_phases", {});
+    const saved = this.db.getKv<Record<string, InteractivePhase>>(this.kvKey(), {});
     for (const pollId of Object.keys(this.configs)) {
       this.phases[pollId] = saved[pollId] ?? "idle";
     }
@@ -40,10 +49,10 @@ export class PollPlugin implements ServerInteractivePlugin<PollExportItem[]> {
       return { ok: false, message: "Опрос не найден" };
     }
     if (phase === "idle") {
-      this.db.db.prepare("DELETE FROM poll_votes WHERE poll_id = ?").run(pollId);
+      this.db.db.prepare("DELETE FROM poll_votes WHERE poll_id = ?").run(this.dbPollId(pollId));
     }
     this.phases[pollId] = phase;
-    this.db.setKv("poll_phases", this.phases);
+    this.db.setKv(this.kvKey(), this.phases);
     return { ok: true };
   }
 
@@ -63,7 +72,7 @@ export class PollPlugin implements ServerInteractivePlugin<PollExportItem[]> {
       .prepare(
         "INSERT INTO poll_votes (poll_id, audience_id, option_index, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(poll_id, audience_id) DO UPDATE SET option_index = excluded.option_index, updated_at = excluded.updated_at"
       )
-      .run(pollId, cleanAudience, optionIndex, Date.now());
+      .run(this.dbPollId(pollId), cleanAudience, optionIndex, Date.now());
     return { ok: true };
   }
 
@@ -74,10 +83,11 @@ export class PollPlugin implements ServerInteractivePlugin<PollExportItem[]> {
 
     const result: Record<string, PollState> = {};
     for (const [pollId, cfg] of Object.entries(this.configs)) {
+      const dbId = this.dbPollId(pollId);
       const counts = new Array<number>(cfg.options.length).fill(0);
       let totalVotes = 0;
       for (const r of rows) {
-        if (r.poll_id === pollId && r.option_index >= 0 && r.option_index < counts.length) {
+        if (r.poll_id === dbId && r.option_index >= 0 && r.option_index < counts.length) {
           counts[r.option_index] = Number(r.cnt);
           totalVotes += Number(r.cnt);
         }

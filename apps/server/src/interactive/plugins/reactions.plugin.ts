@@ -10,10 +10,17 @@ export class ReactionsPlugin implements ServerInteractivePlugin<{ enabled: boole
   private rateMap = new Map<string, number[]>();
   private globalTimestamps: number[] = [];
 
-  constructor(private readonly db: AppDatabase) {}
+  constructor(
+    private readonly db: AppDatabase,
+    private readonly scopeKey = ""
+  ) {}
+
+  private kvKey(): string {
+    return this.scopeKey ? `reactions_enabled:${this.scopeKey}` : "reactions_enabled";
+  }
 
   hydrate(): void {
-    this.enabled = this.db.getKv<boolean>("reactions_enabled", true);
+    this.enabled = this.db.getKv<boolean>(this.kvKey(), true);
   }
 
   isEnabled(): boolean {
@@ -22,7 +29,7 @@ export class ReactionsPlugin implements ServerInteractivePlugin<{ enabled: boole
 
   setEnabled(enabled: boolean): void {
     this.enabled = enabled;
-    this.db.setKv("reactions_enabled", enabled);
+    this.db.setKv(this.kvKey(), enabled);
   }
 
   tryCreateBurst(socketId: string, emoji: ReactionEmoji): ReactionBurstPayload | null {

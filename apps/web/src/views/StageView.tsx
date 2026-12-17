@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useParams } from "react-router-dom";
 import { Clock, Keyboard, Maximize2, Minimize2, ShieldAlert } from "lucide-react";
 import { connectPresentationSocket, getSocket } from "../app/socketClient";
 import { StageCanvas } from "../design-system/StageCanvas";
@@ -11,6 +12,7 @@ import { loadDeckConfig, usePresentationStore } from "../store/presentationStore
 const DIRECTOR_PIN_STORAGE = "annual_director_pin";
 
 export function StageView() {
+  const { deckId } = useParams<{ deckId?: string }>();
   const deck = usePresentationStore((s) => s.deck);
   const snapshot = usePresentationStore((s) => s.snapshot);
   const connected = usePresentationStore((s) => s.connected);
@@ -24,8 +26,8 @@ export function StageView() {
   const containerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    loadDeckConfig().catch(() => {});
-  }, []);
+    loadDeckConfig(deckId).catch(() => {});
+  }, [deckId]);
 
   useEffect(() => {
     let savedPin: string | undefined;
@@ -50,9 +52,9 @@ export function StageView() {
         }
       }
     }
-    const disconnect = connectPresentationSocket({ role: "stage", pin: savedPin });
+    const disconnect = connectPresentationSocket({ role: "stage", deckId, pin: savedPin });
     return disconnect;
-  }, [failsafeEnabled]);
+  }, [deckId, failsafeEnabled]);
 
   const currentSlide = deck && snapshot ? deck.slides[snapshot.currentSlideIndex] : undefined;
   const currentProductId = currentSlide?.productId ?? null;

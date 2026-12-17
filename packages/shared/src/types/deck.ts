@@ -402,6 +402,31 @@ export interface DeckSummary {
   sharedWith: string[];
   isPublic: boolean;
   role?: "owner" | "editor" | "public";
+  broadcastLive?: boolean;
+  broadcastAudienceCount?: number;
+}
+
+export interface BroadcastInfo {
+  deckId: string;
+  isLive: boolean;
+  startedAt: number | null;
+  audienceCount: number;
+  directorKey: string;
+  stageUrl: string;
+  directorUrl: string;
+  joinUrl: string;
+}
+
+export interface StudioSavePayload {
+  baseVersion: number;
+  deck: PublicPresentationConfig;
+  dirtySlideIds: string[];
+  deletedSlideIds: string[];
+  dirtyProductIds: string[];
+  deletedProductIds: string[];
+  metaDirty: boolean;
+  structureDirty: boolean;
+  interactiveDirty?: boolean;
 }
 
 export interface StudioCollaborator {

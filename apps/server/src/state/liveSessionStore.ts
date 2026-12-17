@@ -4,12 +4,12 @@ import {
   type ConnectedSpeakerInfo,
   type CurtainEffect,
   type FloorControlMode,
+  type PresentationConfig,
   type PresentationSnapshot,
   type Slide
 } from "@annual/shared";
 import type { AppDatabase } from "../db/database.js";
 import type { InteractiveEngine } from "../interactive/engine.js";
-import type { DeckStore } from "./deckStore.js";
 
 interface PersistedSessionNav {
   currentSlideIndex: number;
@@ -30,14 +30,18 @@ export class LiveSessionStore {
 
   private speakerSockets = new Map<string, { speakerId: string; name: string; connectedAt: number }>();
   private audienceSockets = new Set<string>();
+  private readonly kvKey: string;
 
   constructor(
     private readonly db: AppDatabase,
-    private readonly deckStore: DeckStore,
-    private readonly interactive: InteractiveEngine
+    private readonly deckId: string,
+    private readonly getConfig: () => PresentationConfig,
+    private readonly interactive: InteractiveEngine,
+    kvKey?: string
   ) {
-    const cfg = this.deckStore.getConfig();
-    const saved = this.db.getKv<Partial<PersistedSessionNav>>("session_nav", {});
+    this.kvKey = kvKey || `session_nav:${deckId}`;
+    const cfg = this.getConfig();
+    const saved = this.db.getKv<Partial<PersistedSessionNav>>(this.kvKey, {});
 
     this.currentSlideIndex = this.clampSlideIndex(saved.currentSlideIndex ?? 0);
     this.currentStepIndex = this.clampStepIndex(saved.currentStepIndex ?? 0);
@@ -53,7 +57,7 @@ export class LiveSessionStore {
   }
 
   private clampSlideIndex(idx: number): number {
-    const len = this.deckStore.getConfig().slides.length;
+    const len = this.getConfig().slides.length;
     if (!Number.isFinite(idx) || len <= 0) return 0;
     return Math.max(0, Math.min(len - 1, Math.trunc(idx)));
   }
@@ -65,7 +69,7 @@ export class LiveSessionStore {
   }
 
   private persistNav(): void {
-    this.db.setKv("session_nav", {
+    this.db.setKv(this.kvKey, {
       currentSlideIndex: this.currentSlideIndex,
       currentStepIndex: this.currentStepIndex,
       curtainOpen: this.curtainOpen,
@@ -77,7 +81,7 @@ export class LiveSessionStore {
 
   clampCurrentSlide(): void {
     const nextIdx = this.clampSlideIndex(this.currentSlideIndex);
-    const nextStep = this.clampStepIndex(this.currentStepIndex, this.deckStore.getConfig().slides[nextIdx]);
+    const nextStep = this.clampStepIndex(this.currentStepIndex, this.getConfig().slides[nextIdx]);
     if (nextIdx !== this.currentSlideIndex || nextStep !== this.currentStepIndex) {
       this.currentSlideIndex = nextIdx;
       this.currentStepIndex = nextStep;
@@ -90,17 +94,17 @@ export class LiveSessionStore {
     this.currentSlideIndex = 0;
     this.currentStepIndex = 0;
     this.curtainOpen = false;
-    this.curtainEffect = this.deckStore.getConfig().curtain.effect ?? "spotlights";
+    this.curtainEffect = this.getConfig().curtain.effect ?? "spotlights";
     this.interactive.syncToSlide(this.getCurrentSlide());
     this.persistNav();
   }
 
   getCurrentSlide(): Slide | undefined {
-    return this.deckStore.getConfig().slides[this.currentSlideIndex];
+    return this.getConfig().slides[this.currentSlideIndex];
   }
 
   getActiveSpeakerIds(): string[] {
-    const cfg = this.deckStore.getConfig();
+    const cfg = this.getConfig();
     if (this.floorMode === "open") {
       return cfg.speakers.map((s) => s.id);
     }
@@ -154,7 +158,7 @@ export class LiveSessionStore {
       return true;
     }
     // Move to next slide at step 0
-    const len = this.deckStore.getConfig().slides.length;
+    const len = this.getConfig().slides.length;
     if (this.currentSlideIndex < len - 1) {
       return this.gotoSlide(this.currentSlideIndex + 1);
     }
@@ -190,7 +194,7 @@ export class LiveSessionStore {
   setFloorMode(mode: FloorControlMode): void {
     this.floorMode = mode;
     if (mode === "manual" && !this.manualSpeakerId) {
-      const cfg = this.deckStore.getConfig();
+      const cfg = this.getConfig();
       const slide = this.getCurrentSlide();
       const autoActive = slide?.productId
         ? cfg.products.find((p) => p.id === slide.productId)?.speakerIds[0] ?? null
@@ -201,7 +205,7 @@ export class LiveSessionStore {
   }
 
   assignManualSpeaker(speakerId: string | null): boolean {
-    if (speakerId !== null && !this.deckStore.getConfig().speakers.some((s) => s.id === speakerId)) {
+    if (speakerId !== null && !this.getConfig().speakers.some((s) => s.id === speakerId)) {
       return false;
     }
     this.manualSpeakerId = speakerId;
@@ -240,9 +244,13 @@ export class LiveSessionStore {
     return Array.from(unique.values());
   }
 
+  getAudienceCount(): number {
+    return this.audienceSockets.size;
+  }
+
   getSnapshot(): PresentationSnapshot {
     return {
-      activeDeckId: this.deckStore.getActiveDeckId(),
+      activeDeckId: this.deckId,
       currentSlideIndex: this.currentSlideIndex,
       currentStepIndex: this.currentStepIndex,
       curtainOpen: this.curtainOpen,

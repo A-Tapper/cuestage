@@ -9,7 +9,8 @@ interface QrCardProps {
 export function QrCard({ size = 168, compact = false }: QrCardProps) {
   const deck = usePresentationStore((s) => s.deck);
   const baseUrl = deck?.publicUrl || (typeof window !== "undefined" ? window.location.origin : "");
-  const joinUrl = `${baseUrl.replace(/\/$/, "")}/join`;
+  const cleanBase = baseUrl.replace(/\/$/, "");
+  const joinUrl = deck?.id ? `${cleanBase}/join/${encodeURIComponent(deck.id)}` : `${cleanBase}/join`;
   const displayUrl = joinUrl.replace(/^https?:\/\//, "");
 
   return (

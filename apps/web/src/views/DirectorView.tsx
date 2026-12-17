@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Link } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import { getSlideMaxStep, type CurtainEffect, type FloorControlMode, type Slide } from "@annual/shared";
 import {
   ChevronLeft,
@@ -34,6 +34,17 @@ function slideLabel(slide: Slide): string {
 }
 
 export function DirectorView() {
+  const { deckId } = useParams<{ deckId?: string }>();
+  const [searchParams] = useSearchParams();
+  const directorKey = searchParams.get("key")?.trim() || "";
+  const studioLogin = (() => {
+    try {
+      return localStorage.getItem("annual_user_login")?.trim() || "";
+    } catch {
+      return "";
+    }
+  })();
+
   const deck = usePresentationStore((s) => s.deck);
   const snapshot = usePresentationStore((s) => s.snapshot);
   const connected = usePresentationStore((s) => s.connected);
@@ -54,12 +65,14 @@ export function DirectorView() {
   const [curtainSavedMsg, setCurtainSavedMsg] = useState<string | null>(null);
   const [notesLarge, setNotesLarge] = useState(false);
 
-  useEffect(() => {
-    loadDeckConfig().catch(() => {});
-  }, []);
+  const canAutoConnect = Boolean(directorKey || (deckId && studioLogin));
 
   useEffect(() => {
-    if (!savedPin || !connected) return;
+    loadDeckConfig(deckId).catch(() => {});
+  }, [deckId]);
+
+  useEffect(() => {
+    if (!connected) return;
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (
@@ -80,7 +93,7 @@ export function DirectorView() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [savedPin, connected]);
+  }, [connected]);
 
   useEffect(() => {
     if (deck?.curtain) {
@@ -90,10 +103,16 @@ export function DirectorView() {
   }, [deck?.curtain.title, deck?.curtain.subtitle]);
 
   useEffect(() => {
-    if (!savedPin) return;
-    const disconnect = connectPresentationSocket({ role: "director", pin: savedPin });
+    if (!savedPin && !canAutoConnect) return;
+    const disconnect = connectPresentationSocket({
+      role: "director",
+      deckId,
+      pin: savedPin || undefined,
+      directorKey: directorKey || undefined,
+      login: studioLogin || undefined
+    });
     return disconnect;
-  }, [savedPin]);
+  }, [deckId, savedPin, canAutoConnect, directorKey, studioLogin]);
 
   const submitPin = (e: FormEvent) => {
     e.preventDefault();
@@ -107,7 +126,7 @@ export function DirectorView() {
     setSavedPin(clean);
   };
 
-  if (!savedPin || (connectionError && !connected)) {
+  if ((!savedPin && !canAutoConnect) || (connectionError && !connected)) {
     return (
       <div className="min-h-screen aurora-bg text-slate-50 flex items-center justify-center p-6">
         <form onSubmit={submitPin} className="aurora-card p-6 w-full max-w-sm space-y-4">
@@ -206,8 +225,8 @@ export function DirectorView() {
 
         <div className="flex flex-wrap items-center gap-2">
           <Link
-            to="/studio"
-            className="px-3 py-1.5 rounded-lg text-xs font-bold aurora-accent-gradient text-slate-950 inline-flex items-center gap-1.5"
+            to={deckId ? `/studio/${deckId}` : "/studio"}
+            className="px-3 py-1.5 rounded-lg text-xs font-bold reflect-btn-primary inline-flex items-center gap-1.5"
           >
             <PencilLine className="w-3.5 h-3.5" />
             Конструктор презентаций
@@ -225,7 +244,7 @@ export function DirectorView() {
             Зона Zoom
           </button>
           <a
-            href="/api/export/csv"
+            href={deckId ? `/api/decks/${encodeURIComponent(deckId)}/export/csv` : "/api/export/csv"}
             download
             className="px-3 py-1.5 rounded-lg text-xs font-medium border border-white/15 bg-white/5 text-slate-200 hover:bg-white/10 inline-flex items-center gap-1.5"
           >
@@ -233,7 +252,7 @@ export function DirectorView() {
             CSV
           </a>
           <a
-            href="/api/export/json"
+            href={deckId ? `/api/decks/${encodeURIComponent(deckId)}/export/json` : "/api/export/json"}
             download
             className="px-3 py-1.5 rounded-lg text-xs font-medium border border-white/15 bg-white/5 text-slate-200 hover:bg-white/10 inline-flex items-center gap-1.5"
           >

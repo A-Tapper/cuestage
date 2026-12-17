@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
+import { useParams } from "react-router-dom";
 import { MessageSquare, Sparkles, UserCheck } from "lucide-react";
 import { connectPresentationSocket } from "../app/socketClient";
 import { QaAudienceWidget } from "../interactive/modules/qa/QaAudienceWidget";
@@ -7,6 +8,7 @@ import { renderActiveAudienceInteractive } from "../interactive/registry";
 import { loadDeckConfig, usePresentationStore } from "../store/presentationStore";
 
 export function AudienceView() {
+  const { deckId } = useParams<{ deckId?: string }>();
   const deck = usePresentationStore((s) => s.deck);
   const snapshot = usePresentationStore((s) => s.snapshot);
   const connected = usePresentationStore((s) => s.connected);
@@ -25,17 +27,18 @@ export function AudienceView() {
   const hasValidName = normalizedName.length >= 2;
 
   useEffect(() => {
-    loadDeckConfig().catch(() => {});
-  }, []);
+    loadDeckConfig(deckId).catch(() => {});
+  }, [deckId]);
 
   useEffect(() => {
     if (!hasValidName) return;
     const disconnect = connectPresentationSocket({
       role: "audience",
+      deckId,
       name: normalizedName
     });
     return disconnect;
-  }, [hasValidName, normalizedName]);
+  }, [deckId, hasValidName, normalizedName]);
 
   const handleJoinSubmit = (e: FormEvent) => {
     e.preventDefault();

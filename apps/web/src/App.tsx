@@ -15,10 +15,13 @@ export function App() {
         <Route path="/studio" element={<DeckStudioView />} />
         <Route path="/studio/:deckId" element={<DeckStudioView />} />
         <Route path="/stage" element={<StageView />} />
+        <Route path="/stage/:deckId" element={<StageView />} />
         <Route path="/director" element={<DirectorView />} />
+        <Route path="/director/:deckId" element={<DirectorView />} />
         <Route path="/speaker/:token" element={<SpeakerRemoteView />} />
         <Route path="/speaker/:token/studio" element={<SpeakerStudio />} />
         <Route path="/join" element={<AudienceView />} />
+        <Route path="/join/:deckId" element={<AudienceView />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </BrowserRouter>

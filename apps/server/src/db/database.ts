@@ -89,6 +89,12 @@ export function createDatabase(dbFilePath: string): AppDatabase {
     db.exec("ALTER TABLE decks ADD COLUMN version INTEGER NOT NULL DEFAULT 1");
   }
 
+  const qaCols = db.prepare("PRAGMA table_info(qa_questions)").all() as { name: string }[];
+  const qaColNames = new Set(qaCols.map((c) => c.name));
+  if (!qaColNames.has("deck_id")) {
+    db.exec("ALTER TABLE qa_questions ADD COLUMN deck_id TEXT NOT NULL DEFAULT ''");
+  }
+
   const getStmt = db.prepare("SELECT value FROM kv_state WHERE key = ?");
   const setStmt = db.prepare(
     "INSERT INTO kv_state (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at"

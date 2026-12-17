@@ -1,0 +1,295 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { io } from "socket.io-client";
+import { createDefaultSlide } from "../packages/shared/dist/index.js";
+import { startPresentationServer } from "../apps/server/dist/index.js";
+
+function onceSnapshot(socket, predicate, timeoutMs = 4000) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      socket.off("session:snapshot", handler);
+      reject(new Error("Timed out waiting for matching session:snapshot"));
+    }, timeoutMs);
+    const handler = (snap) => {
+      if (predicate(snap)) {
+        clearTimeout(timer);
+        socket.off("session:snapshot", handler);
+        resolve(snap);
+      }
+    };
+    socket.on("session:snapshot", handler);
+  });
+}
+
+async function connectRole(baseUrl, auth) {
+  const socket = io(baseUrl, {
+    transports: ["websocket"],
+    auth
+  });
+  let latestSnapshot = null;
+  socket.on("session:snapshot", (snap) => {
+    latestSnapshot = snap;
+  });
+
+  await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`Connect timeout for ${auth.role}`)), 4000);
+    socket.once("connect", () => {
+      clearTimeout(timer);
+      resolve();
+    });
+    socket.once("connect_error", (err) => {
+      clearTimeout(timer);
+      reject(err);
+    });
+  });
+
+  if (!latestSnapshot) {
+    latestSnapshot = await onceSnapshot(socket, () => true);
+  }
+  return { socket, getSnapshot: () => latestSnapshot };
+}
+
+async function run() {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "cuestage-multi-"));
+  const dbPath = path.join(tmpDir, "test.sqlite");
+
+  const server = await startPresentationServer({
+    port: 0,
+    host: "127.0.0.1",
+    dbPath,
+    uploadsDir: path.join(tmpDir, "uploads"),
+    directorPin: "9999"
+  });
+
+  const addr = server.app.server.address();
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+  const socketsToClose = [];
+
+  try {
+    // 1. Async concurrent Studio merge test
+    const create1 = await fetch(`${baseUrl}/api/studio/decks`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-user-login": "alice" },
+      body: JSON.stringify({ title: "Deck One Concurrent", isPublic: true })
+    }).then((r) => r.json());
+    assert.equal(create1.ok, true);
+    const deck1Id = create1.deck.id;
+
+    // Seed Deck 1 with 3 slides so concurrent slide editing & live slide jumping both have targets
+    const initialLoadA = await fetch(`${baseUrl}/api/studio/decks/${deck1Id}`, {
+      headers: { "x-user-login": "alice" }
+    }).then((r) => r.json());
+
+    const extraA = createDefaultSlide(null, "quote").slide;
+    const extraB = createDefaultSlide(null, "hero").slide;
+    extraA.id = "slide-extra-1";
+    extraB.id = "slide-extra-2";
+    const prepDeck = {
+      ...initialLoadA.deck,
+      slides: [initialLoadA.deck.slides[0], extraA, extraB]
+    };
+
+    const prepSave = await fetch(`${baseUrl}/api/studio/decks/${deck1Id}/save`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-user-login": "alice" },
+      body: JSON.stringify({
+        baseVersion: initialLoadA.version,
+        deck: prepDeck,
+        dirtySlideIds: [extraA.id, extraB.id],
+        deletedSlideIds: [],
+        dirtyProductIds: [],
+        deletedProductIds: [],
+        metaDirty: false,
+        structureDirty: true
+      })
+    }).then((r) => r.json());
+    assert.equal(prepSave.ok, true);
+    const sharedVersion = prepSave.version;
+
+    // Alice and Bob load the same version
+    const aliceLoad = await fetch(`${baseUrl}/api/studio/decks/${deck1Id}`, {
+      headers: { "x-user-login": "alice" }
+    }).then((r) => r.json());
+    const bobLoad = await fetch(`${baseUrl}/api/studio/decks/${deck1Id}`, {
+      headers: { "x-user-login": "bob" }
+    }).then((r) => r.json());
+    assert.equal(aliceLoad.version, sharedVersion);
+    assert.equal(bobLoad.version, sharedVersion);
+
+    // Alice modifies slide 0 and saves
+    const aliceSlides = JSON.parse(JSON.stringify(aliceLoad.deck.slides));
+    aliceSlides[0] = {
+      ...aliceSlides[0],
+      speakerNotes: "ALICE_CONCURRENT_EDIT"
+    };
+    const aliceSave = await fetch(`${baseUrl}/api/studio/decks/${deck1Id}/save`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-user-login": "alice" },
+      body: JSON.stringify({
+        baseVersion: aliceLoad.version,
+        deck: { ...aliceLoad.deck, slides: aliceSlides },
+        dirtySlideIds: [aliceSlides[0].id],
+        deletedSlideIds: [],
+        dirtyProductIds: [],
+        deletedProductIds: [],
+        metaDirty: false,
+        structureDirty: false
+      })
+    }).then((r) => r.json());
+    assert.equal(aliceSave.ok, true);
+    assert.equal(aliceSave.mergedWithRemote, false);
+
+    // Bob sees version bump passively
+    const verCheck = await fetch(`${baseUrl}/api/studio/decks/${deck1Id}/version`, {
+      headers: { "x-user-login": "bob" }
+    }).then((r) => r.json());
+    assert.equal(verCheck.version, aliceSave.version);
+
+    // Bob modifies slide 1 from stale baseVersion and saves -> merges with Alice!
+    const bobSlides = JSON.parse(JSON.stringify(bobLoad.deck.slides));
+    bobSlides[1] = {
+      ...bobSlides[1],
+      speakerNotes: "BOB_CONCURRENT_EDIT"
+    };
+    const bobSave = await fetch(`${baseUrl}/api/studio/decks/${deck1Id}/save`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-user-login": "bob" },
+      body: JSON.stringify({
+        baseVersion: bobLoad.version,
+        deck: { ...bobLoad.deck, slides: bobSlides },
+        dirtySlideIds: [bobSlides[1].id],
+        deletedSlideIds: [],
+        dirtyProductIds: [],
+        deletedProductIds: [],
+        metaDirty: false,
+        structureDirty: false
+      })
+    }).then((r) => r.json());
+    assert.equal(bobSave.ok, true);
+    assert.equal(bobSave.mergedWithRemote, true);
+    assert.equal(bobSave.deck.slides[0].speakerNotes, "ALICE_CONCURRENT_EDIT");
+    assert.equal(bobSave.deck.slides[1].speakerNotes, "BOB_CONCURRENT_EDIT");
+    console.log("PASS: async concurrent Studio merge preserved both edits");
+
+    // 2. Create Deck 2 and start isolated live broadcasts for BOTH decks simultaneously
+    const create2 = await fetch(`${baseUrl}/api/studio/decks`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-user-login": "bob" },
+      body: JSON.stringify({ title: "Deck Two Parallel", isPublic: true })
+    }).then((r) => r.json());
+    assert.equal(create2.ok, true);
+    const deck2Id = create2.deck.id;
+
+    const load2 = await fetch(`${baseUrl}/api/studio/decks/${deck2Id}`, {
+      headers: { "x-user-login": "bob" }
+    }).then((r) => r.json());
+    const d2Slide2 = createDefaultSlide(null, "hero").slide;
+    const d2Slide3 = createDefaultSlide(null, "quote").slide;
+    d2Slide2.id = "d2-slide-2";
+    d2Slide3.id = "d2-slide-3";
+    await fetch(`${baseUrl}/api/studio/decks/${deck2Id}/save`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-user-login": "bob" },
+      body: JSON.stringify({
+        baseVersion: load2.version,
+        deck: { ...load2.deck, slides: [load2.deck.slides[0], d2Slide2, d2Slide3] },
+        dirtySlideIds: [d2Slide2.id, d2Slide3.id],
+        deletedSlideIds: [],
+        dirtyProductIds: [],
+        deletedProductIds: [],
+        metaDirty: false,
+        structureDirty: true
+      })
+    });
+
+    const start1 = await fetch(`${baseUrl}/api/studio/decks/${deck1Id}/broadcast/start`, {
+      method: "POST",
+      headers: { "x-user-login": "alice" }
+    }).then((r) => r.json());
+    const start2 = await fetch(`${baseUrl}/api/studio/decks/${deck2Id}/broadcast/start`, {
+      method: "POST",
+      headers: { "x-user-login": "bob" }
+    }).then((r) => r.json());
+
+    assert.equal(start1.ok, true);
+    assert.equal(start1.broadcast.isLive, true);
+    assert.equal(start2.ok, true);
+    assert.equal(start2.broadcast.isLive, true);
+
+    const key1 = new URL(start1.broadcast.directorUrl).searchParams.get("key");
+    const key2 = new URL(start2.broadcast.directorUrl).searchParams.get("key");
+    assert.ok(key1 && key2 && key1 !== key2);
+
+    // Connect stage/director/audience to both decks in parallel
+    const dir1 = await connectRole(baseUrl, { role: "director", deckId: deck1Id, directorKey: key1 });
+    const stage1 = await connectRole(baseUrl, { role: "stage", deckId: deck1Id });
+    const aud1 = await connectRole(baseUrl, { role: "audience", deckId: deck1Id, audienceId: "aud-1", name: "Зритель Один" });
+
+    const dir2 = await connectRole(baseUrl, { role: "director", deckId: deck2Id, directorKey: key2 });
+    const stage2 = await connectRole(baseUrl, { role: "stage", deckId: deck2Id });
+    const aud2 = await connectRole(baseUrl, { role: "audience", deckId: deck2Id, audienceId: "aud-2", name: "Зритель Два" });
+    socketsToClose.push(dir1.socket, stage1.socket, aud1.socket, dir2.socket, stage2.socket, aud2.socket);
+
+    // Mutate Deck 1 ONLY
+    const pStage1Moved = onceSnapshot(stage1.socket, (s) => s.currentSlideIndex === 1 && s.curtainOpen === true);
+    const pStage1Qa = onceSnapshot(stage1.socket, (s) =>
+      s.interactive.qa.some((q) => q.text === "Вопрос только для Деки 1")
+    );
+    dir1.socket.emit("slide:goto", { slideIndex: 1 });
+    dir1.socket.emit("curtain:setOpen", { open: true });
+    aud1.socket.emit("qa:submit", { audienceId: "aud-1", author: "Зритель Один", text: "Вопрос только для Деки 1" });
+    await Promise.all([pStage1Moved, pStage1Qa]);
+
+    // Small settle wait to confirm zero leakage to Deck 2
+    await new Promise((r) => setTimeout(r, 250));
+    const snap2AfterDeck1 = stage2.getSnapshot();
+    assert.equal(snap2AfterDeck1.currentSlideIndex, 0, "Deck 2 slide index must remain 0");
+    assert.equal(snap2AfterDeck1.curtainOpen, false, "Deck 2 curtain must remain closed");
+    assert.equal(
+      snap2AfterDeck1.interactive.qa.some((q) => q.text === "Вопрос только для Деки 1"),
+      false,
+      "Deck 2 QA must not receive Deck 1 question"
+    );
+
+    // Mutate Deck 2 ONLY
+    const pStage2Moved = onceSnapshot(stage2.socket, (s) => s.currentSlideIndex === 2);
+    const pStage2Qa = onceSnapshot(stage2.socket, (s) =>
+      s.interactive.qa.some((q) => q.text === "Вопрос только для Деки 2")
+    );
+    dir2.socket.emit("slide:goto", { slideIndex: 2 });
+    aud2.socket.emit("qa:submit", { audienceId: "aud-2", author: "Зритель Два", text: "Вопрос только для Деки 2" });
+    await Promise.all([pStage2Moved, pStage2Qa]);
+
+    await new Promise((r) => setTimeout(r, 250));
+    const snap1Final = stage1.getSnapshot();
+    assert.equal(snap1Final.currentSlideIndex, 1, "Deck 1 slide index must remain 1");
+    assert.equal(
+      snap1Final.interactive.qa.some((q) => q.text === "Вопрос только для Деки 2"),
+      false,
+      "Deck 1 QA must not receive Deck 2 question"
+    );
+
+    // Check deck-scoped export isolation
+    const exp1 = await fetch(`${baseUrl}/api/decks/${deck1Id}/export/json`).then((r) => r.json());
+    const exp2 = await fetch(`${baseUrl}/api/decks/${deck2Id}/export/json`).then((r) => r.json());
+    assert.ok(exp1.qa.some((q) => q.text === "Вопрос только для Деки 1"));
+    assert.ok(!exp1.qa.some((q) => q.text === "Вопрос только для Деки 2"));
+    assert.ok(exp2.qa.some((q) => q.text === "Вопрос только для Деки 2"));
+    assert.ok(!exp2.qa.some((q) => q.text === "Вопрос только для Деки 1"));
+
+    console.log("PASS: simultaneous independent live broadcasts isolated completely");
+  } finally {
+    for (const s of socketsToClose) {
+      s.disconnect();
+    }
+    await server.close();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+}
+
+run().catch((err) => {
+  console.error("VERIFY FAILED:", err);
+  process.exit(1);
+});

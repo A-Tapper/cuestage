@@ -12,6 +12,7 @@ import {
   type QuizConfig,
   type Slide,
   type StudioDeckPayload,
+  type StudioSavePayload,
   type StudioStructureOp
 } from "@annual/shared";
 import type { AppDatabase } from "../db/database.js";
@@ -270,6 +271,27 @@ export class DeckStore {
 
   getPublicConfig(publicUrlOverride?: string): PublicPresentationConfig {
     return this.toPublicConfig(this.config, this.activeDeckId, publicUrlOverride);
+  }
+
+  getRawConfigById(deckId: string): PresentationConfig | null {
+    const rec = this.loadDeckRecord(deckId);
+    return rec ? rec.config : null;
+  }
+
+  getPublicConfigById(deckId: string, publicUrlOverride?: string): PublicPresentationConfig | null {
+    const rec = this.loadDeckRecord(deckId);
+    return rec ? this.toPublicConfig(rec.config, rec.id, publicUrlOverride) : null;
+  }
+
+  getDeckVersionInfo(deckId: string): { version: number; updatedAt: number } | null {
+    const row = this.db.db
+      .prepare("SELECT version, updated_at FROM decks WHERE id = ?")
+      .get(deckId) as { version: number; updated_at: number } | undefined;
+    if (!row) return null;
+    return {
+      version: Number(row.version) || 1,
+      updatedAt: Number(row.updated_at) || 0
+    };
   }
 
   listDecks(): DeckSummary[] {
@@ -900,5 +922,200 @@ export class DeckStore {
     };
     this.persistActiveConfig();
     return this.getPublicConfig();
+  }
+
+  updateCurtainForDeck(
+    deckId: string,
+    patch: Partial<CurtainConfig>,
+    publicUrlOverride?: string
+  ): PublicPresentationConfig | null {
+    if (deckId === this.activeDeckId) {
+      this.updateCurtain(patch);
+      return this.getPublicConfig(publicUrlOverride);
+    }
+    const rec = this.loadDeckRecord(deckId);
+    if (!rec) return null;
+    rec.config.curtain = {
+      badge: patch.badge !== undefined ? patch.badge.trim().slice(0, 80) : rec.config.curtain.badge,
+      title: patch.title !== undefined ? patch.title.trim().slice(0, 120) : rec.config.curtain.title,
+      subtitle: patch.subtitle !== undefined ? patch.subtitle.trim().slice(0, 200) : rec.config.curtain.subtitle,
+      effect: patch.effect ?? rec.config.curtain.effect
+    };
+    this.persistDeckRecord(deckId, rec.config);
+    return this.toPublicConfig(rec.config, deckId, publicUrlOverride);
+  }
+
+  saveStudioMerge(
+    deckId: string,
+    login: string,
+    isDirector: boolean,
+    payload: StudioSavePayload,
+    publicUrlOverride?: string
+  ):
+    | { ok: true; payload: StudioDeckPayload; mergedWithRemote: boolean }
+    | { ok: false; status: number; message: string } {
+    const rec = this.loadDeckRecord(deckId);
+    if (!rec) {
+      return { ok: false, status: 404, message: "Презентация не найдена" };
+    }
+    if (!this.canAccessRecord(rec, login, isDirector)) {
+      return { ok: false, status: 403, message: "Нет доступа к этой презентации" };
+    }
+
+    const remoteVersion = rec.version;
+    const mergedWithRemote = Number(payload.baseVersion || 0) < remoteVersion;
+    const next: PresentationConfig = JSON.parse(JSON.stringify(rec.config)) as PresentationConfig;
+    const incoming = payload.deck;
+
+    // 1. Metadata merge
+    if (payload.metaDirty && incoming) {
+      if (typeof incoming.title === "string" && incoming.title.trim()) {
+        next.title = incoming.title.trim().slice(0, 120);
+      }
+      if (incoming.subtitle !== undefined) {
+        next.subtitle = String(incoming.subtitle).trim().slice(0, 200);
+      }
+      if (incoming.year !== undefined) {
+        next.year = Number(incoming.year) || next.year;
+      }
+      if (incoming.bgStyle !== undefined) {
+        next.bgStyle = incoming.bgStyle || undefined;
+      }
+      if (incoming.zoomCleanMode !== undefined) {
+        next.zoomCleanMode = Boolean(incoming.zoomCleanMode);
+      }
+      if (incoming.curtain) {
+        next.curtain = {
+          badge: String(incoming.curtain.badge ?? next.curtain.badge).trim().slice(0, 80),
+          title: String(incoming.curtain.title ?? next.curtain.title).trim().slice(0, 120),
+          subtitle: String(incoming.curtain.subtitle ?? next.curtain.subtitle).trim().slice(0, 200),
+          effect: incoming.curtain.effect ?? next.curtain.effect
+        };
+      }
+    }
+
+    // 2. Interactive polls / quizzes merge
+    if (payload.interactiveDirty && incoming) {
+      if (Array.isArray(incoming.polls)) {
+        next.polls = incoming.polls;
+      }
+      if (Array.isArray(incoming.quizzes)) {
+        next.quizzes = incoming.quizzes;
+      }
+    }
+
+    // 3. Products merge (preserve untouched colleague products on concurrent save)
+    const deletedProductSet = new Set(payload.deletedProductIds ?? []);
+    const dirtyProductSet = new Set(payload.dirtyProductIds ?? []);
+    let nextProducts = (next.products ?? []).filter((p) => !deletedProductSet.has(p.id));
+    const localProducts = Array.isArray(incoming?.products) ? incoming.products : [];
+    const localProdById = new Map(localProducts.map((p) => [p.id, p]));
+
+    nextProducts = nextProducts.map((p) => {
+      if (dirtyProductSet.has(p.id) || !mergedWithRemote) {
+        const edited = localProdById.get(p.id);
+        if (edited) return { ...p, ...edited, id: p.id };
+      }
+      return p;
+    });
+
+    const remoteProdIds = new Set(nextProducts.map((p) => p.id));
+    for (const lp of localProducts) {
+      if (!remoteProdIds.has(lp.id) && (dirtyProductSet.has(lp.id) || !mergedWithRemote)) {
+        nextProducts.push(lp);
+        remoteProdIds.add(lp.id);
+      }
+    }
+
+    if (payload.structureDirty && localProducts.length > 0) {
+      const byId = new Map(nextProducts.map((p) => [p.id, p]));
+      const reordered: Product[] = [];
+      for (const lp of localProducts) {
+        const found = byId.get(lp.id);
+        if (found) {
+          reordered.push(found);
+          byId.delete(lp.id);
+        }
+      }
+      for (const extra of byId.values()) {
+        reordered.push(extra);
+      }
+      nextProducts = reordered;
+    }
+    next.products = nextProducts;
+
+    // 4. Slides merge (preserve untouched colleague slides on concurrent save)
+    const deletedSlideSet = new Set(payload.deletedSlideIds ?? []);
+    const dirtySlideSet = new Set(payload.dirtySlideIds ?? []);
+    let nextSlides = (next.slides ?? []).filter((s) => !deletedSlideSet.has(s.id));
+    const localSlides = Array.isArray(incoming?.slides) ? incoming.slides : [];
+    const localSlideById = new Map(localSlides.map((s) => [s.id, s]));
+
+    nextSlides = nextSlides.map((s) => {
+      if (dirtySlideSet.has(s.id) || (!mergedWithRemote && payload.structureDirty)) {
+        const edited = localSlideById.get(s.id);
+        if (edited) return { ...edited, id: s.id };
+      }
+      return s;
+    });
+
+    // Append new slides added locally
+    const existingSlideIds = new Set(nextSlides.map((s) => s.id));
+    const addedSlides = localSlides.filter(
+      (ls) => !existingSlideIds.has(ls.id) && (dirtySlideSet.has(ls.id) || !mergedWithRemote)
+    );
+    if (addedSlides.length > 0) {
+      nextSlides = [...nextSlides, ...addedSlides];
+    }
+
+    if (payload.structureDirty && localSlides.length > 0) {
+      if (!mergedWithRemote) {
+        // Direct order from client when no concurrent remote edit happened
+        const byId = new Map(nextSlides.map((s) => [s.id, s]));
+        const reordered: Slide[] = [];
+        for (const ls of localSlides) {
+          const found = byId.get(ls.id);
+          if (found) {
+            reordered.push(found);
+            byId.delete(ls.id);
+          }
+        }
+        for (const extra of byId.values()) {
+          reordered.push(extra);
+        }
+        nextSlides = reordered;
+      } else {
+        // Preserve relative order of colleague slides while honoring new/moved local slides
+        const byId = new Map(nextSlides.map((s) => [s.id, s]));
+        const reordered: Slide[] = [];
+        for (const ls of localSlides) {
+          const found = byId.get(ls.id);
+          if (found) {
+            reordered.push(found);
+            byId.delete(ls.id);
+          }
+        }
+        for (const extra of byId.values()) {
+          reordered.push(extra);
+        }
+        nextSlides = reordered;
+      }
+    }
+
+    if (nextSlides.length > 0) {
+      next.slides = nextSlides;
+    }
+
+    const version = this.persistDeckRecord(deckId, next);
+    const updatedRec = this.loadDeckRecord(deckId) ?? { ...rec, config: next, version };
+    return {
+      ok: true,
+      mergedWithRemote,
+      payload: {
+        deck: this.toPublicConfig(updatedRec.config, deckId, publicUrlOverride),
+        meta: this.toSummary(updatedRec, login),
+        version
+      }
+    };
   }
 }

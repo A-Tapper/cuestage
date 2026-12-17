@@ -6,15 +6,21 @@ import type { ServerInteractivePlugin } from "../pluginTypes.js";
 export class QaPlugin implements ServerInteractivePlugin<QaQuestion[]> {
   readonly id = "qa";
 
-  constructor(private readonly db: AppDatabase) {}
+  constructor(
+    private readonly db: AppDatabase,
+    private readonly scopeKey = ""
+  ) {}
 
   hydrate(): void {
-    // Seed 2 realistic starter questions only if table is completely empty
-    const row = this.db.db.prepare("SELECT COUNT(*) as cnt FROM qa_questions").get() as { cnt: number };
+    if (this.scopeKey) return;
+    // Seed 2 realistic starter questions only for legacy global room when empty
+    const row = this.db.db.prepare("SELECT COUNT(*) as cnt FROM qa_questions WHERE deck_id = ''").get() as {
+      cnt: number;
+    };
     if (Number(row?.cnt ?? 0) === 0) {
       const now = Date.now();
       const insertQ = this.db.db.prepare(
-        "INSERT INTO qa_questions (id, product_id, author, text, featured, answered, hidden, created_at) VALUES (?, ?, ?, ?, 0, 0, 0, ?)"
+        "INSERT INTO qa_questions (id, deck_id, product_id, author, text, featured, answered, hidden, created_at) VALUES (?, '', ?, ?, ?, 0, 0, 0, ?)"
       );
       insertQ.run(
         "qa-seed-1",
@@ -55,9 +61,9 @@ export class QaPlugin implements ServerInteractivePlugin<QaQuestion[]> {
 
     this.db.db
       .prepare(
-        "INSERT INTO qa_questions (id, product_id, author, text, featured, answered, hidden, created_at) VALUES (?, ?, ?, ?, 0, 0, 0, ?)"
+        "INSERT INTO qa_questions (id, deck_id, product_id, author, text, featured, answered, hidden, created_at) VALUES (?, ?, ?, ?, ?, 0, 0, 0, ?)"
       )
-      .run(id, payload.productId ?? null, cleanAuthor, cleanText, now);
+      .run(id, this.scopeKey, payload.productId ?? null, cleanAuthor, cleanText, now);
 
     const cleanAudience = payload.audienceId.trim().slice(0, 80);
     if (cleanAudience) {
@@ -87,23 +93,31 @@ export class QaPlugin implements ServerInteractivePlugin<QaQuestion[]> {
   }
 
   setFeatured(questionId: string | null): void {
-    this.db.db.prepare("UPDATE qa_questions SET featured = 0").run();
+    this.db.db.prepare("UPDATE qa_questions SET featured = 0 WHERE deck_id = ?").run(this.scopeKey);
     if (questionId) {
-      this.db.db.prepare("UPDATE qa_questions SET featured = 1, hidden = 0 WHERE id = ?").run(questionId);
+      this.db.db
+        .prepare("UPDATE qa_questions SET featured = 1, hidden = 0 WHERE id = ? AND deck_id = ?")
+        .run(questionId, this.scopeKey);
     }
   }
 
   setAnswered(questionId: string, answered: boolean): void {
-    this.db.db.prepare("UPDATE qa_questions SET answered = ? WHERE id = ?").run(answered ? 1 : 0, questionId);
+    this.db.db
+      .prepare("UPDATE qa_questions SET answered = ? WHERE id = ? AND deck_id = ?")
+      .run(answered ? 1 : 0, questionId, this.scopeKey);
     if (answered) {
-      this.db.db.prepare("UPDATE qa_questions SET featured = 0 WHERE id = ?").run(questionId);
+      this.db.db
+        .prepare("UPDATE qa_questions SET featured = 0 WHERE id = ? AND deck_id = ?")
+        .run(questionId, this.scopeKey);
     }
   }
 
   setHidden(questionId: string, hidden: boolean): void {
     this.db.db
-      .prepare("UPDATE qa_questions SET hidden = ?, featured = CASE WHEN ? = 1 THEN 0 ELSE featured END WHERE id = ?")
-      .run(hidden ? 1 : 0, hidden ? 1 : 0, questionId);
+      .prepare(
+        "UPDATE qa_questions SET hidden = ?, featured = CASE WHEN ? = 1 THEN 0 ELSE featured END WHERE id = ? AND deck_id = ?"
+      )
+      .run(hidden ? 1 : 0, hidden ? 1 : 0, questionId, this.scopeKey);
   }
 
   getQuestions(): { list: QaQuestion[]; featuredQaId: string | null } {
@@ -113,10 +127,11 @@ export class QaPlugin implements ServerInteractivePlugin<QaQuestion[]> {
                 COUNT(u.audience_id) AS upvotes
          FROM qa_questions q
          LEFT JOIN qa_upvotes u ON u.question_id = q.id
+         WHERE q.deck_id = ?
          GROUP BY q.id
          ORDER BY q.featured DESC, q.answered ASC, upvotes DESC, q.created_at DESC`
       )
-      .all() as {
+      .all(this.scopeKey) as {
       id: string;
       product_id: string | null;
       author: string;

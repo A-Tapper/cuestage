@@ -10,8 +10,11 @@ export type AppSocket = Socket<ServerToClientEvents, ClientToServerEvents>;
 
 export interface ConnectSocketOptions {
   role: ClientRole;
+  deckId?: string;
   token?: string;
   pin?: string;
+  directorKey?: string;
+  login?: string;
   name?: string;
 }
 
@@ -34,8 +37,11 @@ export function connectPresentationSocket(opts: ConnectSocketOptions): () => voi
     transports: ["websocket", "polling"],
     auth: {
       role: opts.role,
+      deckId: opts.deckId,
       token: opts.token,
       pin: opts.pin,
+      directorKey: opts.directorKey,
+      login: opts.login,
       audienceId: store.audienceId,
       name: opts.name ?? store.audienceName.trim()
     }

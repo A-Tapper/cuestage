@@ -25,8 +25,17 @@ export class QuizPlugin implements ServerInteractivePlugin<QuizExportBundle> {
 
   constructor(
     private readonly db: AppDatabase,
-    private configs: Record<string, QuizConfig>
+    private configs: Record<string, QuizConfig>,
+    private readonly scopeKey = ""
   ) {}
+
+  private kvKey(): string {
+    return this.scopeKey ? `quiz_meta:${this.scopeKey}` : "quiz_meta";
+  }
+
+  private dbQuizId(quizId: string): string {
+    return this.scopeKey ? `${this.scopeKey}::${quizId}` : quizId;
+  }
 
   syncConfigs(configs: Record<string, QuizConfig>): void {
     this.configs = configs;
@@ -38,7 +47,7 @@ export class QuizPlugin implements ServerInteractivePlugin<QuizExportBundle> {
   }
 
   hydrate(): void {
-    const saved = this.db.getKv<Record<string, StoredQuizMeta>>("quiz_meta", {});
+    const saved = this.db.getKv<Record<string, StoredQuizMeta>>(this.kvKey(), {});
     for (const [quizId] of Object.entries(this.configs)) {
       this.meta[quizId] = saved[quizId] ?? { phase: "idle", startedAt: null, endsAt: null };
     }
@@ -50,7 +59,7 @@ export class QuizPlugin implements ServerInteractivePlugin<QuizExportBundle> {
 
     const now = Date.now();
     if (phase === "idle") {
-      this.db.db.prepare("DELETE FROM quiz_answers WHERE quiz_id = ?").run(quizId);
+      this.db.db.prepare("DELETE FROM quiz_answers WHERE quiz_id = ?").run(this.dbQuizId(quizId));
       this.meta[quizId] = { phase: "idle", startedAt: null, endsAt: null };
     } else if (phase === "open") {
       this.meta[quizId] = {
@@ -67,7 +76,7 @@ export class QuizPlugin implements ServerInteractivePlugin<QuizExportBundle> {
       };
     }
 
-    this.db.setKv("quiz_meta", this.meta);
+    this.db.setKv(this.kvKey(), this.meta);
     return { ok: true };
   }
 
@@ -99,9 +108,10 @@ export class QuizPlugin implements ServerInteractivePlugin<QuizExportBundle> {
       return { ok: false, message: "Укажите ваше имя (минимум 2 символа)" };
     }
 
+    const dbId = this.dbQuizId(payload.quizId);
     const existing = this.db.db
       .prepare("SELECT 1 FROM quiz_answers WHERE quiz_id = ? AND audience_id = ?")
-      .get(payload.quizId, cleanAudience);
+      .get(dbId, cleanAudience);
     if (existing) {
       return { ok: false, message: "Вы уже ответили в этом раунде" };
     }
@@ -119,7 +129,7 @@ export class QuizPlugin implements ServerInteractivePlugin<QuizExportBundle> {
       .prepare(
         "INSERT INTO quiz_answers (quiz_id, audience_id, name, option_index, is_correct, points, answered_at) VALUES (?, ?, ?, ?, ?, ?, ?)"
       )
-      .run(payload.quizId, cleanAudience, cleanName, payload.optionIndex, isCorrect ? 1 : 0, points, now);
+      .run(dbId, cleanAudience, cleanName, payload.optionIndex, isCorrect ? 1 : 0, points, now);
 
     return { ok: true };
   }
@@ -131,10 +141,11 @@ export class QuizPlugin implements ServerInteractivePlugin<QuizExportBundle> {
 
     const result: Record<string, QuizState> = {};
     for (const [quizId, cfg] of Object.entries(this.configs)) {
+      const dbId = this.dbQuizId(quizId);
       const counts = new Array<number>(cfg.options.length).fill(0);
       let totalAnswers = 0;
       for (const r of rows) {
-        if (r.quiz_id === quizId && r.option_index >= 0 && r.option_index < counts.length) {
+        if (r.quiz_id === dbId && r.option_index >= 0 && r.option_index < counts.length) {
           counts[r.option_index] = Number(r.cnt);
           totalAnswers += Number(r.cnt);
         }
@@ -154,6 +165,9 @@ export class QuizPlugin implements ServerInteractivePlugin<QuizExportBundle> {
   }
 
   getLeaderboard(): LeaderboardEntry[] {
+    const scopedIds = Object.keys(this.configs).map((id) => this.dbQuizId(id));
+    if (scopedIds.length === 0) return [];
+    const placeholders = scopedIds.map(() => "?").join(", ");
     const rows = this.db.db
       .prepare(
         `SELECT audience_id,
@@ -162,11 +176,12 @@ export class QuizPlugin implements ServerInteractivePlugin<QuizExportBundle> {
                 SUM(is_correct) as correct_count,
                 MIN(answered_at) as first_at
          FROM quiz_answers
+         WHERE quiz_id IN (${placeholders})
          GROUP BY audience_id
          ORDER BY score DESC, correct_count DESC, first_at ASC
          LIMIT 10`
       )
-      .all() as { audience_id: string; name: string; score: number; correct_count: number }[];
+      .all(...scopedIds) as { audience_id: string; name: string; score: number; correct_count: number }[];
 
     return rows.map((r) => ({
       audienceId: r.audience_id,

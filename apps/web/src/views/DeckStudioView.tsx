@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { io, type Socket } from "socket.io-client";
 import {
   BG_STYLE_OPTIONS,
   MOOD_THEME_LIST,
@@ -10,19 +9,18 @@ import {
   getSlideMaxStep,
   resolveMoodTheme,
   type BgStyle,
+  type BroadcastInfo,
   type CanvasElement,
-  type ClientToServerEvents,
   type DeckSummary,
   type PollConfig,
   type PresentationSnapshot,
   type Product,
   type PublicPresentationConfig,
   type QuizConfig,
-  type ServerToClientEvents,
   type Slide,
   type SlideLayout,
-  type StudioCollaborator,
   type StudioDeckPayload,
+  type StudioSavePayload,
   type StudioStructureOp,
   type ThemeId
 } from "@annual/shared";
@@ -44,16 +42,18 @@ import {
   Monitor,
   Plus,
   Radio,
+  RefreshCw,
+  Save,
   Search,
   Share2,
   Sparkles,
   Trash2,
   Upload,
-  UserCheck,
-  Users
+  UserCheck
 } from "lucide-react";
 import { AiAssistModal } from "../components/AiAssistModal";
 import { ArchetypePickerModal } from "../components/ArchetypePickerModal";
+import { BroadcastModal } from "../components/BroadcastModal";
 import { PptxImportModal } from "../components/PptxImportModal";
 import { ShareDeckModal } from "../components/ShareDeckModal";
 import { SlideEditorPanel } from "../components/SlideEditorPanel";
@@ -93,7 +93,6 @@ export function DeckStudioView() {
 
   // Workspace list state
   const [decksList, setDecksList] = useState<DeckSummary[]>([]);
-  const [activeLiveDeckId, setActiveLiveDeckId] = useState<string>("");
   const [listFilter, setListFilter] = useState<"all" | "mine" | "shared" | "public">("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [newDeckTitle, setNewDeckTitle] = useState("");
@@ -102,7 +101,7 @@ export function DeckStudioView() {
   const [shareTargetDeck, setShareTargetDeck] = useState<DeckSummary | null>(null);
   const importJsonRef = useRef<HTMLInputElement>(null);
 
-  // Active editor state
+  // Active editor state (async collaboration, manual save & smart merge)
   const [draft, setDraft] = useState<PublicPresentationConfig | null>(null);
   const [deckMeta, setDeckMeta] = useState<DeckSummary | null>(null);
   const [deckLoading, setDeckLoading] = useState(false);
@@ -121,17 +120,53 @@ export function DeckStudioView() {
   const [showAiModal, setShowAiModal] = useState(false);
   const [openPptxAfterCreate, setOpenPptxAfterCreate] = useState(false);
 
-  const [studioConnected, setStudioConnected] = useState(false);
-  const [collaborators, setCollaborators] = useState<StudioCollaborator[]>([]);
-  const [syncState, setSyncState] = useState<"saved" | "saving" | "live">("saved");
+  const [loadedVersion, setLoadedVersion] = useState<number>(1);
+  const [remoteVersion, setRemoteVersion] = useState<number>(1);
+  const [dirtySlideIds, setDirtySlideIds] = useState<Set<string>>(() => new Set());
+  const [deletedSlideIds, setDeletedSlideIds] = useState<Set<string>>(() => new Set());
+  const [dirtyProductIds, setDirtyProductIds] = useState<Set<string>>(() => new Set());
+  const [deletedProductIds, setDeletedProductIds] = useState<Set<string>>(() => new Set());
+  const [metaDirty, setMetaDirty] = useState(false);
+  const [structureDirty, setStructureDirty] = useState(false);
+  const [interactiveDirty, setInteractiveDirty] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [broadcastModalTarget, setBroadcastModalTarget] = useState<{ id: string; title: string } | null>(null);
+  const [editorBroadcastInfo, setEditorBroadcastInfo] = useState<BroadcastInfo | null>(null);
+
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const studioSocketRef = useRef<Socket<ServerToClientEvents, ClientToServerEvents> | null>(null);
-  const slideTimersRef = useRef<Record<string, number>>({});
-  const productTimersRef = useRef<Record<string, number>>({});
-  const metaTimerRef = useRef<number | null>(null);
-  const interactiveTimersRef = useRef<Record<string, number>>({});
+  const clearDirtyState = useCallback(() => {
+    setDirtySlideIds(new Set());
+    setDeletedSlideIds(new Set());
+    setDirtyProductIds(new Set());
+    setDeletedProductIds(new Set());
+    setMetaDirty(false);
+    setStructureDirty(false);
+    setInteractiveDirty(false);
+  }, []);
+
+  const hasUnsavedChanges = useMemo(
+    () =>
+      dirtySlideIds.size > 0 ||
+      deletedSlideIds.size > 0 ||
+      dirtyProductIds.size > 0 ||
+      deletedProductIds.size > 0 ||
+      metaDirty ||
+      structureDirty ||
+      interactiveDirty,
+    [
+      dirtySlideIds,
+      deletedSlideIds,
+      dirtyProductIds,
+      deletedProductIds,
+      metaDirty,
+      structureDirty,
+      interactiveDirty
+    ]
+  );
+
+  const hasRemoteUpdates = Boolean(deckId && remoteVersion > loadedVersion);
 
   const authHeaders = useMemo<Record<string, string>>(() => {
     const h: Record<string, string> = {};
@@ -141,7 +176,7 @@ export function DeckStudioView() {
 
   const flashStatus = useCallback((msg: string) => {
     setStatusMsg(msg);
-    window.setTimeout(() => setStatusMsg(null), 2600);
+    window.setTimeout(() => setStatusMsg((prev) => (prev === msg ? null : prev)), 3000);
   }, []);
 
   const fetchDecksList = useCallback(async () => {
@@ -151,11 +186,9 @@ export function DeckStudioView() {
       const res = await fetch("/api/studio/decks", { headers: { "x-user-login": userLogin } });
       if (res.ok) {
         const json = (await res.json()) as {
-          activeDeckId: string;
           decks: DeckSummary[];
         };
         setDecksList(json.decks);
-        setActiveLiveDeckId(json.activeDeckId);
       }
     } finally {
       setListLoading(false);
@@ -168,150 +201,174 @@ export function DeckStudioView() {
     }
   }, [userLogin, deckId, fetchDecksList]);
 
-  // Load selected deck when in /studio/:deckId
-  useEffect(() => {
-    if (!userLogin || !deckId) {
-      setDraft(null);
-      setDeckMeta(null);
+  const loadStudioDeck = useCallback(
+    async (preserveSelection = false) => {
+      if (!userLogin || !deckId) return;
+      setDeckLoading(true);
       setDeckError(null);
-      return;
-    }
-
-    let cancelled = false;
-    setDeckLoading(true);
-    setDeckError(null);
-
-    fetch(`/api/studio/decks/${deckId}`, { headers: { "x-user-login": userLogin } })
-      .then(async (res) => {
-        const json = (await res.json()) as StudioDeckPayload & { error?: string };
+      try {
+        const res = await fetch(`/api/studio/decks/${deckId}`, {
+          headers: { "x-user-login": userLogin }
+        });
+        const payload = (await res.json()) as StudioDeckPayload & { error?: string };
         if (!res.ok) {
-          throw new Error(json.error || `Ошибка загрузки (${res.status})`);
+          throw new Error(payload.error || `Ошибка загрузки (${res.status})`);
         }
-        return json;
-      })
-      .then((payload) => {
-        if (cancelled) return;
         setDraft(payload.deck);
         setDeckMeta(payload.meta);
-        setSelectedSlideId(payload.deck.slides[0]?.id ?? null);
+        setLoadedVersion(payload.version || 1);
+        setRemoteVersion(payload.version || 1);
+        clearDirtyState();
+        setSelectedSlideId((prev) => {
+          if (preserveSelection && prev && payload.deck.slides.some((s) => s.id === prev)) {
+            return prev;
+          }
+          return payload.deck.slides[0]?.id ?? null;
+        });
         setSelectedCanvasElementId(null);
         setPreviewStep(0);
         if (openPptxAfterCreate) {
           setShowPptxModal(true);
           setOpenPptxAfterCreate(false);
         }
-      })
-      .catch((err) => {
-        if (cancelled) return;
+      } catch (err) {
         setDeckError(err instanceof Error ? err.message : "Не удалось открыть презентацию");
+      } finally {
+        setDeckLoading(false);
+      }
+    },
+    [userLogin, deckId, clearDirtyState, openPptxAfterCreate]
+  );
+
+  // Load selected deck when in /studio/:deckId
+  useEffect(() => {
+    if (!userLogin || !deckId) {
+      setDraft(null);
+      setDeckMeta(null);
+      setDeckError(null);
+      setEditorBroadcastInfo(null);
+      clearDirtyState();
+      return;
+    }
+    void loadStudioDeck(false);
+
+    fetch(`/api/studio/decks/${encodeURIComponent(deckId)}/broadcast`, {
+      headers: { "x-user-login": userLogin }
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json: { broadcast?: BroadcastInfo } | null) => {
+        if (json?.broadcast) setEditorBroadcastInfo(json.broadcast);
       })
-      .finally(() => {
-        if (!cancelled) setDeckLoading(false);
-      });
+      .catch(() => undefined);
+  }, [userLogin, deckId, loadStudioDeck, clearDirtyState]);
 
-    return () => {
-      cancelled = true;
-    };
-  }, [userLogin, deckId, openPptxAfterCreate]);
-
-  // Dedicated Studio Socket for real-time collaborative editing
+  // Passive version poll every 20s to notify about colleague saves without disrupting work
   useEffect(() => {
-    if (!userLogin || !deckId) return;
-
-    const socket: Socket<ServerToClientEvents, ClientToServerEvents> = io("/", {
-      transports: ["websocket", "polling"],
-      auth: { role: "studio", login: userLogin }
-    });
-    studioSocketRef.current = socket;
-
-    socket.on("connect", () => {
-      setStudioConnected(true);
-      socket.emit("studio:join", { deckId });
-    });
-
-    socket.on("disconnect", () => {
-      setStudioConnected(false);
-    });
-
-    socket.on("studio:collaborators", ({ deckId: evDeckId, collaborators: cols }) => {
-      if (evDeckId !== deckId) return;
-      setCollaborators(cols);
-    });
-
-    socket.on("studio:slidePatched", ({ deckId: evDeckId, slideId, slide }) => {
-      if (evDeckId !== deckId) return;
-      setDraft((prev) => {
-        if (!prev) return prev;
-        return {
-          ...prev,
-          slides: prev.slides.map((s) => (s.id === slideId ? slide : s))
-        };
-      });
-    });
-
-    socket.on("studio:productPatched", ({ deckId: evDeckId, productId, product }) => {
-      if (evDeckId !== deckId) return;
-      setDraft((prev) => {
-        if (!prev) return prev;
-        return {
-          ...prev,
-          products: prev.products.map((p) => (p.id === productId ? product : p))
-        };
-      });
-    });
-
-    socket.on("studio:metaPatched", ({ deckId: evDeckId, patch }) => {
-      if (evDeckId !== deckId) return;
-      setDraft((prev) => (prev ? { ...prev, ...patch } : prev));
-    });
-
-    socket.on("studio:interactivePatched", ({ deckId: evDeckId, kind, id, config }) => {
-      if (evDeckId !== deckId) return;
-      setDraft((prev) => {
-        if (!prev) return prev;
-        if (kind === "poll") {
-          return { ...prev, polls: { ...prev.polls, [id]: config as PollConfig } };
+    if (!userLogin || !deckId || deckError) return;
+    const timer = window.setInterval(async () => {
+      try {
+        const res = await fetch(`/api/studio/decks/${encodeURIComponent(deckId)}/version`, {
+          headers: { "x-user-login": userLogin }
+        });
+        if (res.ok) {
+          const json = (await res.json()) as { version?: number };
+          if (typeof json.version === "number") {
+            setRemoteVersion(json.version);
+          }
         }
-        return { ...prev, quizzes: { ...prev.quizzes, [id]: config as QuizConfig } };
+      } catch {
+        // ignore transient errors
+      }
+    }, 20_000);
+    return () => window.clearInterval(timer);
+  }, [userLogin, deckId, deckError]);
+
+  const saveStudioChanges = useCallback(async (): Promise<boolean> => {
+    if (!deckId || !draft || !userLogin) return false;
+    if (!hasUnsavedChanges) return true;
+    setSaving(true);
+    setErrorMsg(null);
+    try {
+      const payload: StudioSavePayload = {
+        baseVersion: loadedVersion,
+        deck: draft,
+        dirtySlideIds: Array.from(dirtySlideIds),
+        deletedSlideIds: Array.from(deletedSlideIds),
+        dirtyProductIds: Array.from(dirtyProductIds),
+        deletedProductIds: Array.from(deletedProductIds),
+        metaDirty,
+        structureDirty,
+        interactiveDirty
+      };
+      const res = await fetch(`/api/studio/decks/${encodeURIComponent(deckId)}/save`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-user-login": userLogin },
+        body: JSON.stringify(payload)
       });
-    });
+      const json = (await res.json()) as StudioDeckPayload & {
+        ok?: boolean;
+        mergedWithRemote?: boolean;
+        error?: string;
+      };
+      if (!res.ok || !json.deck) {
+        setErrorMsg(json.error || "Не удалось сохранить изменения");
+        return false;
+      }
+      setDraft(json.deck);
+      setDeckMeta(json.meta);
+      setLoadedVersion(json.version || loadedVersion + 1);
+      setRemoteVersion(json.version || loadedVersion + 1);
+      clearDirtyState();
+      flashStatus(
+        json.mergedWithRemote ? "Сохранено (объединено с правками коллег)" : "Изменения сохранены"
+      );
+      return true;
+    } catch {
+      setErrorMsg("Ошибка сети при сохранении презентации");
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  }, [
+    deckId,
+    draft,
+    userLogin,
+    hasUnsavedChanges,
+    loadedVersion,
+    dirtySlideIds,
+    deletedSlideIds,
+    dirtyProductIds,
+    deletedProductIds,
+    metaDirty,
+    structureDirty,
+    interactiveDirty,
+    clearDirtyState,
+    flashStatus
+  ]);
 
-    socket.on("studio:deckSynced", ({ deckId: evDeckId, deck: nextDeck }) => {
-      if (evDeckId !== deckId) return;
-      setDraft(nextDeck);
-      setSyncState("saved");
-      setSelectedSlideId((prevId) => {
-        if (prevId && nextDeck.slides.some((s) => s.id === prevId)) return prevId;
-        return nextDeck.slides[0]?.id ?? null;
-      });
-    });
-
-    socket.on("error:notice", (n) => {
-      setErrorMsg(n.message);
-      window.setTimeout(() => setErrorMsg(null), 3500);
-    });
-
-    return () => {
-      Object.values(slideTimersRef.current).forEach((t) => window.clearTimeout(t));
-      Object.values(productTimersRef.current).forEach((t) => window.clearTimeout(t));
-      Object.values(interactiveTimersRef.current).forEach((t) => window.clearTimeout(t));
-      if (metaTimerRef.current) window.clearTimeout(metaTimerRef.current);
-      socket.emit("studio:leave", { deckId });
-      socket.disconnect();
-      studioSocketRef.current = null;
-      setStudioConnected(false);
-      setCollaborators([]);
-    };
-  }, [userLogin, deckId]);
-
-  // Broadcast active slide presence
+  // Ctrl+S / Cmd+S shortcut
   useEffect(() => {
-    if (!studioConnected || !deckId) return;
-    studioSocketRef.current?.emit("studio:presence", {
-      deckId,
-      activeSlideId: selectedSlideId
-    });
-  }, [studioConnected, deckId, selectedSlideId]);
+    if (!deckId || !draft) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        void saveStudioChanges();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [deckId, draft, saveStudioChanges]);
+
+  // Warn before closing tab with unsaved changes
+  useEffect(() => {
+    if (!deckId || !hasUnsavedChanges) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [deckId, hasUnsavedChanges]);
 
   const selectedSlideIdx = useMemo(() => {
     if (!draft || draft.slides.length === 0) return 0;
@@ -402,66 +459,133 @@ export function DeckStudioView() {
     navigate("/studio");
   };
 
-  // Emit granular updates over Studio socket
+  // Mark local draft changes for asynchronous explicit Save
   const queueSlidePatch = (slide: Slide) => {
-    if (!deckId) return;
-    setSyncState("saving");
-    if (slideTimersRef.current[slide.id]) {
-      window.clearTimeout(slideTimersRef.current[slide.id]);
-    }
-    slideTimersRef.current[slide.id] = window.setTimeout(() => {
-      studioSocketRef.current?.emit("studio:patchSlide", { deckId, slideId: slide.id, slide });
-      setSyncState("saved");
-    }, 320);
+    setDirtySlideIds((prev) => {
+      if (prev.has(slide.id)) return prev;
+      const next = new Set(prev);
+      next.add(slide.id);
+      return next;
+    });
   };
 
   const queueProductPatch = (product: Product) => {
-    if (!deckId) return;
-    setSyncState("saving");
-    if (productTimersRef.current[product.id]) {
-      window.clearTimeout(productTimersRef.current[product.id]);
-    }
-    productTimersRef.current[product.id] = window.setTimeout(() => {
-      studioSocketRef.current?.emit("studio:patchProduct", {
-        deckId,
-        productId: product.id,
-        product
-      });
-      setSyncState("saved");
-    }, 320);
+    setDirtyProductIds((prev) => {
+      if (prev.has(product.id)) return prev;
+      const next = new Set(prev);
+      next.add(product.id);
+      return next;
+    });
   };
 
   const queueMetaPatch = (
-    patch: Partial<
+    _patch: Partial<
       Pick<PublicPresentationConfig, "title" | "subtitle" | "year" | "bgStyle" | "zoomCleanMode" | "curtain">
     >
   ) => {
-    if (!deckId) return;
-    setSyncState("saving");
-    if (metaTimerRef.current) window.clearTimeout(metaTimerRef.current);
-    metaTimerRef.current = window.setTimeout(() => {
-      studioSocketRef.current?.emit("studio:patchMeta", { deckId, patch });
-      setSyncState("saved");
-    }, 300);
+    setMetaDirty(true);
   };
 
-  const queueInteractivePatch = (kind: "poll" | "quiz", id: string, config: PollConfig | QuizConfig) => {
-    if (!deckId) return;
-    setSyncState("saving");
-    const key = `${kind}:${id}`;
-    if (interactiveTimersRef.current[key]) {
-      window.clearTimeout(interactiveTimersRef.current[key]);
-    }
-    interactiveTimersRef.current[key] = window.setTimeout(() => {
-      studioSocketRef.current?.emit("studio:patchInteractive", { deckId, kind, id, config });
-      setSyncState("saved");
-    }, 320);
+  const queueInteractivePatch = (_kind: "poll" | "quiz", _id: string, _config: PollConfig | QuizConfig) => {
+    setInteractiveDirty(true);
   };
 
   const emitStructureOp = (op: StudioStructureOp) => {
-    if (!deckId) return;
-    setSyncState("saving");
-    studioSocketRef.current?.emit("studio:structureOp", { deckId, op });
+    if (!draft) return;
+    setStructureDirty(true);
+
+    setDraft((prev) => {
+      if (!prev) return prev;
+      const slides = [...prev.slides];
+      const products = [...prev.products];
+      let polls = prev.polls;
+      let quizzes = prev.quizzes;
+
+      if (op.type === "addSlide") {
+        if (op.newPoll) {
+          polls = { ...polls, [op.newPoll.id]: op.newPoll };
+        }
+        if (op.newQuiz) {
+          quizzes = { ...quizzes, [op.newQuiz.id]: op.newQuiz };
+        }
+        const afterIdx = op.afterSlideId ? slides.findIndex((s) => s.id === op.afterSlideId) : -1;
+        if (afterIdx >= 0) {
+          slides.splice(afterIdx + 1, 0, op.slide);
+        } else {
+          slides.push(op.slide);
+        }
+        setDirtySlideIds((d) => new Set(d).add(op.slide.id));
+        if (op.newPoll || op.newQuiz) setInteractiveDirty(true);
+      } else if (op.type === "duplicateSlide") {
+        const idx = slides.findIndex((s) => s.id === op.slideId);
+        if (idx >= 0) {
+          const clone = JSON.parse(JSON.stringify(slides[idx])) as Slide;
+          clone.id = op.newSlideId;
+          slides.splice(idx + 1, 0, clone);
+          setDirtySlideIds((d) => new Set(d).add(op.newSlideId));
+        }
+      } else if (op.type === "deleteSlide") {
+        if (slides.length <= 1) return prev;
+        const nextSlides = slides.filter((s) => s.id !== op.slideId);
+        setDeletedSlideIds((d) => new Set(d).add(op.slideId));
+        setDirtySlideIds((d) => {
+          const n = new Set(d);
+          n.delete(op.slideId);
+          return n;
+        });
+        setSelectedSlideId((cur) => (cur === op.slideId ? nextSlides[0]?.id ?? null : cur));
+        return { ...prev, slides: nextSlides };
+      } else if (op.type === "moveSlide") {
+        const fromIdx = slides.findIndex((s) => s.id === op.slideId);
+        const toIdx = slides.findIndex((s) => s.id === op.targetSlideId);
+        if (fromIdx >= 0 && toIdx >= 0 && fromIdx !== toIdx) {
+          const [moved] = slides.splice(fromIdx, 1);
+          slides.splice(toIdx, 0, moved);
+        }
+      } else if (op.type === "reassignSlide") {
+        const idx = slides.findIndex((s) => s.id === op.slideId);
+        if (idx >= 0) {
+          slides[idx] = { ...slides[idx], productId: op.productId };
+          setDirtySlideIds((d) => new Set(d).add(op.slideId));
+        }
+      } else if (op.type === "addProduct") {
+        products.push(op.product);
+        slides.push(op.initialSlide);
+        setDirtyProductIds((d) => new Set(d).add(op.product.id));
+        setDirtySlideIds((d) => new Set(d).add(op.initialSlide.id));
+      } else if (op.type === "moveProduct") {
+        const idx = products.findIndex((p) => p.id === op.productId);
+        const nextIdx = idx + op.direction;
+        if (idx >= 0 && nextIdx >= 0 && nextIdx < products.length) {
+          const [moved] = products.splice(idx, 1);
+          products.splice(nextIdx, 0, moved);
+        }
+      } else if (op.type === "deleteProduct") {
+        const nextProducts = products.filter((p) => p.id !== op.productId);
+        const updatedSlides = slides.map((s) => {
+          if (s.productId === op.productId) {
+            setDirtySlideIds((d) => new Set(d).add(s.id));
+            return { ...s, productId: null };
+          }
+          return s;
+        });
+        setDeletedProductIds((d) => new Set(d).add(op.productId));
+        return { ...prev, products: nextProducts, slides: updatedSlides };
+      } else if (op.type === "importSlides") {
+        if (op.newProduct) {
+          products.push(op.newProduct);
+          setDirtyProductIds((d) => new Set(d).add(op.newProduct!.id));
+        }
+        slides.push(...op.slides);
+        setDirtySlideIds((d) => {
+          const n = new Set(d);
+          op.slides.forEach((s) => n.add(s.id));
+          return n;
+        });
+      }
+
+      return { ...prev, slides, products, polls, quizzes };
+    });
   };
 
   // ---------------- LOGIN GATE ----------------
@@ -492,7 +616,7 @@ export function DeckStudioView() {
           <div className="flex items-center gap-2">
             <button
               type="submit"
-              className="flex-1 py-2.5 rounded-xl text-sm font-bold aurora-accent-gradient text-slate-950"
+              className="flex-1 py-2.5 rounded-xl text-sm font-bold reflect-btn-primary"
             >
               Войти в студию
             </button>
@@ -529,18 +653,6 @@ export function DeckStudioView() {
         setOpenPptxAfterCreate(true);
       }
       navigate(`/studio/${json.deck.id}`);
-    };
-
-    const activateDeckFromList = async (id: string) => {
-      const res = await fetch(`/api/studio/decks/${id}/activate`, {
-        method: "POST",
-        headers: authHeaders
-      });
-      if (res.ok) {
-        setActiveLiveDeckId(id);
-        flashStatus("Презентация запущена в эфир!");
-        void fetchDecksList();
-      }
     };
 
     const deleteDeckFromList = async (id: string) => {
@@ -600,9 +712,9 @@ export function DeckStudioView() {
                 CueStage Studio
               </span>
               <div>
-                <h1 className="text-lg font-extrabold text-white">Мои и доступные презентации</h1>
+                <h1 className="reflect-heading text-lg font-extrabold">Мои и доступные презентации</h1>
                 <p className="text-xs text-slate-400">
-                  Совместное редактирование в реальном времени · Импорт PPTX/PDF · ИИ-помощник
+                  Независимая работа команды над слайдами · Импорт PPTX/PDF · Отдельное вещание на каждый проект
                 </p>
               </div>
             </div>
@@ -666,7 +778,7 @@ export function DeckStudioView() {
               <button
                 type="button"
                 onClick={() => void createNewDeck(undefined, false)}
-                className="px-4 py-2 rounded-xl text-xs font-bold aurora-accent-gradient text-slate-950 inline-flex items-center gap-1.5"
+                className="px-4 py-2 rounded-xl text-xs font-semibold reflect-btn-primary inline-flex items-center gap-1.5"
               >
                 <Plus className="w-4 h-4" /> Создать с нуля
               </button>
@@ -752,7 +864,7 @@ export function DeckStudioView() {
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {filteredDecks.map((d) => {
-                const isLive = d.id === activeLiveDeckId || d.isActive;
+                const isLive = Boolean(d.broadcastLive);
                 const isOwner = !d.ownerLogin || d.ownerLogin === userLogin;
                 return (
                   <div
@@ -765,8 +877,12 @@ export function DeckStudioView() {
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-1.5">
                           {isLive && (
-                            <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-[10px] font-bold text-emerald-300">
-                              ● В ЭФИРЕ
+                            <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-[10px] font-bold text-emerald-300 inline-flex items-center gap-1">
+                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                              В ЭФИРЕ
+                              {typeof d.broadcastAudienceCount === "number" && d.broadcastAudienceCount > 0
+                                ? ` · ${d.broadcastAudienceCount} зрит.`
+                                : ""}
                             </span>
                           )}
                           {d.isPublic ? (
@@ -799,7 +915,7 @@ export function DeckStudioView() {
                     <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-white/10">
                       <Link
                         to={`/studio/${d.id}`}
-                        className="flex-1 py-2 px-3 rounded-xl text-xs font-bold aurora-accent-gradient text-slate-950 text-center"
+                        className="flex-1 py-2 px-3 rounded-xl text-xs font-semibold reflect-btn-primary text-center"
                       >
                         Открыть редактор
                       </Link>
@@ -808,17 +924,20 @@ export function DeckStudioView() {
                         onClick={() => setShareTargetDeck(d)}
                         className="px-3 py-2 rounded-xl text-xs font-semibold bg-white/8 hover:bg-white/15 text-white inline-flex items-center gap-1"
                       >
-                        <Share2 className="w-3.5 h-3.5 text-amber-300" /> Доступ
+                        <Share2 className="w-3.5 h-3.5 text-violet-300" /> Доступ
                       </button>
-                      {!isLive && (
-                        <button
-                          type="button"
-                          onClick={() => void activateDeckFromList(d.id)}
-                          className="px-3 py-2 rounded-xl text-xs font-semibold bg-emerald-500/15 border border-emerald-400/35 text-emerald-200 hover:bg-emerald-500/25"
-                        >
-                          В эфир
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        onClick={() => setBroadcastModalTarget({ id: d.id, title: d.title })}
+                        className={`px-3 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 border transition ${
+                          isLive
+                            ? "bg-emerald-500/20 border-emerald-400/45 text-emerald-200 hover:bg-emerald-500/30"
+                            : "bg-white/8 border-white/15 text-slate-200 hover:bg-white/15"
+                        }`}
+                      >
+                        <Radio className="w-3.5 h-3.5" />
+                        Вещание
+                      </button>
                       <button
                         type="button"
                         title="Дублировать себе"
@@ -878,6 +997,18 @@ export function DeckStudioView() {
             }}
           />
         )}
+
+        {broadcastModalTarget && (
+          <BroadcastModal
+            deckId={broadcastModalTarget.id}
+            deckTitle={broadcastModalTarget.title}
+            userLogin={userLogin}
+            onClose={() => setBroadcastModalTarget(null)}
+            onStatusChange={() => {
+              void fetchDecksList();
+            }}
+          />
+        )}
       </div>
     );
   }
@@ -934,10 +1065,7 @@ export function DeckStudioView() {
   }));
 
   const maxStep = getSlideMaxStep(selectedSlide);
-  const otherCollaborators = collaborators.filter((c) => c.login !== userLogin);
-  const sameSlideCollabs = selectedSlide
-    ? otherCollaborators.filter((c) => c.activeSlideId === selectedSlide.id)
-    : [];
+  const otherCollaborators: { socketId: string; login: string; color: string; activeSlideId: string | null }[] = [];
 
   const openPickerFor = (targetProductId?: string | null) => {
     setPickerTargetProductId(targetProductId);
@@ -1000,18 +1128,12 @@ export function DeckStudioView() {
     emitStructureOp({ type: "addProduct", product: newProd, initialSlide: slide });
   };
 
-  const handlePublishToLive = async () => {
-    setSyncState("saving");
-    const res = await fetch(`/api/studio/decks/${deckId}/activate`, {
-      method: "POST",
-      headers: authHeaders
-    });
-    if (res.ok) {
-      setSyncState("live");
-      flashStatus("Обновлено на экране эфира!");
-    } else {
-      setErrorMsg("Не удалось отправить презентацию в эфир");
+  const handleReloadRemoteDeck = () => {
+    if (hasUnsavedChanges) {
+      const ok = window.confirm("Есть несохранённые изменения. Загрузить версию коллег и сбросить текущие правки?");
+      if (!ok) return;
     }
+    void loadStudioDeck(true);
   };
 
   const updateCanvasElement = (elementId: string, patch: Partial<CanvasElement>) => {
@@ -1087,40 +1209,23 @@ export function DeckStudioView() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {/* Online Collaborators */}
-          <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-white/5 border border-white/10">
-            <Users className="w-3.5 h-3.5 text-amber-300" />
-            <span
-              className="text-[11px] font-bold px-1.5 py-0.5 rounded-md bg-white/10 text-white"
-              title={`Вы: @${userLogin}`}
-            >
-              @{userLogin}
-            </span>
-            {otherCollaborators.map((c) => (
-              <span
-                key={c.socketId}
-                className="text-[11px] font-bold px-2 py-0.5 rounded-md text-slate-950"
-                style={{ backgroundColor: c.color }}
-                title={`Редактирует слайд в реальном времени`}
-              >
-                @{c.login}
-              </span>
-            ))}
-          </div>
-
           <span
-            className={`text-[11px] px-2 py-1 rounded-lg border ${
-              studioConnected
-                ? "bg-emerald-500/15 border-emerald-400/35 text-emerald-300"
-                : "bg-rose-500/15 border-rose-400/35 text-rose-300"
-            }`}
+            className="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-white/5 border border-white/10 text-slate-200"
+            title={`Вы: @${userLogin}`}
           >
-            {syncState === "saving"
-              ? "Синхронизация..."
-              : studioConnected
-                ? "● Автосохранение"
-                : "○ Офлайн"}
+            @{userLogin} · v{loadedVersion}
           </span>
+
+          {hasRemoteUpdates && (
+            <button
+              type="button"
+              onClick={handleReloadRemoteDeck}
+              className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-amber-500/20 border border-amber-400/45 text-amber-200 hover:bg-amber-500/30 inline-flex items-center gap-1.5"
+              title={`На сервере версия ${remoteVersion}. Нажмите, чтобы загрузить правки коллег.`}
+            >
+              <RefreshCw className="w-3 h-3" /> Есть правки коллег · Обновить
+            </button>
+          )}
 
           {statusMsg && <span className="text-xs text-emerald-300">{statusMsg}</span>}
           {errorMsg && <span className="text-xs text-rose-300">{errorMsg}</span>}
@@ -1147,23 +1252,40 @@ export function DeckStudioView() {
               onClick={() => setShareTargetDeck(deckMeta)}
               className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-white/8 border border-white/15 text-slate-200 hover:bg-white/15 inline-flex items-center gap-1.5"
             >
-              <Share2 className="w-3.5 h-3.5 text-amber-300" /> Доступ
+              <Share2 className="w-3.5 h-3.5 text-violet-300" /> Доступ
             </button>
           )}
 
-          <Link
-            to="/stage"
-            className="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-white/8 border border-white/15 text-slate-200 hover:bg-white/15 inline-flex items-center gap-1"
+          <button
+            type="button"
+            disabled={saving || !hasUnsavedChanges}
+            onClick={() => void saveStudioChanges()}
+            title="Сохранить изменения (Ctrl+S)"
+            className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition ${
+              hasUnsavedChanges
+                ? "reflect-btn-primary"
+                : "bg-white/8 border border-white/15 text-slate-400"
+            }`}
           >
-            <Monitor className="w-3.5 h-3.5" /> Экран
-          </Link>
+            {hasUnsavedChanges ? <Save className="w-3.5 h-3.5" /> : <Check className="w-3.5 h-3.5 text-emerald-400" />}
+            {saving ? "Сохранение…" : hasUnsavedChanges ? "Сохранить" : "Сохранено"}
+          </button>
 
           <button
             type="button"
-            onClick={() => void handlePublishToLive()}
-            className="px-3.5 py-1.5 rounded-xl text-xs font-bold aurora-accent-gradient text-slate-950 inline-flex items-center gap-1.5 hover:opacity-95"
+            onClick={() => setBroadcastModalTarget({ id: deckId, title: draft.title })}
+            className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 border transition ${
+              editorBroadcastInfo?.isLive
+                ? "bg-emerald-500/20 border-emerald-400/45 text-emerald-200 hover:bg-emerald-500/30"
+                : "bg-white/8 border-white/15 text-white hover:bg-white/15"
+            }`}
           >
-            <Check className="w-3.5 h-3.5" /> В эфир
+            {editorBroadcastInfo?.isLive ? (
+              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+            ) : (
+              <Radio className="w-3.5 h-3.5 text-violet-300" />
+            )}
+            Вещание
           </button>
         </div>
       </header>
@@ -1749,18 +1871,8 @@ export function DeckStudioView() {
           </div>
         </aside>
 
-        {/* CENTER + RIGHT: Live 16:9 Stage Preview + Presence + Step Scrubber + Editor */}
+        {/* CENTER + RIGHT: Live 16:9 Stage Preview + Step Scrubber + Editor */}
         <section className="lg:col-span-8 space-y-4">
-          {sameSlideCollabs.length > 0 && (
-            <div className="px-3.5 py-2 rounded-xl bg-amber-500/15 border border-amber-400/40 text-xs text-amber-200 flex items-center gap-2">
-              <Users className="w-4 h-4 shrink-0" />
-              <span>
-                На этом слайде сейчас также работает:{" "}
-                <strong>{sameSlideCollabs.map((c) => `@${c.login}`).join(", ")}</strong>
-              </span>
-            </div>
-          )}
-
           <div className="aurora-card overflow-hidden">
             <StageCanvas
               deck={draft}
@@ -1921,6 +2033,17 @@ export function DeckStudioView() {
           flashStatus(`ИИ добавил ${slides.length} сл.`);
         }}
       />
+
+      {broadcastModalTarget && (
+        <BroadcastModal
+          deckId={broadcastModalTarget.id}
+          deckTitle={broadcastModalTarget.title}
+          userLogin={userLogin}
+          onClose={() => setBroadcastModalTarget(null)}
+          onEnsureSaved={saveStudioChanges}
+          onStatusChange={(info) => setEditorBroadcastInfo(info)}
+        />
+      )}
     </div>
   );
 }
