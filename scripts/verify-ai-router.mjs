@@ -76,37 +76,120 @@ function startMockRouter() {
 
         let replyJson;
         if (sysText.includes("арт-директор") && userText.includes("Исходные слайды")) {
-          // Full CueStage AI PPTX/PDF deck transformation
-          const imgMatch = userText.match(/\/uploads\/[^"\\]+/);
-          const realImgUrl = imgMatch ? imgMatch[0] : undefined;
-          replyJson = {
-            suggestedProductName: "Облачный релиз CueStage",
-            recommendedThemeId: "ocean-teal",
-            deckStyleNotes: "Пересобрано по стандарту CueStage с выделением KPI и суфлёра.",
-            slides: [
-              {
-                index: 0,
-                layout: "comparison",
-                speakerNotes: "Сравнение до и после внедрения.",
-                data: {
-                  headline: "Облачный релиз 2026",
-                  beforeTitle: "Было",
-                  afterTitle: "Стало",
-                  rows: [{ metric: "Доставка", before: "3 дня", after: "1 день", delta: "3x" }]
+          const fullPromptText = `${sysText}\n${userText}`;
+          if (fullPromptText.includes("MERGE_TEST")) {
+            replyJson = {
+              suggestedProductName: "Объединённый обзор",
+              recommendedThemeId: "aurora-gold",
+              deckStyleNotes: "Объединили 4 разрозненных слайда в 2 насыщенных.",
+              slides: [
+                {
+                  sourceIndices: [0, 1],
+                  layout: "bento",
+                  speakerNotes: "Первые два слайда сведены в сетку.",
+                  data: {
+                    headline: "Блок 1+2",
+                    items: [
+                      { tag: "01", title: "Факт 1", detail: "Из слайда 1" },
+                      { tag: "02", title: "Факт 2", detail: "Из слайда 2" }
+                    ]
+                  }
+                },
+                {
+                  sourceIndices: [2, 3],
+                  layout: "summary",
+                  speakerNotes: "Итоги последних двух слайдов.",
+                  data: {
+                    headline: "Итог 3+4",
+                    subtitle: "Объединено",
+                    goals: [{ quarter: "Q1", title: "Запуск", detail: "Готово" }],
+                    closingNote: "Финал"
+                  }
                 }
-              },
-              {
-                index: 1,
-                layout: "showcase",
-                speakerNotes: "Демо экрана нового модуля.",
-                data: {
-                  headline: "Интерфейс модуля",
-                  features: ["Удобная навигация", "Живая аналитика"],
-                  imageUrl: realImgUrl || "https://evil.example/fake.png"
+              ]
+            };
+          } else if (fullPromptText.includes("SPLIT_TEST")) {
+            replyJson = {
+              suggestedProductName: "Разбитый отчёт",
+              recommendedThemeId: "graphite-electric",
+              deckStyleNotes: "1 перегруженный слайд разбит на 3 фокусированных.",
+              slides: [
+                {
+                  sourceIndices: [0],
+                  layout: "anchor",
+                  speakerNotes: "Якорь.",
+                  data: { bigValue: "x3", headline: "Ускорение" }
+                },
+                {
+                  sourceIndices: [0],
+                  layout: "kpi",
+                  speakerNotes: "Метрики.",
+                  data: { headline: "KPI", metrics: [{ value: "99%", label: "SLA", delta: "+5%" }] }
+                },
+                {
+                  sourceIndices: [0],
+                  layout: "timeline",
+                  speakerNotes: "План.",
+                  data: {
+                    headline: "Дорожная карта",
+                    items: [{ quarter: "Q2", title: "Масштабирование", detail: "Регионы", done: false }]
+                  }
                 }
-              }
-            ]
-          };
+              ]
+            };
+          } else if (fullPromptText.includes("MEDIA_TEST")) {
+            // Mock deliberately returns only a text slide without media URLs so the safety net is verified!
+            replyJson = {
+              suggestedProductName: "Медиа-презентация",
+              recommendedThemeId: "royal-violet",
+              deckStyleNotes: "Текст вынесен, медиа подстрахованы.",
+              slides: [
+                {
+                  sourceIndices: [0],
+                  layout: "hero",
+                  speakerNotes: "Основной тезис первого слайда.",
+                  data: {
+                    badge: "ИДЕЯ",
+                    headline: "Главный тезис",
+                    lead: "Кратко",
+                    highlights: ["Пункт 1"]
+                  }
+                }
+              ]
+            };
+          } else {
+            // Full CueStage AI PPTX/PDF deck transformation
+            const imgMatch = userText.match(/\/uploads\/[^"\\]+\.(?:png|jpg|jpeg|webp|gif)/i);
+            const realImgUrl = imgMatch ? imgMatch[0] : undefined;
+            replyJson = {
+              suggestedProductName: "Облачный релиз CueStage",
+              recommendedThemeId: "ocean-teal",
+              deckStyleNotes: "Пересобрано по стандарту CueStage с выделением KPI и суфлёра.",
+              slides: [
+                {
+                  sourceIndices: [0],
+                  layout: "comparison",
+                  speakerNotes: "Сравнение до и после внедрения.",
+                  data: {
+                    headline: "Облачный релиз 2026",
+                    beforeTitle: "Было",
+                    afterTitle: "Стало",
+                    rows: [{ metric: "Доставка", before: "3 дня", after: "1 день", delta: "3x" }]
+                  }
+                },
+                {
+                  sourceIndices: [1],
+                  layout: "showcase",
+                  speakerNotes: "Демо экрана нового модуля.",
+                  data: {
+                    headline: "Интерфейс модуля",
+                    features: ["Удобная навигация", "Живая аналитика"],
+                    imageUrl: realImgUrl || "https://evil.example/fake.png"
+                  }
+                }
+              ]
+            };
+          }
         } else if (sysText.includes("Создай") || sysText.includes("создай от 1 до 6")) {
           replyJson = {
             summary: "Создано 2 слайда про платформу",
@@ -456,11 +539,160 @@ try {
   assert.equal(mpJson.aiTransformedCount, 2);
   assert.ok(String(mpJson.slides[1].transformSlide.data.imageUrl || "").startsWith("/uploads/"));
 
+  // 9. Merge (4 -> 2) & Split (1 -> 3) & Media Safety Net (grouped GIF + MP4 video)
+  async function makeCustomPptx(slideTexts, opts = {}) {
+    const z = new JSZip();
+    const sldIds = slideTexts
+      .map((_, i) => `<p:sldId id="${256 + i}" r:id="rId${i + 1}"/>`)
+      .join("");
+    const rels = slideTexts
+      .map(
+        (_, i) =>
+          `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide${i + 1}.xml"/>`
+      )
+      .join("");
+    const overrides = slideTexts
+      .map(
+        (_, i) =>
+          `<Override PartName="/ppt/slides/slide${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/>`
+      )
+      .join("");
+    z.file(
+      "[Content_Types].xml",
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-officedocument.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="gif" ContentType="image/gif"/><Default Extension="mp4" ContentType="video/mp4"/><Default Extension="png" ContentType="image/png"/><Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/>${overrides}</Types>`
+    );
+    z.file(
+      "_rels/.rels",
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="ppt/presentation.xml"/></Relationships>`
+    );
+    z.file(
+      "ppt/presentation.xml",
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><p:presentation xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst>${sldIds}</p:sldIdLst><p:sldSz cx="12192000" cy="6858000"/></p:presentation>`
+    );
+    z.file(
+      "ppt/_rels/presentation.xml.rels",
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${rels}</Relationships>`
+    );
+    for (let i = 0; i < slideTexts.length; i++) {
+      let extraXml = "";
+      if (opts.withGroupedGifOnSlide0 && i === 0) {
+        z.file(
+          "ppt/media/funny-meme.gif",
+          Buffer.from("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7", "base64")
+        );
+        z.file(
+          `ppt/slides/_rels/slide${i + 1}.xml.rels`,
+          `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdGif" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/funny-meme.gif"/></Relationships>`
+        );
+        extraXml = `<p:grpSp><p:pic><p:nvPicPr><p:cNvPr id="55" name="Meme GIF" descr="Реакция команды на дедлайн"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="rIdGif"/></p:blipFill><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="6000000" cy="4000000"/></a:xfrm></p:spPr></p:pic></p:grpSp>`;
+      }
+      if (opts.withVideoOnSlide1 && i === 1) {
+        z.file("ppt/media/demo-walkthrough.mp4", Buffer.from("00000018667479706d703432", "hex"));
+        z.file(
+          "ppt/media/poster1.png",
+          Buffer.from(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+            "base64"
+          )
+        );
+        z.file(
+          `ppt/slides/_rels/slide${i + 1}.xml.rels`,
+          `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdPoster" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/poster1.png"/><Relationship Id="rIdVid" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/video" Target="../media/demo-walkthrough.mp4"/></Relationships>`
+        );
+        extraXml = `<p:pic><p:nvPicPr><p:cNvPr id="77" name="Product Demo Video"/><p:cNvPicPr/><p:nvPr><a:videoFile r:link="rIdVid"/></p:nvPr></p:nvPicPr><p:blipFill><a:blip r:embed="rIdPoster"/></p:blipFill><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="8000000" cy="5000000"/></a:xfrm></p:spPr></p:pic>`;
+      }
+      z.file(
+        `ppt/slides/slide${i + 1}.xml`,
+        `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:cSld><p:spTree><p:sp><p:nvSpPr><p:cNvPr id="2" name="Title"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="12192000" cy="1000000"/></a:xfrm></p:spPr><p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:t>${slideTexts[i]}</a:t></a:r></a:p></p:txBody></p:sp>${extraXml}</p:spTree></p:cSld></p:sld>`
+      );
+    }
+    return z.generateAsync({ type: "nodebuffer" });
+  }
+
+  // 9a. Merge 4 -> 2
+  const mergeBuf = await makeCustomPptx(["Слайд 1", "Слайд 2", "Слайд 3", "Слайд 4"]);
+  const mergeForm = new FormData();
+  mergeForm.append("generateExact", "false");
+  mergeForm.append("aiProvider", "llm-router");
+  mergeForm.append("aiBaseUrl", mockBaseUrl);
+  mergeForm.append("aiModel", "codex/gpt-6.2-sol");
+  mergeForm.append("aiApiKey", VALID_KEY);
+  mergeForm.append("aiCustomPrompt", "MERGE_TEST");
+  mergeForm.append("file", new Blob([mergeBuf]), "merge.pptx");
+  const rMerge = await fetch(`${apiBase}/api/studio/import-pptx/preview`, {
+    method: "POST",
+    headers: { "x-user-login": "verify_user" },
+    body: mergeForm
+  });
+  assert.equal(rMerge.status, 200);
+  const mergeJson = await rMerge.json();
+  assert.equal(mergeJson.sourceSlideCount, 4);
+  assert.equal(mergeJson.slides.length, 2);
+  assert.deepEqual(mergeJson.slides[0].sourceIndices, [0, 1]);
+  assert.deepEqual(mergeJson.slides[1].sourceIndices, [2, 3]);
+
+  // 9b. Split 1 -> 3
+  const splitBuf = await makeCustomPptx(["Очень плотный слайд"]);
+  const splitForm = new FormData();
+  splitForm.append("generateExact", "false");
+  splitForm.append("aiProvider", "llm-router");
+  splitForm.append("aiBaseUrl", mockBaseUrl);
+  splitForm.append("aiModel", "codex/gpt-6.2-sol");
+  splitForm.append("aiApiKey", VALID_KEY);
+  splitForm.append("aiCustomPrompt", "SPLIT_TEST");
+  splitForm.append("file", new Blob([splitBuf]), "split.pptx");
+  const rSplit = await fetch(`${apiBase}/api/studio/import-pptx/preview`, {
+    method: "POST",
+    headers: { "x-user-login": "verify_user" },
+    body: splitForm
+  });
+  assert.equal(rSplit.status, 200);
+  const splitJson = await rSplit.json();
+  assert.equal(splitJson.sourceSlideCount, 1);
+  assert.equal(splitJson.slides.length, 3);
+
+  // 9c. Media Safety Net: grouped GIF + MP4 video preserved even when mock AI drops them
+  const mediaBuf = await makeCustomPptx(["Смешной кейс", "Демо работы"], {
+    withGroupedGifOnSlide0: true,
+    withVideoOnSlide1: true
+  });
+  const mediaForm = new FormData();
+  mediaForm.append("generateExact", "false");
+  mediaForm.append("aiProvider", "llm-router");
+  mediaForm.append("aiBaseUrl", mockBaseUrl);
+  mediaForm.append("aiModel", "codex/gpt-6.2-sol");
+  mediaForm.append("aiApiKey", VALID_KEY);
+  mediaForm.append("aiCustomPrompt", "MEDIA_TEST");
+  mediaForm.append("file", new Blob([mediaBuf]), "media.pptx");
+  const rMedia = await fetch(`${apiBase}/api/studio/import-pptx/preview`, {
+    method: "POST",
+    headers: { "x-user-login": "verify_user" },
+    body: mediaForm
+  });
+  assert.equal(rMedia.status, 200);
+  const mediaJson = await rMedia.json();
+  assert.equal(mediaJson.slides.length, 3); // 1 hero + auto-injected GIF media + auto-injected MP4 sandbox
+  const gifSlide = mediaJson.slides.find(
+    (s) => s.transformSlide.layout === "media" && String(s.transformSlide.data.imageUrl || "").endsWith(".gif")
+  );
+  const vidSlide = mediaJson.slides.find(
+    (s) =>
+      s.transformSlide.layout === "sandbox" &&
+      s.transformSlide.data.mode === "video" &&
+      String(s.transformSlide.data.mediaUrl || "").endsWith(".mp4")
+  );
+  assert.ok(gifSlide, "Grouped GIF must be preserved in media slide");
+  assert.ok(vidSlide, "Embedded MP4 video must be preserved in sandbox video slide");
+
   console.log("AI_ROUTER_VERIFY_OK", {
     upstreamModelsHits,
     upstreamChatHits,
     sawVisionPayload,
     multipartOk: mpJson.ok,
+    mergeResult: `${mergeJson.sourceSlideCount}->${mergeJson.slides.length}`,
+    splitResult: `${splitJson.sourceSlideCount}->${splitJson.slides.length}`,
+    preservedGif: gifSlide.transformSlide.data.imageUrl,
+    preservedVideo: vidSlide.transformSlide.data.mediaUrl,
     seenChatModels,
     filteredModelIds: ids
   });

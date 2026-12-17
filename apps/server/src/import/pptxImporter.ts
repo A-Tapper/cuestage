@@ -612,16 +612,87 @@ function parseChartXml(xmlStr: string): ParsedChartInfo | null {
   }
 }
 
+interface SlideMediaAsset {
+  url: string;
+  kind: "image" | "gif" | "video";
+  zipPath: string;
+  originalName: string;
+  altText?: string;
+  posterUrl?: string;
+  widthPct: number;
+  heightPct: number;
+  isRepeatedLogo?: boolean;
+}
+
 interface RawSlideArtifact {
   index: number;
   title: string;
   subtitle?: string;
   paragraphs: string[];
   images: string[];
+  videos: string[];
+  mediaAssets: SlideMediaAsset[];
   tables: string[][][];
   charts: ParsedChartInfo[];
   speakerNotes: string;
   canvasData: CanvasSlideData;
+}
+
+function collectSlideTreeNodes(
+  container: Record<string, any> | undefined,
+  out: { sp: any[]; pic: any[]; graphicFrame: any[] }
+): void {
+  if (!container || typeof container !== "object") return;
+  for (const sp of asArray(container["p:sp"])) out.sp.push(sp);
+  for (const pic of asArray(container["p:pic"])) out.pic.push(pic);
+  for (const gf of asArray(container["p:graphicFrame"])) out.graphicFrame.push(gf);
+  for (const grp of asArray(container["p:grpSp"])) {
+    collectSlideTreeNodes(grp, out);
+  }
+}
+
+function extractMediaRelId(node: unknown): string | undefined {
+  if (!node || typeof node !== "object") return undefined;
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      const found = extractMediaRelId(item);
+      if (found) return found;
+    }
+    return undefined;
+  }
+  const obj = node as Record<string, unknown>;
+  for (const [k, v] of Object.entries(obj)) {
+    if (k.endsWith(":videoFile") || k === "videoFile" || k.endsWith(":media") || k === "media") {
+      for (const item of asArray(v)) {
+        if (item && typeof item === "object") {
+          const rec = item as Record<string, unknown>;
+          const rid = rec["@_r:link"] || rec["@_r:embed"];
+          if (typeof rid === "string" && rid.trim()) return rid.trim();
+        }
+      }
+    }
+    if (!k.startsWith("@_")) {
+      const nested = extractMediaRelId(v);
+      if (nested) return nested;
+    }
+  }
+  return undefined;
+}
+
+function extractSlideMediaUrls(slide: Slide): string[] {
+  const urls: string[] = [];
+  const d = slide.data as unknown as Record<string, unknown>;
+  if (typeof d.imageUrl === "string" && d.imageUrl) urls.push(d.imageUrl);
+  if (typeof d.mediaUrl === "string" && d.mediaUrl) urls.push(d.mediaUrl);
+  if (typeof d.backgroundImageUrl === "string" && d.backgroundImageUrl) urls.push(d.backgroundImageUrl);
+  if (Array.isArray(d.items)) {
+    for (const it of d.items) {
+      if (it && typeof it === "object" && typeof (it as { url?: unknown }).url === "string") {
+        urls.push((it as { url: string }).url);
+      }
+    }
+  }
+  return urls;
 }
 
 function buildHeuristicTransformSlide(art: RawSlideArtifact): {
@@ -631,6 +702,26 @@ function buildHeuristicTransformSlide(art: RawSlideArtifact): {
   const id = `slide-imp-${uid()}`;
   const headline = art.title || `Слайд ${art.index + 1}`;
   const bullets = art.paragraphs.filter((p) => p !== headline && p.length > 0);
+
+  // 0. Embedded Video -> native Sandbox video slide
+  if (art.videos.length > 0) {
+    return {
+      recommendedMode: "transform",
+      slide: {
+        id,
+        productId: null,
+        layout: "sandbox",
+        speakerNotes: art.speakerNotes,
+        data: {
+          headline,
+          mode: "video",
+          mediaUrl: art.videos[0],
+          imageFit: "contain",
+          caption: bullets[0]
+        }
+      }
+    };
+  }
 
   // 1. Embedded Chart -> native Chart slide
   if (art.charts.length > 0) {
@@ -881,7 +972,24 @@ interface AiDeckTransformResult {
   deckStyleNotes?: string;
   aiApplied: boolean;
   aiTransformedCount: number;
+  transformedSlides?: PptxPreviewSlide[];
+  preservedMediaCount?: number;
   aiWarning?: string;
+}
+
+function formatSourceProvenance(indices: number[]): string {
+  const unique = Array.from(new Set(indices)).sort((a, b) => a - b);
+  if (unique.length === 0) return "";
+  if (unique.length === 1) return `из сл. ${unique[0] + 1}`;
+  const isContiguous = unique.every((v, i) => i === 0 || v === unique[i - 1] + 1);
+  if (isContiguous) return `объединено: сл. ${unique[0] + 1}–${unique[unique.length - 1] + 1}`;
+  return `из сл. ${unique.map((n) => n + 1).join(", ")}`;
+}
+
+function extractSlideHeadlineLabel(slide: Slide, fallback: string): string {
+  const d = slide.data as unknown as Record<string, unknown>;
+  const raw = d.headline || d.milestone || d.quote || fallback;
+  return String(raw).slice(0, 120);
 }
 
 async function transformDeckWithAi(
@@ -895,39 +1003,75 @@ async function transformDeckWithAi(
     model: string;
     customPrompt?: string;
     useVision?: boolean;
+    allowRestructure?: boolean;
     sourceFileName?: string;
   }
 ): Promise<AiDeckTransformResult> {
-  const maxSlides = Math.min(artifacts.length, 30);
+  const maxSlides = Math.min(artifacts.length, 40);
   const useVision = aiOpts.useVision !== false;
-  const systemPrompt = buildTransformDeckSystemPrompt(aiOpts.customPrompt);
+  const allowRestructure = aiOpts.allowRestructure !== false;
+  const systemPrompt = buildTransformDeckSystemPrompt(aiOpts.customPrompt, { allowRestructure });
 
   let suggestedProductName: string | undefined;
   let recommendedThemeId: ThemeId | undefined;
   let deckStyleNotes: string | undefined;
-  let aiTransformedCount = 0;
+  const outputPreviews: PptxPreviewSlide[] = [];
+  const usedMediaUrlsAll = new Set<string>();
+  let previousBatchTail = "";
 
-  // Use smaller batches when sending page images so requests stay fast & within limits
-  const hasAnyRender =
-    useVision && previews.slice(0, maxSlides).some((p) => Boolean(p.exactSlide?.data.backgroundImageUrl));
-  const batchSize = hasAnyRender ? 4 : 8;
+  const hasAnyRenderOrMedia =
+    useVision &&
+    artifacts
+      .slice(0, maxSlides)
+      .some(
+        (a, i) =>
+          Boolean(previews[i]?.exactSlide?.data.backgroundImageUrl) ||
+          a.mediaAssets.some((m) => !m.isRepeatedLogo)
+      );
+  const batchSize = hasAnyRenderOrMedia ? 6 : 12;
 
   try {
     for (let offset = 0; offset < maxSlides; offset += batchSize) {
       const sliceArts = artifacts.slice(offset, offset + batchSize);
       const batchImages: AiVisionImage[] = [];
+      const MAX_VISION_IMAGES = 6;
 
       const dossier = sliceArts.map((a) => {
         const preview = previews.find((p) => p.index === a.index);
         const renderUrl = preview?.exactSlide?.data.backgroundImageUrl;
-        let attachedImageTag: string | undefined;
-        if (useVision && renderUrl) {
-          const img = loadUploadAsDataUrl(renderUrl, uploadsDir);
-          if (img) {
-            batchImages.push(img);
-            attachedImageTag = `Приложено изображение #${batchImages.length} (визуал слайда ${a.index})`;
+        const attachedLabels: string[] = [];
+
+        if (useVision && batchImages.length < MAX_VISION_IMAGES) {
+          if (renderUrl) {
+            const img = loadUploadAsDataUrl(renderUrl, uploadsDir);
+            if (img) {
+              batchImages.push(img);
+              attachedLabels.push(`Изображение #${batchImages.length}: полный вид слайда ${a.index}`);
+            }
+          } else {
+            const primaryAsset =
+              a.mediaAssets.find((m) => !m.isRepeatedLogo && (m.kind === "gif" || m.kind === "image")) ||
+              a.mediaAssets.find((m) => !m.isRepeatedLogo && m.posterUrl);
+            const assetVisualUrl = primaryAsset
+              ? primaryAsset.kind === "video"
+                ? primaryAsset.posterUrl
+                : primaryAsset.url
+              : undefined;
+            if (assetVisualUrl) {
+              const img = loadUploadAsDataUrl(assetVisualUrl, uploadsDir);
+              if (img) {
+                batchImages.push(img);
+                attachedLabels.push(
+                  `Изображение #${batchImages.length}: медиа из слайда ${a.index} (${primaryAsset?.kind === "video" ? `постер видео ${primaryAsset.url}` : primaryAsset?.url})`
+                );
+              }
+            }
           }
         }
+
+        const contentMedia = a.mediaAssets.filter((m) => !m.isRepeatedLogo);
+        const reportedAssets = contentMedia.length > 0 ? contentMedia : a.mediaAssets;
+
         return {
           index: a.index,
           title: a.title,
@@ -935,15 +1079,26 @@ async function transformDeckWithAi(
           paragraphs: a.paragraphs.slice(0, 20),
           tables: a.tables.slice(0, 2).map((t) => t.slice(0, 8)),
           charts: a.charts.slice(0, 2),
-          imageUrls: a.images.slice(0, 4),
+          imageUrls: a.images.slice(0, 6),
+          mediaAssets: reportedAssets.slice(0, 6).map((m) => ({
+            url: m.url,
+            kind: m.kind,
+            originalName: m.originalName,
+            altText: m.altText,
+            widthPct: m.widthPct,
+            heightPct: m.heightPct,
+            isRepeatedLogo: Boolean(m.isRepeatedLogo)
+          })),
           speakerNotes: a.speakerNotes ? a.speakerNotes.slice(0, 400) : "",
-          visionAttachment: attachedImageTag
+          visionAttachments: attachedLabels.length > 0 ? attachedLabels : undefined
         };
       });
 
       const userPrompt = `Файл презентации: ${aiOpts.sourceFileName || "presentation"}
-Всего слайдов в документе: ${artifacts.length}. Сейчас обрабатывается пакет ${offset}..${offset + sliceArts.length - 1}.
-При наличии приложенных изображений (Vision) используй их как главный источник визуальной структуры, графиков, таблиц и текста.
+Всего исходных слайдов: ${artifacts.length}. Сейчас обрабатывается пакет ${offset}..${offset + sliceArts.length - 1}.${
+        previousBatchTail ? `\nКонтекст предыдущих слайдов: ${previousBatchTail}` : ""
+      }
+При наличии приложенных изображений (Vision) и \`mediaAssets\` (картинки, GIF, видео) обязательно переноси содержательные визуалы и раскрывай их контекст в заголовках/подписях/суфлёре.
 Исходные слайды:
 ${JSON.stringify(dossier)}`;
 
@@ -982,7 +1137,7 @@ ${JSON.stringify(dossier)}`;
           recommendedThemeId = parsed.recommendedThemeId as ThemeId;
         }
         if (!deckStyleNotes && typeof parsed.deckStyleNotes === "string" && parsed.deckStyleNotes.trim()) {
-          deckStyleNotes = parsed.deckStyleNotes.trim().slice(0, 240);
+          deckStyleNotes = parsed.deckStyleNotes.trim().slice(0, 260);
         }
         if (Array.isArray(parsed.slides)) {
           slidesArr = parsed.slides;
@@ -994,46 +1149,173 @@ ${JSON.stringify(dossier)}`;
           suggestedProductName,
           recommendedThemeId,
           deckStyleNotes,
-          aiApplied: aiTransformedCount > 0,
-          aiTransformedCount,
+          aiApplied: outputPreviews.length > 0,
+          aiTransformedCount: outputPreviews.length,
+          transformedSlides: outputPreviews.length > 0 ? outputPreviews : undefined,
+          preservedMediaCount: usedMediaUrlsAll.size,
           aiWarning: "ИИ вернул неожиданный формат ответа — для оставшихся слайдов применена базовая эвристика."
         };
       }
+
+      const batchIdxSet = new Set(sliceArts.map((a) => a.index));
+      const batchImageUrls = new Set(sliceArts.flatMap((a) => a.images));
+      const batchVideoUrls = new Set(sliceArts.flatMap((a) => a.videos));
+      const batchOutputPreviews: PptxPreviewSlide[] = [];
+
+      const pushOutputPreview = (slide: Slide, srcIndices: number[], fallbackTitle: string) => {
+        const cleanSrc = Array.from(
+          new Set(srcIndices.filter((n) => Number.isFinite(n) && batchIdxSet.has(n)))
+        );
+        if (cleanSrc.length === 0) cleanSrc.push(sliceArts[0].index);
+        const primaryIdx = cleanSrc[0];
+        const basePrev = previews.find((p) => p.index === primaryIdx) || previews[0];
+
+        const clonedCanvas: PptxPreviewSlide["canvasSlide"] = {
+          ...(JSON.parse(JSON.stringify(basePrev.canvasSlide)) as PptxPreviewSlide["canvasSlide"]),
+          id: `slide-cvs-${uid()}`,
+          speakerNotes: slide.speakerNotes
+        };
+        const clonedExact: PptxPreviewSlide["exactSlide"] = basePrev.exactSlide
+          ? {
+              ...(JSON.parse(JSON.stringify(basePrev.exactSlide)) as NonNullable<PptxPreviewSlide["exactSlide"]>),
+              id: `slide-exact-${uid()}`,
+              speakerNotes: slide.speakerNotes
+            }
+          : undefined;
+
+        const outIdx = outputPreviews.length + batchOutputPreviews.length;
+        const prov = formatSourceProvenance(cleanSrc);
+        const headline = extractSlideHeadlineLabel(slide, fallbackTitle);
+
+        for (const u of extractSlideMediaUrls(slide)) {
+          usedMediaUrlsAll.add(u);
+        }
+
+        batchOutputPreviews.push({
+          index: outIdx,
+          sourceIndices: cleanSrc,
+          sourceTitle: prov ? `${headline} (${prov})` : headline,
+          speakerNotes: slide.speakerNotes,
+          recommendedMode: "transform",
+          transformSlide: slide,
+          canvasSlide: clonedCanvas,
+          exactSlide: clonedExact
+        });
+      };
 
       for (let i = 0; i < slidesArr.length; i++) {
         const item = slidesArr[i];
         if (!item || typeof item !== "object") continue;
         const obj = item as Record<string, unknown>;
-        const targetIndex =
-          typeof obj.index === "number" && Number.isFinite(obj.index)
-            ? obj.index
-            : sliceArts[i]?.index;
-        if (targetIndex === undefined) continue;
 
-        const preview = previews.find((p) => p.index === targetIndex);
-        const art = artifacts.find((a) => a.index === targetIndex);
-        if (!preview || !art) continue;
+        let srcIndices: number[] = [];
+        if (Array.isArray(obj.sourceIndices)) {
+          srcIndices = obj.sourceIndices.map(Number).filter((n) => Number.isFinite(n) && batchIdxSet.has(n));
+        } else if (typeof obj.sourceIndex === "number" && batchIdxSet.has(obj.sourceIndex)) {
+          srcIndices = [obj.sourceIndex];
+        } else if (typeof obj.index === "number" && batchIdxSet.has(obj.index)) {
+          srcIndices = [obj.index];
+        }
+        if (srcIndices.length === 0) {
+          srcIndices = [sliceArts[Math.min(i, sliceArts.length - 1)].index];
+        }
 
-        const allowedImageUrls = new Set(art.images);
-        const sanitized = sanitizeCueStageSlide(obj, art.index, {
-          id: preview.transformSlide.id,
+        const matchedArts = srcIndices
+          .map((idx) => sliceArts.find((a) => a.index === idx))
+          .filter((a): a is RawSlideArtifact => Boolean(a));
+        const fallbackImgs = matchedArts.flatMap((a) =>
+          a.mediaAssets.filter((m) => !m.isRepeatedLogo && m.kind !== "video").map((m) => m.url)
+        );
+        const fallbackVids = matchedArts.flatMap((a) => a.videos);
+
+        const sanitized = sanitizeCueStageSlide(obj, outputPreviews.length + batchOutputPreviews.length, {
+          id: `slide-ai-${uid()}`,
           productId: null,
-          allowedImageUrls,
-          fallbackImageUrls: art.images
+          allowedImageUrls: batchImageUrls,
+          fallbackImageUrls: fallbackImgs.length > 0 ? fallbackImgs : matchedArts.flatMap((a) => a.images),
+          allowedVideoUrls: batchVideoUrls,
+          fallbackVideoUrls: fallbackVids
         });
 
-        if (!sanitized.speakerNotes && preview.speakerNotes) {
-          sanitized.speakerNotes = preview.speakerNotes;
+        if (!sanitized.speakerNotes) {
+          const combinedNotes = matchedArts.map((a) => a.speakerNotes).filter(Boolean).join("\n");
+          if (combinedNotes) sanitized.speakerNotes = combinedNotes.slice(0, 1400);
         }
 
-        preview.transformSlide = sanitized;
-        preview.speakerNotes = sanitized.speakerNotes;
-        preview.recommendedMode = "transform";
-        if (sanitized.speakerNotes) {
-          preview.canvasSlide.speakerNotes = sanitized.speakerNotes;
-          if (preview.exactSlide) preview.exactSlide.speakerNotes = sanitized.speakerNotes;
+        pushOutputPreview(sanitized, srcIndices, matchedArts[0]?.title || `Слайд ${i + 1}`);
+      }
+
+      // Post-AI Media Safety Net: never lose any video, animated GIF, or prominent visual-only image
+      for (const art of sliceArts) {
+        const mustKeepAssets = art.mediaAssets.filter((m) => {
+          if (usedMediaUrlsAll.has(m.url)) return false;
+          if (m.kind === "video" || m.kind === "gif") return true;
+          if (m.isRepeatedLogo) return false;
+          return m.widthPct >= 30 && m.heightPct >= 30 && art.paragraphs.length <= 3;
+        });
+
+        for (const asset of mustKeepAssets) {
+          const captionHint =
+            asset.altText ||
+            art.paragraphs.find((p) => p !== art.title) ||
+            (asset.kind === "video" ? "Видеофрагмент из презентации" : undefined);
+          const slideNotes =
+            art.speakerNotes ||
+            (captionHint
+              ? `Прокомментируйте визуальный материал: ${captionHint}.`
+              : `Обратите внимание аудитории на этот медиаматериал по теме «${art.title}».`);
+
+          if (asset.kind === "video") {
+            const vidSlide: Slide = {
+              id: `slide-ai-vid-${uid()}`,
+              productId: null,
+              layout: "sandbox",
+              speakerNotes: slideNotes,
+              data: {
+                headline: art.title || "Видео",
+                mode: "video",
+                mediaUrl: asset.url,
+                imageFit: "contain",
+                caption: captionHint
+              }
+            };
+            pushOutputPreview(vidSlide, [art.index], art.title);
+          } else {
+            const mediaSlide: Slide = {
+              id: `slide-ai-med-${uid()}`,
+              productId: null,
+              layout: "media",
+              speakerNotes: slideNotes,
+              data: {
+                headline: art.title || "Визуал",
+                tag: asset.kind === "gif" ? "GIF" : "ВИЗУАЛ",
+                imageUrl: asset.url,
+                imageFit: "contain",
+                caption: captionHint
+              }
+            };
+            pushOutputPreview(mediaSlide, [art.index], art.title);
+          }
         }
-        aiTransformedCount++;
+      }
+
+      if (batchOutputPreviews.length > 0) {
+        previousBatchTail = batchOutputPreviews
+          .slice(-2)
+          .map((p) => p.sourceTitle)
+          .join("; ");
+      }
+      outputPreviews.push(...batchOutputPreviews);
+    }
+
+    // Append heuristic fallback for remaining slides beyond 40 if any
+    if (artifacts.length > maxSlides) {
+      for (const prev of previews.slice(maxSlides)) {
+        outputPreviews.push({
+          ...prev,
+          index: outputPreviews.length,
+          sourceIndices: [prev.index]
+        });
       }
     }
 
@@ -1046,8 +1328,10 @@ ${JSON.stringify(dossier)}`;
       suggestedProductName,
       recommendedThemeId,
       deckStyleNotes,
-      aiApplied: aiTransformedCount > 0,
-      aiTransformedCount,
+      aiApplied: outputPreviews.length > 0,
+      aiTransformedCount: outputPreviews.length,
+      transformedSlides: outputPreviews.length > 0 ? outputPreviews : undefined,
+      preservedMediaCount: usedMediaUrlsAll.size,
       aiWarning: truncationWarning
     };
   } catch (err) {
@@ -1055,8 +1339,10 @@ ${JSON.stringify(dossier)}`;
       suggestedProductName,
       recommendedThemeId,
       deckStyleNotes,
-      aiApplied: aiTransformedCount > 0,
-      aiTransformedCount,
+      aiApplied: outputPreviews.length > 0,
+      aiTransformedCount: outputPreviews.length,
+      transformedSlides: outputPreviews.length > 0 ? outputPreviews : undefined,
+      preservedMediaCount: usedMediaUrlsAll.size,
       aiWarning:
         err instanceof Error
           ? `ИИ-обработка не применена (${err.message}). Использована базовая эвристика.`
@@ -1077,12 +1363,15 @@ export async function parseUploadedPresentation(opts: {
   aiModel?: string;
   aiCustomPrompt?: string;
   aiUseVision?: boolean;
+  aiRestructureSlides?: boolean;
 }): Promise<{
   suggestedProductName: string;
   recommendedThemeId?: ThemeId;
   deckStyleNotes?: string;
   aiApplied: boolean;
   aiTransformedCount: number;
+  sourceSlideCount: number;
+  preservedMediaCount?: number;
   capabilities: Awaited<ReturnType<typeof detectExactCapabilities>>;
   slides: PptxPreviewSlide[];
   aiWarning?: string;
@@ -1119,6 +1408,8 @@ export async function parseUploadedPresentation(opts: {
         subtitle: lines[1],
         paragraphs: lines.slice(0, 20),
         images: [],
+        videos: [],
+        mediaAssets: [],
         tables: [],
         charts: [],
         speakerNotes: "",
@@ -1179,6 +1470,7 @@ export async function parseUploadedPresentation(opts: {
           model,
           customPrompt: opts.aiCustomPrompt,
           useVision: opts.aiUseVision,
+          allowRestructure: opts.aiRestructureSlides,
           sourceFileName: opts.filename
         });
       }
@@ -1190,8 +1482,10 @@ export async function parseUploadedPresentation(opts: {
       deckStyleNotes: aiResult.deckStyleNotes,
       aiApplied: aiResult.aiApplied,
       aiTransformedCount: aiResult.aiTransformedCount,
+      sourceSlideCount: pdfArtifacts.length,
+      preservedMediaCount: aiResult.preservedMediaCount,
       capabilities: caps,
-      slides,
+      slides: aiResult.transformedSlides ?? slides,
       aiWarning: aiResult.aiWarning
     };
   }
@@ -1250,20 +1544,31 @@ export async function parseUploadedPresentation(opts: {
       throw new Error("В презентации не найдены слайды");
     }
 
-    const mediaCache = new Map<string, string>();
-    const saveMediaFile = async (zipPath: string): Promise<string | undefined> => {
+    const mediaCache = new Map<string, { url: string; kind: "image" | "gif" | "video" }>();
+    const saveMediaFile = async (
+      zipPath: string
+    ): Promise<{ url: string; kind: "image" | "gif" | "video" } | undefined> => {
       if (mediaCache.has(zipPath)) return mediaCache.get(zipPath);
       if (!archive.has(zipPath)) return undefined;
       const extLower = path.posix.extname(zipPath).toLowerCase().replace(".", "");
-      const allowedExt =
-        extLower === "jpeg" ? "jpg" : ["png", "jpg", "webp", "gif"].includes(extLower) ? extLower : null;
+      const isVideo = ["mp4", "webm", "mov", "m4v"].includes(extLower);
+      const allowedExt = isVideo
+        ? extLower
+        : extLower === "jpeg"
+          ? "jpg"
+          : ["png", "jpg", "webp", "gif"].includes(extLower)
+            ? extLower
+            : null;
       if (!allowedExt) return undefined;
       const storedName = `${crypto.randomUUID()}.${allowedExt}`;
       const ok = await archive.extractToFile(zipPath, path.join(opts.uploadsDir, storedName));
       if (!ok) return undefined;
-      const url = `/uploads/${storedName}`;
-      mediaCache.set(zipPath, url);
-      return url;
+      const saved = {
+        url: `/uploads/${storedName}`,
+        kind: (isVideo ? "video" : allowedExt === "gif" ? "gif" : "image") as "image" | "gif" | "video"
+      };
+      mediaCache.set(zipPath, saved);
+      return saved;
     };
 
     for (let idx = 0; idx < slidePaths.length; idx++) {
@@ -1317,12 +1622,16 @@ export async function parseUploadedPresentation(opts: {
     let bgImageUrl: string | undefined;
     const bgBlipRid = bgNode?.["a:blipFill"]?.["a:blip"]?.["@_r:embed"];
     if (bgBlipRid && slideRelMap.has(bgBlipRid)) {
-      bgImageUrl = await saveMediaFile(slideRelMap.get(bgBlipRid)!.target);
+      bgImageUrl = (await saveMediaFile(slideRelMap.get(bgBlipRid)!.target))?.url;
     }
 
     const spTree = cSld?.["p:spTree"] || {};
+    const treeNodes = { sp: [] as any[], pic: [] as any[], graphicFrame: [] as any[] };
+    collectSlideTreeNodes(spTree, treeNodes);
     const elements: CanvasElement[] = [];
     const slideImages: string[] = [];
+    const slideVideos: string[] = [];
+    const slideMediaAssets: SlideMediaAsset[] = [];
     const slideTables: string[][][] = [];
     const slideCharts: ParsedChartInfo[] = [];
     const allParagraphs: string[] = [];
@@ -1340,8 +1649,8 @@ export async function parseUploadedPresentation(opts: {
       return { x, y, w, h };
     };
 
-    // Process shapes & text boxes
-    for (const sp of asArray(spTree["p:sp"])) {
+    // Process shapes & text boxes (including nested p:grpSp groups)
+    for (const sp of treeNodes.sp) {
       const box = readBox(sp?.["p:spPr"]?.["a:xfrm"]);
       const fillColor = extractColorFromNode(sp?.["p:spPr"]?.["a:solidFill"], schemeColors);
       const strokeColor = extractColorFromNode(sp?.["p:spPr"]?.["a:ln"]?.["a:solidFill"], schemeColors);
@@ -1382,28 +1691,76 @@ export async function parseUploadedPresentation(opts: {
       }
     }
 
-    // Process pictures
-    for (const pic of asArray(spTree["p:pic"])) {
+    // Process pictures, animated GIFs & embedded videos (including nested p:grpSp groups)
+    for (const pic of treeNodes.pic) {
       const box = readBox(pic?.["p:spPr"]?.["a:xfrm"]);
-      const rId = pic?.["p:blipFill"]?.["a:blip"]?.["@_r:embed"];
-      if (rId && slideRelMap.has(rId)) {
-        const url = await saveMediaFile(slideRelMap.get(rId)!.target);
-        if (url) {
-          slideImages.push(url);
+      const widthPct = Math.min(100, Math.max(1, Math.round((box.w / 1280) * 100)));
+      const heightPct = Math.min(100, Math.max(1, Math.round((box.h / 720) * 100)));
+      const cNvPr = pic?.["p:nvPicPr"]?.["p:cNvPr"];
+      const altText =
+        [cNvPr?.["@_descr"], cNvPr?.["@_title"], cNvPr?.["@_name"]]
+          .filter((v) => typeof v === "string" && v.trim() && !/^(Picture|Рисунок)\s*\d*$/i.test(v.trim()))
+          .map((v) => String(v).trim())
+          .join(" — ") || undefined;
+
+      const posterRid = pic?.["p:blipFill"]?.["a:blip"]?.["@_r:embed"];
+      const posterEntry = posterRid && slideRelMap.has(posterRid) ? slideRelMap.get(posterRid)! : undefined;
+      const posterSaved = posterEntry ? await saveMediaFile(posterEntry.target) : undefined;
+
+      const videoRid = extractMediaRelId(pic?.["p:nvPicPr"]?.["p:nvPr"]);
+      const videoEntry = videoRid && slideRelMap.has(videoRid) ? slideRelMap.get(videoRid)! : undefined;
+      const videoSaved = videoEntry ? await saveMediaFile(videoEntry.target) : undefined;
+
+      if (videoSaved && videoSaved.kind === "video") {
+        slideVideos.push(videoSaved.url);
+        slideMediaAssets.push({
+          url: videoSaved.url,
+          kind: "video",
+          zipPath: videoEntry!.target,
+          originalName: path.posix.basename(videoEntry!.target),
+          altText,
+          posterUrl: posterSaved?.url,
+          widthPct,
+          heightPct
+        });
+        if (posterSaved?.url) {
           elements.push({
             id: `el-${uid()}`,
             type: "image",
             ...box,
             zIndex: z++,
-            imageUrl: url,
+            imageUrl: posterSaved.url,
             imageFit: "contain"
           });
         }
+      } else if (posterSaved) {
+        if (posterSaved.kind !== "video") {
+          slideImages.push(posterSaved.url);
+        } else {
+          slideVideos.push(posterSaved.url);
+        }
+        slideMediaAssets.push({
+          url: posterSaved.url,
+          kind: posterSaved.kind,
+          zipPath: posterEntry!.target,
+          originalName: path.posix.basename(posterEntry!.target),
+          altText,
+          widthPct,
+          heightPct
+        });
+        elements.push({
+          id: `el-${uid()}`,
+          type: "image",
+          ...box,
+          zIndex: z++,
+          imageUrl: posterSaved.url,
+          imageFit: "contain"
+        });
       }
     }
 
     // Process graphicFrames (Tables & Charts)
-    for (const gf of asArray(spTree["p:graphicFrame"])) {
+    for (const gf of treeNodes.graphicFrame) {
       const box = readBox(gf?.["p:xfrm"]);
       const graphicData = gf?.["a:graphic"]?.["a:graphicData"];
       const tbl = graphicData?.["a:tbl"];
@@ -1453,6 +1810,8 @@ export async function parseUploadedPresentation(opts: {
       subtitle: subtitleCandidate || undefined,
       paragraphs: allParagraphs,
       images: slideImages,
+      videos: slideVideos,
+      mediaAssets: slideMediaAssets,
       tables: slideTables,
       charts: slideCharts,
       speakerNotes,
@@ -1467,6 +1826,38 @@ export async function parseUploadedPresentation(opts: {
     }
   } finally {
     archive.close();
+  }
+
+  // Flag small recurring corporate logos so AI prioritizes meaningful visuals/GIFs/videos
+  if (artifacts.length >= 4) {
+    const zipSlideCounts = new Map<string, Set<number>>();
+    for (const art of artifacts) {
+      for (const m of art.mediaAssets) {
+        if (m.kind !== "image") continue;
+        let set = zipSlideCounts.get(m.zipPath);
+        if (!set) {
+          set = new Set();
+          zipSlideCounts.set(m.zipPath, set);
+        }
+        set.add(art.index);
+      }
+    }
+    const repeatedPaths = new Set<string>();
+    for (const [zp, set] of zipSlideCounts.entries()) {
+      if (set.size >= 3 && set.size >= Math.ceil(artifacts.length * 0.5)) {
+        const allSmall = artifacts.every((art) =>
+          art.mediaAssets
+            .filter((m) => m.zipPath === zp)
+            .every((m) => m.widthPct <= 22 && m.heightPct <= 22)
+        );
+        if (allSmall) repeatedPaths.add(zp);
+      }
+    }
+    for (const art of artifacts) {
+      for (const m of art.mediaAssets) {
+        if (repeatedPaths.has(m.zipPath)) m.isRepeatedLogo = true;
+      }
+    }
   }
 
   let exactUrls: string[] = [];
@@ -1528,6 +1919,7 @@ export async function parseUploadedPresentation(opts: {
         model,
         customPrompt: opts.aiCustomPrompt,
         useVision: opts.aiUseVision,
+        allowRestructure: opts.aiRestructureSlides,
         sourceFileName: opts.filename
       });
     }
@@ -1539,8 +1931,10 @@ export async function parseUploadedPresentation(opts: {
     deckStyleNotes: aiResult.deckStyleNotes,
     aiApplied: aiResult.aiApplied,
     aiTransformedCount: aiResult.aiTransformedCount,
+    sourceSlideCount: artifacts.length,
+    preservedMediaCount: aiResult.preservedMediaCount,
     capabilities: caps,
-    slides: previews,
+    slides: aiResult.transformedSlides ?? previews,
     aiWarning: aiResult.aiWarning
   };
 }

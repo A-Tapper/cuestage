@@ -17,7 +17,8 @@ export const CUESTAGE_NATIVE_LAYOUTS: SlideLayout[] = [
   "funnel",
   "chart",
   "columns",
-  "summary"
+  "summary",
+  "sandbox"
 ];
 
 export const CUESTAGE_AI_DESIGN_GUIDE = `# CueStage — Руководство по дизайну и трансформации презентаций
@@ -37,14 +38,15 @@ export const CUESTAGE_AI_DESIGN_GUIDE = `# CueStage — Руководство �
 
 ## 2. Протокол чтения исходного слайда (2 шага)
 - **Шаг А (понять смысл и тип данных):** посмотри на текст + приложенное изображение слайда (если передано через Vision). Определи: это заголовок/раздел, ключевая метрика, сравнение «было/стало», дорожная карта, воронка, диаграмма, цитата, визуальный кейс/скриншот или выводы?
-- **Шаг Б (выбрать лучший шаблон CueStage из 15 нативных):**
+- **Шаг Б (выбрать лучший шаблон CueStage из 16 нативных):**
   - Титульный слайд / шок-цифра / 1 крупный тезис → \`anchor\`
   - Разделитель блока / старт темы → \`chapter\`
   - Главная идея + 2–5 ключевых тезисов (+ опционально картинка) → \`hero\`
   - 2–6 равноправных карточек возможностей, преимуществ, фич → \`bento\`
   - 2–6 KPI-метрик с дельтами (+ опционально квартальная динамика) → \`kpi\`
-  - Скриншот / фото / схема с акцентом на визуале → \`media\` (если текста мало) или \`showcase\` (если картинка + 2–5 тезисов)
-  - 2–4 изображения на одном слайде → \`gallery\`
+  - Скриншот / фото / GIF / схема с акцентом на визуале → \`media\` (если текста мало) или \`showcase\` (если картинка/GIF + 2–5 тезисов)
+  - 2–4 изображения или GIF на одном слайде → \`gallery\`
+  - Встроенное видео (\`.mp4\`, \`.webm\`, \`.mov\`) или полноэкранный мем/GIF → \`sandbox\` (\`mode: "video"\` или \`mode: "image"\`)
   - Этапы по времени / кварталы / план запуска → \`timeline\`
   - Таблица «Было → Стало» или сравнение двух подходов → \`comparison\`
   - Столбчатая, линейная или круговая диаграмма (числовые ряды) → \`chart\`
@@ -53,12 +55,20 @@ export const CUESTAGE_AI_DESIGN_GUIDE = `# CueStage — Руководство �
   - Цитата клиента / руководителя / эксперта → \`quote\`
   - Итоги, выводы и следующие шаги → \`summary\`
 
-## 3. Строгие правила по картинкам
-- Используй **ТОЛЬКО** реальные локальные URL из списка \`imageUrls\` конкретного исходного слайда (формата \`/uploads/...\`).
-- **Никогда не придумывай и не угадывай URL картинок.** Если на слайде нет \`imageUrls\`, используй текстово-графический шаблон (\`anchor\`, \`hero\`, \`bento\`, \`kpi\`, \`chart\`, \`funnel\`, \`comparison\`, \`columns\`, \`timeline\`, \`quote\`, \`summary\`).
-- Если у слайда PDF/PPTX нет вырезанного URL в \`imageUrls\`, но через Vision на картинке слайда видна таблица, график или схема с текстом — **перенеси их данные нативно** в \`chart\`, \`kpi\`, \`comparison\`, \`funnel\`, \`bento\` или \`columns\`.
+## 3. Управление количеством слайдов (объединение и дробление N → M)
+Ты **НЕ обязан** сохранять исходное количество слайдов 1-в-1 — наоборот, оптимизируй ритм выступления:
+- **Объединяй (например, 10 → 2–4):** если подряд идут однотипные полупустые слайды, пошаговые слайды-дубликаты одной мысли, серия мелких буллитов или несколько картинок с одной темой — собирай их в один сильный слайд (\`bento\`, \`kpi\`, \`columns\`, \`timeline\`, \`gallery\`, \`summary\`), а нюансы выноси в \`speakerNotes\`.
+- **Дроби перегруженные (например, 2 → 5):** если на одном исходном слайде смешаны 2–3 разные мысли, длинный текст + таблица/график, или важный текст + видео/GIF — разбивай такой слайд на 2–3 чистых фокусированных слайда (например: сначала слайд с ключевой мыслью/метриками, следом отдельный слайд \`media\`/\`showcase\`/\`sandbox\` с визуалом или видео).
 
-## 4. Точные схемы \`data\` для 15 нативных шаблонов CueStage
+## 4. Строгие правила по картинкам, GIF и видео
+Каждый слайд содержит массив \`mediaAssets\` с полями: \`url\`, \`kind\` (\`"image" | "gif" | "video"\`), \`originalName\`, \`altText\`, \`posterUrl\`, \`widthPct\`, \`heightPct\`, \`isRepeatedLogo\`.
+1. **НЕ теряй содержательные медиа.** Любое \`video\`, анимированный \`gif\` и смысловую \`image\` (скриншот, диаграмма, мем, фото продукта, интерфейс) **обязательно переноси** в итоговые слайды. Игнорировать можно только мелкие повторяющиеся логотипы/водяные знаки с \`isRepeatedLogo: true\`.
+2. **Сохраняй неявный контекст и смысл визуала.** Посмотри на приложенные Vision-изображения слайдов/картинок, соседний текст, \`altText\` и \`originalName\`. Если картинка или GIF несёт метафору, юмор, иронию, демо интерфейса или «боль до/после» — **отрази этот смысл** в \`headline\`, \`caption\` и особенно в \`speakerNotes\` (подскажи спикеру, на что обратить внимание зрителей).
+3. **Видео переноси через \`sandbox\` (\`mode: "video"\`)** со ссылкой на реальный \`url\` видео из \`mediaAssets\`.
+4. **GIF и картинки** переноси через \`media\`, \`showcase\`, \`gallery\`, \`hero\` или \`sandbox\` (\`mode: "image"\`).
+5. Используй **ТОЛЬКО** реальные локальные \`url\` из \`mediaAssets\` / \`imageUrls\` (формата \`/uploads/...\`). **Никогда не придумывай и не угадывай URL.**
+
+## 5. Точные схемы \`data\` для 16 нативных шаблонов CueStage
 - \`anchor\`: \`{ "eyebrow"?: string, "bigValue": string, "headline": string, "subtext"?: string }\`
 - \`chapter\`: \`{ "milestone": string, "statusLabel"?: string, "imageUrl"?: string }\`
 - \`hero\`: \`{ "badge": string, "headline": string, "lead": string, "highlights": string[], "imageUrl"?: string }\`
@@ -74,15 +84,26 @@ export const CUESTAGE_AI_DESIGN_GUIDE = `# CueStage — Руководство �
 - \`chart\`: \`{ "headline": string, "subtitle"?: string, "chartType": "bar"|"line"|"donut", "unit"?: string, "primaryLabel"?: string, "secondaryLabel"?: string, "points": [{ "label": string, "value": number, "secondaryValue"?: number }], "callout"?: string }\`
 - \`columns\`: \`{ "headline": string, "subtitle"?: string, "columns": [{ "badge"?: string, "title": string, "metric"?: string, "points": string[] }] }\`
 - \`summary\`: \`{ "badge"?: string, "headline": string, "subtitle": string, "goals": [{ "quarter": string, "title": string, "detail": string }], "closingNote": string }\`
+- \`sandbox\`: \`{ "headline"?: string, "mode": "video" | "image", "mediaUrl": string, "caption"?: string }\`
 
-## 5. Доступные темы настроения (\`recommendedThemeId\`)
+## 6. Доступные темы настроения (\`recommendedThemeId\`)
 - Тёмные (рекомендуются для эфира): \`aurora-gold\`, \`obsidian-amber\`, \`graphite-electric\`, \`midnight-rose\`, \`deep-forest\`, \`royal-violet\`, \`carbon-crimson\`, \`ocean-teal\`
 - Светлые (для чистых отчётов/документов): \`daylight-emerald\`, \`sand-ink\`, \`ice-cobalt\`, \`blush-plum\``;
 
-export function buildTransformDeckSystemPrompt(customInstruction?: string): string {
+export function buildTransformDeckSystemPrompt(
+  customInstruction?: string,
+  opts?: { allowRestructure?: boolean }
+): string {
+  const allowRestructure = opts?.allowRestructure !== false;
   const extra = (customInstruction || "").trim()
     ? `\n\n## Дополнительные пожелания пользователя\n${customInstruction!.trim()}`
     : "";
+
+  const mappingRule = allowRestructure
+    ? `Свободно перестраивай структуру пакета: можешь вернуть МЕНЬШЕ слайдов (объединив несколько пустых/однотипных) ИЛИ БОЛЬШЕ слайдов (разбив перегруженные на 2–3 сфокусированных).
+Для КАЖДОГО итогового слайда обязательно укажи массив \`sourceIndices\` — номера (\`index\`) исходных слайдов, из которых он собран (например \`[0, 1, 2]\` при объединении или \`[3]\` на каждом из слайдов при разбиении).
+Все ключевые смыслы и содержательные медиа (видео, GIF, важные картинки) из входного пакета должны попасть в результат.`
+    : `Сохраняй соответствие 1-в-1: верни по одному слайду на каждый входной \`index\` и укажи \`"sourceIndices": [index]\`.`;
 
   return `${CUESTAGE_AI_DESIGN_GUIDE}${extra}
 
@@ -91,17 +112,17 @@ export function buildTransformDeckSystemPrompt(customInstruction?: string): stri
 {
   "suggestedProductName": "Короткое название раздела/темы (2-5 слов)",
   "recommendedThemeId": "aurora-gold",
-  "deckStyleNotes": "1-2 предложения о том, как слайды переработаны в стиль CueStage",
+  "deckStyleNotes": "1-2 предложения о том, как слайды переработаны в стиль CueStage (включая объединение/дробление и перенос медиа)",
   "slides": [
     {
-      "index": 0,
+      "sourceIndices": [0],
       "layout": "anchor",
       "speakerNotes": "Текст выступления спикера для суфлёра (2-4 предложения)",
       "data": { ...поля выбранного layout... }
     }
   ]
 }
-Обязательно верни объект для КАЖДОГО входного \`index\` из переданного пакета слайдов.`;
+${mappingRule}`;
 }
 
 export function buildDesignGuideMarkdown(): string {

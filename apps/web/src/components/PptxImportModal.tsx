@@ -105,7 +105,13 @@ export function PptxImportModal({
   const [aiConfig, setAiConfig] = useState<AiStoredConfig>(() => loadStoredAiConfig());
   const [aiCustomPrompt, setAiCustomPrompt] = useState("");
   const [aiUseVision, setAiUseVision] = useState(true);
-  const [aiAppliedInfo, setAiAppliedInfo] = useState<{ count: number; notes?: string } | null>(null);
+  const [aiRestructureSlides, setAiRestructureSlides] = useState(true);
+  const [aiAppliedInfo, setAiAppliedInfo] = useState<{
+    count: number;
+    sourceCount?: number;
+    mediaCount?: number;
+    notes?: string;
+  } | null>(null);
   const [aiWarning, setAiWarning] = useState<string | null>(null);
 
   const [targetSection, setTargetSection] = useState<string>("__new__");
@@ -174,6 +180,7 @@ export function PptxImportModal({
         if (aiConfig.model.trim()) formData.append("aiModel", aiConfig.model.trim());
         if (aiCustomPrompt.trim()) formData.append("aiCustomPrompt", aiCustomPrompt.trim());
         formData.append("aiUseVision", String(aiUseVision));
+        formData.append("aiRestructureSlides", String(aiRestructureSlides));
       }
       formData.append("file", file, file.name);
 
@@ -184,6 +191,8 @@ export function PptxImportModal({
         deckStyleNotes?: string;
         aiApplied?: boolean;
         aiTransformedCount?: number;
+        sourceSlideCount?: number;
+        preservedMediaCount?: number;
         capabilities?: CapabilitiesInfo;
         slides?: PptxPreviewSlide[];
         aiWarning?: string;
@@ -204,6 +213,8 @@ export function PptxImportModal({
       if (json.aiApplied) {
         setAiAppliedInfo({
           count: json.aiTransformedCount ?? json.slides.length,
+          sourceCount: json.sourceSlideCount,
+          mediaCount: json.preservedMediaCount,
           notes: json.deckStyleNotes
         });
       }
@@ -407,14 +418,24 @@ export function PptxImportModal({
                       className="w-full mt-1 rounded-lg bg-white/5 border border-white/15 px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-amber-400"
                     />
                   </div>
-                  <label className="inline-flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer">
+                  <label className="inline-flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer block">
                     <input
                       type="checkbox"
                       checked={aiUseVision}
                       onChange={(e) => setAiUseVision(e.target.checked)}
                     />
                     <span>
-                      Передавать изображения слайдов в ИИ (Vision — помогает точно перенести PDF, схемы и графики)
+                      Передавать изображения слайдов в ИИ (Vision — помогает понять контекст картинок, GIF, PDF и схем)
+                    </span>
+                  </label>
+                  <label className="inline-flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer block">
+                    <input
+                      type="checkbox"
+                      checked={aiRestructureSlides}
+                      onChange={(e) => setAiRestructureSlides(e.target.checked)}
+                    />
+                    <span>
+                      ИИ сам оптимизирует количество слайдов (объединяет пустые и разбивает перегруженные)
                     </span>
                   </label>
                 </div>
@@ -654,7 +675,10 @@ export function PptxImportModal({
         {aiAppliedInfo && (
           <div className="p-3 rounded-xl bg-emerald-500/15 border border-emerald-400/40 text-xs text-emerald-200 space-y-1">
             <div className="font-semibold">
-              ИИ пересобрал {aiAppliedInfo.count} сл. в нативный стиль CueStage
+              {aiAppliedInfo.sourceCount && aiAppliedInfo.sourceCount !== aiAppliedInfo.count
+                ? `ИИ пересобрал ${aiAppliedInfo.sourceCount} исходных сл. → ${aiAppliedInfo.count} сл. CueStage`
+                : `ИИ пересобрал ${aiAppliedInfo.count} сл. в нативный стиль CueStage`}
+              {aiAppliedInfo.mediaCount ? ` · перенесено медиа: ${aiAppliedInfo.mediaCount}` : ""}
             </div>
             {aiAppliedInfo.notes && (
               <div className="text-[11px] text-emerald-100/90">{aiAppliedInfo.notes}</div>

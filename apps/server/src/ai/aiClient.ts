@@ -16,6 +16,7 @@ import {
   type KpiGridData,
   type MediaSlideData,
   type QuoteData,
+  type SandboxData,
   type Slide,
   type SummaryNextYearData,
   type TimelineData
@@ -466,6 +467,8 @@ export function sanitizeCueStageSlide(
     productId?: string | null;
     allowedImageUrls?: Set<string>;
     fallbackImageUrls?: string[];
+    allowedVideoUrls?: Set<string>;
+    fallbackVideoUrls?: string[];
   }
 ): Slide {
   const id = opts?.id || (clampStr(raw.id, "", 80) || `slide-ai-${uid8()}`);
@@ -728,6 +731,43 @@ export function sanitizeCueStageSlide(
       callout: clampStr(rawData.callout, "", 160) || undefined
     };
     return { id, productId, layout: "chart", speakerNotes, data };
+  }
+
+  if (layout === "sandbox") {
+    const rawMediaUrl = clampStr(rawData.mediaUrl || rawData.imageUrl, "", 500);
+    const looksLikeVideo =
+      rawData.mode === "video" || /\.(mp4|webm|mov|m4v)(\?|$)/i.test(rawMediaUrl);
+    if (looksLikeVideo) {
+      const videoUrl = pickSafeImageUrl(rawMediaUrl, {
+        allowedImageUrls: opts?.allowedVideoUrls,
+        fallbackImageUrls: opts?.fallbackVideoUrls
+      });
+      if (videoUrl) {
+        const data: SandboxData = {
+          headline: clampStr(rawData.headline || rawData.title, "", 160) || undefined,
+          mode: "video",
+          mediaUrl: videoUrl,
+          imageFit: "contain",
+          caption: clampStr(rawData.caption || rawData.subtitle, "", 220) || undefined
+        };
+        return { id, productId, layout: "sandbox", speakerNotes, data };
+      }
+    } else {
+      const imgUrl = pickSafeImageUrl(rawMediaUrl, {
+        allowedImageUrls: opts?.allowedImageUrls,
+        fallbackImageUrls: opts?.fallbackImageUrls
+      });
+      if (imgUrl) {
+        const data: SandboxData = {
+          headline: clampStr(rawData.headline || rawData.title, "", 160) || undefined,
+          mode: "image",
+          mediaUrl: imgUrl,
+          imageFit: "contain",
+          caption: clampStr(rawData.caption || rawData.subtitle, "", 220) || undefined
+        };
+        return { id, productId, layout: "sandbox", speakerNotes, data };
+      }
+    }
   }
 
   // Fallback / "hero"

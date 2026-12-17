@@ -63,7 +63,9 @@ const EXT_TO_MIME: Record<string, string> = {
   ".webp": "image/webp",
   ".gif": "image/gif",
   ".mp4": "video/mp4",
-  ".webm": "video/webm"
+  ".webm": "video/webm",
+  ".mov": "video/quicktime",
+  ".m4v": "video/mp4"
 };
 
 export interface ServerOptions {
@@ -840,7 +842,9 @@ export async function startPresentationServer(options: ServerOptions = {}) {
           aiBaseUrl: fields.aiBaseUrl || undefined,
           aiModel: fields.aiModel || undefined,
           aiCustomPrompt: fields.aiCustomPrompt || undefined,
-          aiUseVision: fields.aiUseVision !== undefined ? fields.aiUseVision !== "false" : undefined
+          aiUseVision: fields.aiUseVision !== undefined ? fields.aiUseVision !== "false" : undefined,
+          aiRestructureSlides:
+            fields.aiRestructureSlides !== undefined ? fields.aiRestructureSlides !== "false" : undefined
         });
         return { ok: true, ...preview };
       } catch (err) {
@@ -867,6 +871,7 @@ export async function startPresentationServer(options: ServerOptions = {}) {
       aiModel?: string;
       aiCustomPrompt?: string;
       aiUseVision?: boolean;
+      aiRestructureSlides?: boolean;
     };
     const rawBase64 = (body.dataBase64 || "").replace(/^data:[^;]+;base64,/, "").trim();
     if (!rawBase64) {
@@ -888,7 +893,8 @@ export async function startPresentationServer(options: ServerOptions = {}) {
         aiBaseUrl: body.aiBaseUrl,
         aiModel: body.aiModel,
         aiCustomPrompt: body.aiCustomPrompt,
-        aiUseVision: body.aiUseVision
+        aiUseVision: body.aiUseVision,
+        aiRestructureSlides: body.aiRestructureSlides
       });
       return { ok: true, ...preview };
     } catch (err) {

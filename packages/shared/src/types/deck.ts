@@ -433,6 +433,7 @@ export type PptxImportMode = "transform" | "canvas" | "exact";
 
 export interface PptxPreviewSlide {
   index: number;
+  sourceIndices?: number[];
   sourceTitle: string;
   speakerNotes: string;
   recommendedMode: PptxImportMode;
