@@ -26,6 +26,7 @@ const titles: Record<string, string> = {
   format: "Вид графика",
   points: "Данные",
   answers: "Варианты и ответ",
+  quizGroup: "Квиз",
 };
 
 function valueFor(field: string, value: unknown, project: Project): ReactNode {

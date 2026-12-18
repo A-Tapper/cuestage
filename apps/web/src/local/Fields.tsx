@@ -2,6 +2,7 @@ import { OriginalFields, originalFor, originalValues } from "./OriginalPicker";
 import { ChartPaste } from "./ChartPaste";
 import { useState } from "react";
 import { BarChart3, LineChart, ImagePlus, Plus, X } from "lucide-react";
+import { ALL_QUIZ_GROUPS_ID } from "@annual/shared";
 import { type Page, type Project } from "./project";
 
 export function Fields({
@@ -9,11 +10,15 @@ export function Fields({
   update,
   loadImage,
   design,
+  quizGroups = [],
+  onAddQuizResults,
 }: {
   page: Page;
   design?: Project["design"];
   update: (s: Page) => void;
   loadImage: (file: File) => void;
+  quizGroups?: string[];
+  onAddQuizResults?: (groupName: string) => void;
 }) {
   const count = s.kind === "story" ? s.items.filter((x) => x.trim()).length : 0;
   const showCards =
@@ -49,7 +54,7 @@ export function Fields({
     <>
       {s.kind === "metric" && field("Показатель", s.value, (v) => update({ ...s, value: v }))}
       {field(s.kind === "question" ? "Вопрос" : "Заголовок", s.title, (v) => update({ ...s, title: v }), 2)}
-      {"caption" in s && field("Подпись", s.caption, (v) => update({ ...s, caption: v }), 3)}
+      {"caption" in s && field("Подпись", s.caption || "", (v) => update({ ...s, caption: v }), 3)}
       {s.kind === "chart" && (
         <>
           <div className="le-switch">
@@ -241,11 +246,67 @@ export function Fields({
               </button>
             )}
           </div>
+          {s.correct !== null && (
+            <div className="le-list">
+              <span>Квиз (серия вопросов)</span>
+              <input
+                aria-label="Название квиза"
+                placeholder="Например: Большой квиз"
+                value={s.quizGroup ?? "Квиз"}
+                onChange={(e) => update({ ...s, quizGroup: e.target.value })}
+              />
+              {quizGroups.length > 0 && (
+                <div className="le-layouts">
+                  {quizGroups.map((g) => (
+                    <button
+                      key={g}
+                      type="button"
+                      aria-pressed={(s.quizGroup?.trim() || "Квиз") === g}
+                      onClick={() => update({ ...s, quizGroup: g })}
+                    >
+                      {g}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {onAddQuizResults && (
+                <button
+                  type="button"
+                  onClick={() => onAddQuizResults(s.quizGroup?.trim() || "Квиз")}
+                >
+                  <Plus size={14} />
+                  Слайд с итогами «{s.quizGroup?.trim() || "Квиз"}»
+                </button>
+              )}
+            </div>
+          )}
           <p>
             Локальный показ без сбора голосов.{" "}
             {s.correct !== null ? "Следующее нажатие раскроет ответ." : "Ответы можно обсудить устно."}
           </p>
         </>
+      )}
+      {s.kind === "quiz-results" && (
+        <div className="le-list">
+          <span>Чьи итоги показать</span>
+          <label className="le-field">
+            <span>Квиз</span>
+            <select
+              value={s.quizGroup || "Квиз"}
+              onChange={(e) => update({ ...s, quizGroup: e.target.value })}
+            >
+              <option value={ALL_QUIZ_GROUPS_ID}>Все квизы презентации (общий рейтинг)</option>
+              {Array.from(new Set([...(quizGroups.length ? quizGroups : ["Квиз"]), ...(s.quizGroup && s.quizGroup !== ALL_QUIZ_GROUPS_ID ? [s.quizGroup] : [])])).map(
+                (g) => (
+                  <option key={g} value={g}>
+                    {g}
+                  </option>
+                ),
+              )}
+            </select>
+          </label>
+          <p>Итоговый рейтинг и баллы участников по выбранному квизу появятся в эфире Studio.</p>
+        </div>
       )}
     </>
   );

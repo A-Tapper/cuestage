@@ -668,6 +668,27 @@ export function attachSocketGateway(
       replyToActivity(res,"QUIZ_ANSWER_ERROR",ack,true);
     });
 
+    socket.on("quiz:revealGroup", ({ groupId }) => {
+      if (!assertCanControl()) return;
+      const res = interactive.quiz.revealGroup(groupId);
+      if (!res.ok) {
+        reject(socket, "QUIZ_ERROR", res.message);
+        return;
+      }
+      broadcastSnapshotNow(deckId);
+    });
+
+    socket.on("quiz:resetGroup", ({ groupId }) => {
+      if (!assertCanControl()) return;
+      const res = interactive.quiz.resetGroup(groupId);
+      if (!res.ok) {
+        reject(socket, "QUIZ_ERROR", res.message);
+        return;
+      }
+      clearRound();
+      broadcastSnapshotNow(deckId);
+    });
+
     socket.on("reactions:toggle", ({ enabled }) => {
       if (role !== "director") {
         reject(socket, "DIRECTOR_ONLY", "Управлять реакциями может только режиссёр");

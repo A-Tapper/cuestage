@@ -9,7 +9,7 @@ export interface SlideArchetypeMeta {
   label: string;
   category: ArchetypeCategory;
   description: string;
-  kind?: "poll" | "quiz";
+  kind?: "poll" | "quiz" | "quiz-results";
 }
 
 export const SLIDE_ARCHETYPES: SlideArchetypeMeta[] = [
@@ -84,8 +84,15 @@ export const SLIDE_ARCHETYPES: SlideArchetypeMeta[] = [
     layout: "interactive",
     label: "Мини-квиз",
     category: "Интерактив",
-    description: "Викторина с таймером и таблицей лидеров",
+    description: "Вопрос викторины с таймером (можно объединить в серию)",
     kind: "quiz"
+  },
+  {
+    layout: "interactive",
+    label: "Итоги квиза",
+    category: "Интерактив",
+    description: "Финальный рейтинг и баллы участников по выбранному квизу",
+    kind: "quiz-results"
   },
   {
     layout: "summary",
@@ -222,7 +229,7 @@ export function getSlideGuardrailWarnings(slide: Slide): string[] {
 export function createDefaultSlide(
   productId: string | null,
   layout: SlideLayout,
-  kind?: "poll" | "quiz"
+  kind?: "poll" | "quiz" | "quiz-results"
 ): { slide: Slide; newPoll?: PollConfig; newQuiz?: QuizConfig } {
   const uid = Math.random().toString(36).slice(2, 7);
   const id = `slide-${productId ?? "deck"}-${uid}`;
@@ -396,6 +403,22 @@ export function createDefaultSlide(
         }
       };
     case "interactive": {
+      if (kind === "quiz-results") {
+        return {
+          slide: {
+            id,
+            productId,
+            layout: "interactive",
+            speakerNotes: "Подведите итоги квиза и покажите таблицу лидеров.",
+            data: {
+              interactiveType: "quiz-results",
+              interactiveId: "default",
+              headline: "Итоги квиза",
+              subtitle: "Таблица лидеров и баллы"
+            }
+          }
+        };
+      }
       if (kind === "quiz") {
         const quizId = `quiz-${productId ?? "deck"}-${uid}`;
         return {
@@ -407,7 +430,7 @@ export function createDefaultSlide(
             data: {
               interactiveType: "quiz",
               interactiveId: quizId,
-              headline: "Мини-квиз для зрителей",
+              headline: "Вопрос квиза",
               subtitle: "Отвечайте с телефона"
             }
           },
@@ -417,7 +440,9 @@ export function createDefaultSlide(
             question: "Какой главный рекорд установил продукт в 2026?",
             options: ["Вариант A", "Вариант B (верный)", "Вариант C", "Вариант D"],
             correctIndex: 1,
-            durationSec: 25
+            durationSec: 25,
+            quizGroupId: "default",
+            quizGroupTitle: "Квиз"
           }
         };
       }

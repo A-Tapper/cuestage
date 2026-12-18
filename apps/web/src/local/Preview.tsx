@@ -16,6 +16,17 @@ export function Preview({
 }) {
   const item = project.slides[index];
   const page = toSlide(item, project.theme, small ? "mini-" : "main-", project.design);
+  if (item.kind === "question" && item.correct !== null && page.layout === "hero") {
+    const groupName = item.quizGroup?.trim() || "Квиз";
+    const groupSlides = project.slides.filter(
+      (s): s is Extract<typeof item, { kind: "question" }> =>
+        s.kind === "question" && s.correct !== null && (s.quizGroup?.trim() || "Квиз") === groupName,
+    );
+    const pos = groupSlides.indexOf(item);
+    if (groupSlides.length > 1 && pos >= 0) {
+      page.data.badge = `${groupName} · Вопрос ${pos + 1} из ${groupSlides.length}`;
+    }
+  }
   if (!project.design && item.kind === "question" && page.layout === "hero" && item.correct !== null && step > 0) {
     page.data.badge = "Правильный ответ";
     page.data.highlights = [item.choices[item.correct]];

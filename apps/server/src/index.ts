@@ -189,9 +189,11 @@ export async function startPresentationServer(options: ServerOptions = {}) {
       }
     }
     for (const quiz of bundle.quiz.quizzes) {
+      const qScope =
+        quiz.quizGroupTitle && quiz.quizGroupTitle !== "Квиз" ? `${quiz.quizGroupTitle} · ${quiz.id}` : quiz.id;
       quiz.options.forEach((option, i) => {
         const status = i === quiz.correctIndex ? "Верный ответ" : "Другой вариант";
-        lines.push(["Квиз", quiz.id, option, quiz.question, quiz.counts[i] ?? 0, status].map(escapeCsvCell).join(","));
+        lines.push(["Квиз", qScope, option, quiz.question, quiz.counts[i] ?? 0, status].map(escapeCsvCell).join(","));
       });
     }
     for (const [emoji, count] of Object.entries(bundle.reactions.byEmoji)) {
@@ -209,17 +211,35 @@ export async function startPresentationServer(options: ServerOptions = {}) {
         ].join(",")
       );
     }
-    for (const entry of bundle.quiz.leaderboard) {
-      lines.push(
-        [
-          escapeCsvCell("Квиз-рейтинг"),
-          escapeCsvCell("Топ-10"),
-          escapeCsvCell(entry.name),
-          escapeCsvCell(`Правильных ответов: ${entry.correctCount}`),
-          escapeCsvCell(entry.score),
-          escapeCsvCell("Участник")
-        ].join(",")
-      );
+    const groups = bundle.quiz.groups ?? [];
+    if (groups.length > 0) {
+      for (const group of groups) {
+        for (const entry of group.leaderboard) {
+          lines.push(
+            [
+              escapeCsvCell(`Рейтинг: ${group.title}`),
+              escapeCsvCell("Топ-10"),
+              escapeCsvCell(entry.name),
+              escapeCsvCell(`Правильных ответов: ${entry.correctCount}`),
+              escapeCsvCell(entry.score),
+              escapeCsvCell("Участник")
+            ].join(",")
+          );
+        }
+      }
+    } else {
+      for (const entry of bundle.quiz.leaderboard) {
+        lines.push(
+          [
+            escapeCsvCell("Квиз-рейтинг"),
+            escapeCsvCell("Топ-10"),
+            escapeCsvCell(entry.name),
+            escapeCsvCell(`Правильных ответов: ${entry.correctCount}`),
+            escapeCsvCell(entry.score),
+            escapeCsvCell("Участник")
+          ].join(",")
+        );
+      }
     }
     return "\uFEFF" + lines.join("\r\n");
   };

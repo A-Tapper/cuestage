@@ -23,6 +23,7 @@ $directorPin = $cfg["DIRECTOR_PIN"]
 $deployDomain = $cfg["DEPLOY_DOMAIN"]
 $hostKey = $cfg["DEPLOY_HOSTKEY"]
 $defaultLlmRouterUrl = $cfg["DEFAULT_LLM_ROUTER_URL"]
+$teamMode = if ($cfg["CUESTAGE_TEAM"] -eq "0") { $false } else { $true }
 
 if (-not $deployHost -or -not $deployPass) {
   throw "DEPLOY_HOST and DEPLOY_PASS must be set in .env"
@@ -40,8 +41,12 @@ $publicUrl = if ($deployDomain) { "https://$deployDomain" } else { "http://$depl
 Write-Host "[1/4] Building production bundles locally..."
 Push-Location $repoRoot
 try {
-  & npm run build
-  if ($LASTEXITCODE -ne 0) { throw "Local npm run build failed" }
+  if ($teamMode) {
+    & npm run build:team
+  } else {
+    & npm run build
+  }
+  if ($LASTEXITCODE -ne 0) { throw "Local production build failed" }
 } finally {
   Pop-Location
 }
@@ -72,7 +77,18 @@ try {
   Copy-Item (Join-Path $repoRoot "apps\server\package.json") (Join-Path $stageDir "apps\server\package.json")
   Copy-Item (Join-Path $repoRoot "apps\server\dist") (Join-Path $stageDir "apps\server\dist") -Recurse
 
-  Copy-Item (Join-Path $repoRoot "apps\web\dist") (Join-Path $stageDir "apps\web\dist") -Recurse
+  $webDistSrc = if ($teamMode) { Join-Path $repoRoot "apps\web\team-dist" } else { Join-Path $repoRoot "apps\web\dist" }
+  Copy-Item $webDistSrc (Join-Path $stageDir "apps\web\dist") -Recurse
+
+  if ($teamMode) {
+    New-Item -ItemType Directory -Path (Join-Path $stageDir "data") -Force | Out-Null
+    foreach ($zipName in @("cuestage-skill.zip", "cuestage-brand.zip", "cuestage-mcp.zip", "cuestage-agent.zip")) {
+      $zipSrc = Join-Path $repoRoot "data\$zipName"
+      if (Test-Path $zipSrc) {
+        Copy-Item $zipSrc (Join-Path $stageDir "data\$zipName")
+      }
+    }
+  }
 
   Write-Host "[2/4] Archiving production bundle..."
   & tar -czf $tarPath -C $stageDir .
@@ -93,6 +109,9 @@ try {
     "DB_PATH=/var/lib/annual-presentation/presentation.sqlite"
     "UPLOADS_DIR=/var/lib/annual-presentation/uploads"
   )
+  if ($teamMode) {
+    $envLines += "CUESTAGE_TEAM=1"
+  }
   if ($defaultLlmRouterUrl) {
     $envLines += "DEFAULT_LLM_ROUTER_URL=$defaultLlmRouterUrl"
   }
@@ -101,20 +120,28 @@ try {
   $remoteScript = @"
 set -e
 export PATH=/usr/local/bin:`$PATH
-mkdir -p /opt/annual-presentation /var/lib/annual-presentation/uploads
+mkdir -p /opt/annual-presentation /var/lib/annual-presentation/uploads /var/lib/annual-presentation/backups
+systemctl stop annual-presentation || true
+if [ -f /var/lib/annual-presentation/presentation.sqlite ]; then
+  TS=`$(date -u +%Y%m%dT%H%M%SZ)
+  cp /var/lib/annual-presentation/presentation.sqlite "/var/lib/annual-presentation/backups/presentation-`$TS.sqlite"
+  [ -f /var/lib/annual-presentation/presentation.sqlite-wal ] && cp /var/lib/annual-presentation/presentation.sqlite-wal "/var/lib/annual-presentation/backups/presentation-`$TS.sqlite-wal" || true
+  [ -f /var/lib/annual-presentation/presentation.sqlite-shm ] && cp /var/lib/annual-presentation/presentation.sqlite-shm "/var/lib/annual-presentation/backups/presentation-`$TS.sqlite-shm" || true
+  echo "BACKUP_OK /var/lib/annual-presentation/backups/presentation-`$TS.sqlite"
+fi
 install -m 600 /dev/null /etc/annual-presentation.env
 echo '$b64Env' | base64 -d > /etc/annual-presentation.env
-rm -rf /opt/annual-presentation/apps /opt/annual-presentation/packages
+rm -rf /opt/annual-presentation/apps /opt/annual-presentation/packages /opt/annual-presentation/data
 tar -xzf $remoteTar -C /opt/annual-presentation
 rm -f $remoteTar
 cd /opt/annual-presentation
 /usr/local/bin/npm install --omit=dev --no-audit --no-fund
-systemctl restart annual-presentation
+systemctl start annual-presentation
 sleep 2
 systemctl is-active annual-presentation
 "@.Replace("`r`n", "`n")
 
-  $remoteScript | & plink.exe -batch -ssh -hostkey $hostKey -pwfile $passwordFile "${deployUser}@${deployHost}" "tr -d '\r' | bash -se"
+  $remoteScript | & plink.exe -batch -ssh -hostkey $hostKey -pwfile $passwordFile "${deployUser}@${deployHost}" "sed '1s/^\xef\xbb\xbf//' | tr -d '\r' | bash -se"
   if ($LASTEXITCODE -ne 0) { throw "Remote deploy command failed" }
 
   Write-Host "DEPLOY_OK url=$publicUrl"

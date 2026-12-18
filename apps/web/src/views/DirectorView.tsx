@@ -144,6 +144,7 @@ export function DirectorView() {
   const openSlide = deck.slides.findIndex(slide => {
     if (slide.layout !== "interactive") return false;
     const {interactiveId,interactiveType} = slide.data;
+    if (interactiveType === "quiz-results") return false;
     return (interactiveType==="quiz" ? interactive.quizzes : interactive.polls)[interactiveId]?.phase === "open";
   });
   const jump = (slideIndex:number)=>{

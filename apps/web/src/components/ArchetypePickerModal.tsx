@@ -7,7 +7,7 @@ import { EditorDialog } from "../local/EditorDialog";
 interface ArchetypePickerModalProps {
   open: boolean;
   onClose: () => void;
-  onPick: (layout: SlideLayout, kind?: "poll" | "quiz") => void;
+  onPick: (layout: SlideLayout, kind?: "poll" | "quiz" | "quiz-results") => void;
   design?: DesignId;
 }
 const templates = SLIDE_ARCHETYPES.map((t) => ({

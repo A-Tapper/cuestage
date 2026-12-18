@@ -34,6 +34,18 @@
 .live-ranks h3 {margin-bottom:2cqw; color:#5848c3}
 .live-ranks div {padding:.85cqw 0}
 .live-ranks span {overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1}
+.live-podium {display:grid; gap:.75cqw; align-content:start}
+.live-podium[data-dense="true"] {grid-template-columns:1fr 1fr; gap:.65cqw 1cqw}
+.live-podium-row {display:flex; align-items:center; gap:1.1cqw; padding:.7cqw 1.5cqw; border-radius:1.4cqw; background:white; color:#1f1b2e}
+.live-podium-row[data-top="true"] {background:#ffdd2d}
+.live-podium-row b {display:grid; place-items:center; width:2.8cqw; height:2.8cqw; border-radius:50%; background:#5848c3; color:white; flex:none}
+.live-podium-row span {flex:1; font-size:1.75cqw; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.live-podium-row small {color:#5f5a70; font-size:1.25cqw}
+.live-podium-row strong {font-size:1.75cqw; min-width:5cqw; text-align:right}
+.live-empty {display:flex; align-items:center; gap:1.8cqw; padding:2.4cqw; border-radius:2cqw; background:rgba(255,255,255,0.92); color:#1f1b2e}
+.live-empty svg {width:4cqw; height:4cqw; color:#5848c3; flex:none}
+.live-empty strong {display:block; font-size:1.9cqw; margin-bottom:.4cqw}
+.live-empty p {margin:0; font-size:1.35cqw; color:#5f5a70}
 @media (prefers-reduced-motion:no-preference) {
   .live-answer i {transition:width .36s ease}
 }

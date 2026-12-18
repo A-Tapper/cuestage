@@ -1,3 +1,5 @@
+import type { Slide } from "./deck.js";
+
 export type InteractivePhase = "idle" | "open" | "locked" | "revealed";
 
 export interface PollConfig {
@@ -35,6 +37,17 @@ export interface QuizConfig {
   options: string[];
   correctIndex: number;
   durationSec: number;
+  quizGroupId?: string;
+  quizGroupTitle?: string;
+}
+
+export interface QuizGroupLeaderboard {
+  groupId: string;
+  title: string;
+  questionIds: string[];
+  completedCount: number;
+  revealedCount: number;
+  leaderboard: LeaderboardEntry[];
 }
 
 export interface QuizState {
@@ -64,7 +77,90 @@ export interface InteractiveSnapshot {
   activeQuizId: string | null;
   quizzes: Record<string, QuizState>;
   leaderboard: LeaderboardEntry[];
+  leaderboardsByGroup?: Record<string, QuizGroupLeaderboard>;
   qa: QaQuestion[];
   featuredQaId: string | null;
   reactionsEnabled: boolean;
+}
+
+export const DEFAULT_QUIZ_GROUP_ID = "default";
+export const DEFAULT_QUIZ_GROUP_TITLE = "Квиз";
+export const ALL_QUIZ_GROUPS_ID = "__all__";
+
+export function quizGroupIdForTitle(title?: string): string {
+  const clean = (title || "").trim();
+  if (
+    !clean ||
+    clean.toLowerCase() === DEFAULT_QUIZ_GROUP_TITLE.toLowerCase() ||
+    clean.toLowerCase() === "викторина"
+  ) {
+    return DEFAULT_QUIZ_GROUP_ID;
+  }
+  if (clean === ALL_QUIZ_GROUPS_ID) return ALL_QUIZ_GROUPS_ID;
+  const ascii = clean.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < clean.length; i++) {
+    hash ^= clean.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  const hex = (hash >>> 0).toString(16).padStart(8, "0");
+  return ascii ? `qg-${ascii.slice(0, 18)}-${hex.slice(0, 4)}` : `qg-${hex}`;
+}
+
+export function getQuizGroupMeta(cfg: QuizConfig): { groupId: string; title: string } {
+  const title = cfg.quizGroupTitle?.trim() || DEFAULT_QUIZ_GROUP_TITLE;
+  const groupId = cfg.quizGroupId?.trim() || quizGroupIdForTitle(title);
+  return { groupId, title };
+}
+
+export function getQuizGroupsFromDeck(deck: {
+  slides: Slide[];
+  quizzes: Record<string, QuizConfig>;
+}): Array<{ groupId: string; title: string; questionIds: string[] }> {
+  const orderedIds: string[] = [];
+  const seen = new Set<string>();
+  for (const slide of deck.slides) {
+    if (slide.layout === "interactive" && slide.data.interactiveType === "quiz") {
+      const qid = slide.data.interactiveId;
+      if (deck.quizzes[qid] && !seen.has(qid)) {
+        seen.add(qid);
+        orderedIds.push(qid);
+      }
+    }
+  }
+  for (const qid of Object.keys(deck.quizzes)) {
+    if (!seen.has(qid)) orderedIds.push(qid);
+  }
+
+  const groups = new Map<string, { groupId: string; title: string; questionIds: string[] }>();
+  for (const qid of orderedIds) {
+    const cfg = deck.quizzes[qid];
+    if (!cfg) continue;
+    const { groupId, title } = getQuizGroupMeta(cfg);
+    let entry = groups.get(groupId);
+    if (!entry) {
+      entry = { groupId, title, questionIds: [] };
+      groups.set(groupId, entry);
+    }
+    entry.questionIds.push(qid);
+  }
+  return Array.from(groups.values());
+}
+
+export function getQuizQuestionPosition(
+  deck: { slides: Slide[]; quizzes: Record<string, QuizConfig> },
+  quizId: string
+): { groupId: string; title: string; index: number; total: number } | null {
+  const cfg = deck.quizzes[quizId];
+  if (!cfg) return null;
+  const meta = getQuizGroupMeta(cfg);
+  const group = getQuizGroupsFromDeck(deck).find((g) => g.groupId === meta.groupId);
+  if (!group) return { groupId: meta.groupId, title: meta.title, index: 1, total: 1 };
+  const idx = group.questionIds.indexOf(quizId);
+  return {
+    groupId: group.groupId,
+    title: group.title,
+    index: idx >= 0 ? idx + 1 : 1,
+    total: group.questionIds.length
+  };
 }

@@ -8,6 +8,7 @@ interface QuizStageWidgetProps {
   leaderboard: LeaderboardEntry[];
   design?: DesignId;
   joinUrl?: string;
+  metaLabel?: string;
 }
 
 export function QuizStageWidget(props: QuizStageWidgetProps) {

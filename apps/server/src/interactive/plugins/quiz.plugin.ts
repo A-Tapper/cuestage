@@ -1,4 +1,12 @@
-import type { InteractivePhase, LeaderboardEntry, QuizConfig, QuizState } from "@annual/shared";
+import {
+  ALL_QUIZ_GROUPS_ID,
+  getQuizGroupMeta,
+  type InteractivePhase,
+  type LeaderboardEntry,
+  type QuizConfig,
+  type QuizGroupLeaderboard,
+  type QuizState
+} from "@annual/shared";
 import type { AppDatabase } from "../../db/database.js";
 import type { ServerInteractivePlugin } from "../pluginTypes.js";
 
@@ -11,6 +19,8 @@ interface StoredQuizMeta {
 export interface QuizExportBundle {
   quizzes: {
     id: string;
+    quizGroupId: string;
+    quizGroupTitle: string;
     question: string;
     phase: InteractivePhase;
     totalAnswers: number;
@@ -19,6 +29,7 @@ export interface QuizExportBundle {
     correctIndex: number;
   }[];
   leaderboard: LeaderboardEntry[];
+  groups: QuizGroupLeaderboard[];
 }
 
 export class QuizPlugin implements ServerInteractivePlugin<QuizExportBundle> {
@@ -191,12 +202,30 @@ export class QuizPlugin implements ServerInteractivePlugin<QuizExportBundle> {
     return result;
   }
 
-  getLeaderboard(onlyRevealed = false): LeaderboardEntry[] {
-    const scopedIds = Object.keys(this.configs)
-      .filter(id => !onlyRevealed || this.meta[id]?.phase === "revealed")
-      .map((id) => this.dbQuizId(id));
-    if (scopedIds.length === 0) return [];
-    const placeholders = scopedIds.map(() => "?").join(", ");
+  private resolveGroupQuestionIds(groupId: string, orderedQuizIds?: string[]): string[] {
+    const baseIds: string[] = [];
+    const seen = new Set<string>();
+    if (orderedQuizIds) {
+      for (const id of orderedQuizIds) {
+        if (this.configs[id] && !seen.has(id)) {
+          seen.add(id);
+          baseIds.push(id);
+        }
+      }
+    }
+    for (const id of Object.keys(this.configs)) {
+      if (!seen.has(id)) {
+        seen.add(id);
+        baseIds.push(id);
+      }
+    }
+    if (groupId === ALL_QUIZ_GROUPS_ID) return baseIds;
+    return baseIds.filter((id) => getQuizGroupMeta(this.configs[id]).groupId === groupId);
+  }
+
+  private queryLeaderboard(dbIds: string[]): LeaderboardEntry[] {
+    if (dbIds.length === 0) return [];
+    const placeholders = dbIds.map(() => "?").join(", ");
     const rows = this.db.db
       .prepare(
         `SELECT audience_id,
@@ -210,7 +239,7 @@ export class QuizPlugin implements ServerInteractivePlugin<QuizExportBundle> {
          ORDER BY score DESC, correct_count DESC, first_at ASC
          LIMIT 10`
       )
-      .all(...scopedIds) as { audience_id: string; name: string; score: number; correct_count: number }[];
+      .all(...dbIds) as { audience_id: string; name: string; score: number; correct_count: number }[];
 
     return rows.map((r) => ({
       audienceId: r.audience_id,
@@ -220,13 +249,105 @@ export class QuizPlugin implements ServerInteractivePlugin<QuizExportBundle> {
     }));
   }
 
+  getLeaderboard(onlyRevealed = false): LeaderboardEntry[] {
+    const scopedIds = Object.keys(this.configs)
+      .filter((id) => !onlyRevealed || this.meta[id]?.phase === "revealed")
+      .map((id) => this.dbQuizId(id));
+    return this.queryLeaderboard(scopedIds);
+  }
+
+  getGroupLeaderboard(groupId: string, onlyRevealed = false): LeaderboardEntry[] {
+    const ids = this.resolveGroupQuestionIds(groupId)
+      .filter((id) => !onlyRevealed || this.meta[id]?.phase === "revealed")
+      .map((id) => this.dbQuizId(id));
+    return this.queryLeaderboard(ids);
+  }
+
+  getLeaderboardsByGroup(onlyRevealed = false, orderedQuizIds?: string[]): Record<string, QuizGroupLeaderboard> {
+    const orderedIds = this.resolveGroupQuestionIds(ALL_QUIZ_GROUPS_ID, orderedQuizIds);
+    const groupMap = new Map<string, { title: string; questionIds: string[] }>();
+    for (const qid of orderedIds) {
+      const cfg = this.configs[qid];
+      if (!cfg) continue;
+      const meta = getQuizGroupMeta(cfg);
+      let entry = groupMap.get(meta.groupId);
+      if (!entry) {
+        entry = { title: meta.title, questionIds: [] };
+        groupMap.set(meta.groupId, entry);
+      }
+      entry.questionIds.push(qid);
+    }
+
+    const result: Record<string, QuizGroupLeaderboard> = {};
+    for (const [groupId, entry] of groupMap) {
+      let completedCount = 0;
+      let revealedCount = 0;
+      const scoredDbIds: string[] = [];
+      for (const qid of entry.questionIds) {
+        const phase = this.meta[qid]?.phase ?? "idle";
+        if (phase === "locked" || phase === "revealed") completedCount += 1;
+        if (phase === "revealed") revealedCount += 1;
+        if (!onlyRevealed || phase === "revealed") {
+          scoredDbIds.push(this.dbQuizId(qid));
+        }
+      }
+      result[groupId] = {
+        groupId,
+        title: entry.title,
+        questionIds: entry.questionIds,
+        completedCount,
+        revealedCount,
+        leaderboard: this.queryLeaderboard(scoredDbIds)
+      };
+    }
+    return result;
+  }
+
+  revealGroup(groupId: string): { ok: true; revealedIds: string[] } | { ok: false; message: string } {
+    const ids = this.resolveGroupQuestionIds(groupId);
+    if (ids.length === 0) {
+      return { ok: false, message: "Вопросы выбранного квиза не найдены" };
+    }
+    const revealedIds: string[] = [];
+    for (const id of ids) {
+      const cur = this.meta[id];
+      if (cur && (cur.phase === "open" || cur.phase === "locked")) {
+        this.meta[id] = {
+          phase: "revealed",
+          startedAt: cur.startedAt,
+          endsAt: cur.endsAt
+        };
+        revealedIds.push(id);
+      }
+    }
+    if (revealedIds.length > 0) {
+      this.db.setKv(this.kvKey(), this.meta);
+    }
+    return { ok: true, revealedIds };
+  }
+
+  resetGroup(groupId: string): { ok: true; resetIds: string[] } | { ok: false; message: string } {
+    const ids = this.resolveGroupQuestionIds(groupId);
+    if (ids.length === 0) {
+      return { ok: false, message: "Вопросы выбранного квиза не найдены" };
+    }
+    for (const id of ids) {
+      this.setPhase(id, "idle");
+    }
+    return { ok: true, resetIds: ids };
+  }
+
   getExportData(): QuizExportBundle {
     const states = this.getStates();
+    const groupsMap = this.getLeaderboardsByGroup(false);
     return {
       quizzes: Object.values(this.configs).map((cfg) => {
         const st = states[cfg.id];
+        const groupMeta = getQuizGroupMeta(cfg);
         return {
           id: cfg.id,
+          quizGroupId: groupMeta.groupId,
+          quizGroupTitle: groupMeta.title,
           question: cfg.question,
           phase: st?.phase ?? "idle",
           options: cfg.options,
@@ -235,7 +356,8 @@ export class QuizPlugin implements ServerInteractivePlugin<QuizExportBundle> {
           counts: st?.counts ?? new Array(cfg.options.length).fill(0)
         };
       }),
-      leaderboard: this.getLeaderboard()
+      leaderboard: this.getLeaderboard(),
+      groups: Object.values(groupsMap)
     };
   }
 }

@@ -37,9 +37,11 @@ export function AudienceView() {
   const interactive = snapshot?.interactive;
   const activeId = interactive?.activeQuizId || interactive?.activePollId;
   const round = activeId && (interactive?.quizzes[activeId] ?? interactive?.polls[activeId]);
+  const currentSlide = deck?.slides[snapshot?.currentSlideIndex ?? 0];
   const hasOpen = !!round && round.phase === "open";
-  const results = !!round && round.phase === "revealed" &&
-    deck?.slides[snapshot?.currentSlideIndex ?? 0]?.layout === "interactive";
+  const results =
+    (!!round && round.phase === "revealed" && currentSlide?.layout === "interactive") ||
+    (currentSlide?.layout === "interactive" && currentSlide.data.interactiveType === "quiz-results");
   const ended = status === "waiting" && joinedDeck === deckId;
   function selectTab(next:typeof tab) {
     setTab(next);

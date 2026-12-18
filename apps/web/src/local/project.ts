@@ -8,6 +8,7 @@ export const names = {
   image: "Изображение",
   chart: "График",
   question: "Вопрос залу",
+  "quiz-results": "Итоги квиза",
 };
 export function blank(kind: Page["kind"]): Page {
   const common = { id: crypto.randomUUID(), title: "Новый слайд", notes: "", comment: "" };
@@ -31,7 +32,9 @@ export function blank(kind: Page["kind"]): Page {
         ],
       };
     case "question":
-      return { ...common, kind, choices: ["Вариант 1", "Вариант 2"], correct: null };
+      return { ...common, kind, choices: ["Вариант 1", "Вариант 2"], correct: null, quizGroup: "Квиз" };
+    case "quiz-results":
+      return { ...common, kind, title: "Итоги квиза", quizGroup: "Квиз", caption: "" };
   }
 }
 export const demo: Project = {

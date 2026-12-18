@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { BarChart3, CircleHelp, PanelsTopLeft } from "lucide-react";
+import { BarChart3, CircleHelp, PanelsTopLeft, Trophy } from "lucide-react";
 import { SLIDE_ARCHETYPES, type Slide, type PublicPresentationConfig, type PresentationSnapshot } from "@annual/shared";
 import { StageCanvas } from "../design-system/StageCanvas";
 import { SlideRenderer } from "../slides/SlideRenderer";
@@ -8,6 +8,9 @@ export function slideTitle(slide: Slide, deck:PublicPresentationConfig) {
   if (slide.layout === "chapter") return slide.data.milestone || "Заставка главы";
   if (slide.layout === "quote") return slide.data.quote;
   if (slide.layout === "interactive") {
+    if (slide.data.interactiveType === "quiz-results") {
+      return slide.data.headline || "Итоги квиза";
+    }
     const quiz = slide.data.interactiveType === "quiz";
     return (quiz ? deck.quizzes : deck.polls)[slide.data.interactiveId]?.question || (quiz ? "Квиз" : "Опрос");
   }
@@ -45,7 +48,14 @@ function Thumb({deck,snapshot,jump,index}:Props & {index:number}) {
       </StageCanvas> : <PanelsTopLeft/>}
     </div>
     <span><b>{index+1}</b>
-      {slide.layout==="interactive" && (slide.data.interactiveType==="quiz" ? <CircleHelp/>:<BarChart3/>)}
+      {slide.layout === "interactive" &&
+        (slide.data.interactiveType === "quiz-results" ? (
+          <Trophy />
+        ) : slide.data.interactiveType === "quiz" ? (
+          <CircleHelp />
+        ) : (
+          <BarChart3 />
+        ))}
       <span>{label}</span>
     </span>
   </button>;
