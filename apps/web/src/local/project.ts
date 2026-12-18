@@ -1,6 +1,6 @@
 import { getOriginalLayout, originalSteps } from "@annual/shared";
 import type { LocalPage as Page, LocalProject as Project } from "@annual/shared";
-export { localProjectSchema as projectSchema, toSlide, type LocalPage as Page, type LocalProject as Project } from "@annual/shared";
+export { localDraftProjectSchema as projectSchema, toSlide, type LocalPage as Page, type LocalProject as Project } from "@annual/shared";
 
 export const names = {
   metric: "Ключевая цифра",

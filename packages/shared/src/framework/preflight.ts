@@ -1,3 +1,4 @@
+import { originalFigureError } from "./originalFigures.js";
 import { getOriginalLayout, ORIGINAL_BINDINGS, originalValuesError } from "./designPacks.js";
 import { ALL_QUIZ_GROUPS_ID, getQuizGroupMeta } from "../types/interactive.js";
 import { getSlideGuardrailWarnings } from "./archetypes.js";
@@ -50,8 +51,11 @@ export function checkPresentation(deck: PublicPresentationConfig): PresentationI
         const edits = slide.data.templateValues ?? {};
         const problem = originalValuesError(slide.design, original.id, slide.data.quizCorrectIndex === undefined, edits);
         if (problem) error("original-layout", problem);
+        const figure = !problem && originalFigureError(original.id, edits);
+        if (figure) error("original-figure", figure);
         const missing = ORIGINAL_BINDINGS[original.id].keys.filter(key => key !== "title" &&
           !key.startsWith("img") && !Object.hasOwn(edits, key) &&
+          !(original.id === "donut" && key === "n4" && edits.n7) &&
           !(original.id === "B43" && edits.series1 && /^n(?:[6-9]|1[01])$/.test(key)));
         if (missing.length) issue("original-example", "В макете " + original.id + " остались примеры. Проверьте поля " +
           missing.slice(0, 6).join(", ") + (missing.length > 6 ? "…" : "."));
@@ -124,7 +128,7 @@ export function checkPresentation(deck: PublicPresentationConfig): PresentationI
           else if(repeated(points.map(p=>p.label))) issue("duplicates","Проверьте одинаковые подписи на графике.");
           if(points.some(p=>!Number.isFinite(p.value) || (p.secondaryValue!==undefined && !Number.isFinite(p.secondaryValue)))) error("number","Проверьте числовые значения на графике.");
           if(chartType==="donut" && (points.some(p=>p.value<0)||points.every(p=>p.value===0))) error("fractions","Для кольцевой диаграммы нужны неотрицательные значения с суммой больше нуля.");
-          if(chartType==="donut" && unit?.trim()==="%" && Math.abs(points.reduce((sum,p)=>sum+p.value,0)-100)>0.5) issue("total","Сумма долей отличается от 100%. Проверьте, все ли категории учтены.");
+          if(chartType==="donut" && unit?.trim()==="%" && Math.abs(points.reduce((sum,p)=>sum+p.value,0)-100)>1e-9) error("total","Сумма долей отличается от 100%. Проверьте, все ли категории учтены.");
           break;
         }
         case "gallery":
@@ -142,4 +146,14 @@ export function checkPresentation(deck: PublicPresentationConfig): PresentationI
     }
   }
   return issues;
+}
+
+// Authors may save incomplete drafts. Exporting or going live must never turn
+// inconsistent figures into a plausible-looking chart.
+export function blockingFigureIssue(deck: PublicPresentationConfig): string | undefined {
+  const problem = checkPresentation(deck).find(i => i.severity === "error" &&
+    ["original-figure", "original-layout", "fractions", "total", "number"].includes(i.code));
+  if (!problem) return;
+  const index = deck.slides.findIndex(slide => slide.id === problem.slideId);
+  return "Слайд " + (index + 1) + ". " + problem.message;
 }

@@ -2,19 +2,36 @@ import { getOriginalLayout, ORIGINAL_BINDINGS } from "@annual/shared";
 import { neutralValue } from "./neutral";
 import { artworkUrl } from "./artwork";
 
-export type OriginalNode = string | {
-  tag: string;
-  attrs?: Record<string, string>;
-  children?: OriginalNode[];
-  slot?: string;
-};
-type Slot = { key: string; type: "text" | "image" | "number"; label: string; value: string; max?: number };
-type Master = { nodes: OriginalNode[]; slots: Slot[]; steps: number };
+import type { OriginalCatalog, OriginalSlot as Slot } from "@annual/shared";
+export type { OriginalNode } from "@annual/shared";
 
-declare const __CUE_MASTERS__: Record<string, Master>;
-export const masters: Record<string, Master> = typeof __CUE_MASTERS__ === "undefined" ? {} : __CUE_MASTERS__;
+declare const __CUE_HAS_MASTERS__: boolean;
+export let masters: OriginalCatalog = {};
+let owner: string | undefined;
+let stageIcons: Record<string, string> = {};
 
+export function iconUrl(key: string) {
+  return stageIcons[key] ?? "/brand/originals/" + key + ".png";
+}
 const cache = new Map<string, Slot[]>();
+
+export function replaceOriginals(catalog: OriginalCatalog, login?: string, icons: Record<string, string> = {}) {
+  stageIcons = icons;
+  cache.clear();
+  masters = catalog;
+  owner = login;
+}
+
+// Only the local kit or an authenticated editor loads the full reference library.
+// The public projector gets its small, deck-specific subset over the live connection.
+export async function readOriginals(login: string): Promise<OriginalCatalog> {
+  if (owner === login) return masters;
+  if (typeof __CUE_HAS_MASTERS__ === "undefined" || !__CUE_HAS_MASTERS__) return {};
+  const response = await fetch("/brand/originals/catalog.json", { mode: "same-origin", cache: "no-store" });
+  if (!response.ok) throw new Error("Не удалось загрузить оригиналы макетов. Проверьте доступ и повторите.");
+  return response.json();
+}
+
 export function getOriginalSlots(id: string): Slot[] {
   const layout = getOriginalLayout(id);
   if (!layout) return [];

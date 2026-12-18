@@ -49,7 +49,7 @@ import {
 } from "./project";
 import { Fields } from "./Fields";
 import { Preview } from "./Preview";
-import { checkProjectImages, checkImage } from "./images";
+import { checkProjectImages, checkImage, projectImageSize } from "./images";
 import { draftSession, listDrafts } from "./storage";
 import { message, useTeam } from "../team/api";
 import { type DesignId } from "@annual/shared";
@@ -59,7 +59,7 @@ import { sectionOrdinal } from "../handoff/HandoffParts";
 import { originalFor } from "./OriginalPicker";
 import { StylePicker, supportsLayout, confirmSlotReset } from "./StylePicker";
 import { ExportButton, SendButton } from "./FileActions";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import "./local.css";
 
 type Revision = { project: Project; selected: string };
@@ -75,11 +75,14 @@ export default function LocalEditor() {
   const team = useTeam();
   const login = team.user?.login || "";
   const navigate = useNavigate();
-  const [entry] = useState(() => new URL(window.location.href));
+  const locationState = useLocation();
+  const entry = new URL(window.location.href);
   const [importing, setImporting] = useState(() => entry.searchParams.get("import") === "1");
   const [issues, setIssues] = useState<PresentationIssue[]>();
   const session = useRef<ReturnType<typeof draftSession> | undefined>(undefined);
   const draftId = useRef("");
+  const sessionLogin = useRef(login);
+  const mounted = useRef(false);
   const [incoming, setIncoming] = useState<Project>();
   const [reviewMode, setReviewMode] = useState(false);
   const bridgeKey =
@@ -116,7 +119,14 @@ export default function LocalEditor() {
   useEffect(() => {
     let alive = true;
     document.title = "CueStage · Локальный редактор";
-    if (importing) return;
+    const requestedId = entry.searchParams.get("id");
+    if (session.current && sessionLogin.current === login && requestedId && requestedId === draftId.current) return;
+    sessionLogin.current = login;
+    session.current = undefined;
+    draftId.current = "";
+    setReady(false);
+    setImporting(entry.searchParams.get("import") === "1");
+    if (entry.searchParams.get("import") === "1") return;
     async function openDraft() {
       const q = entry.searchParams;
       const design = q.get("design") as DesignId;
@@ -152,6 +162,8 @@ export default function LocalEditor() {
       saved.current = project;
       session.current = opened;
       draftId.current = target;
+      undo.current = [];
+      redo.current = [];
       setRev(start(project));
       setStatus("Сохранено локально");
       setReady(true);
@@ -162,11 +174,15 @@ export default function LocalEditor() {
       if (!alive) return;
       setStatus("Нет автосохранения");
       setNotice("Не удалось открыть локальный черновик. Проверьте файл и скачайте правки перед выходом.");
-      setReady(true);
+      setImporting(true);
     });
     return () => {
       alive = false;
     };
+  }, [locationState.search, locationState.hash, login]);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
   }, []);
   useEffect(() => {
     const opened = session.current;
@@ -176,7 +192,7 @@ export default function LocalEditor() {
     setStatus("Сохранение…");
     opened.save(project)
       .then((id) => {
-        if (session.current === opened && id !== draftId.current) {
+        if (mounted.current && session.current === opened && id !== draftId.current) {
           draftId.current = id;
           navigate(entry.pathname + "?id=" + encodeURIComponent(id), { replace: true });
           setNotice("Черновик изменили или удалили в другой вкладке. Ваши правки сохранены в отдельной копии.");
@@ -217,11 +233,7 @@ export default function LocalEditor() {
   }, [menu]);
 
   function commit(next: Project, id = selected) {
-    const imageSize = next.slides.reduce((sum, s) => {
-      const slots = s.kind === "story" ? Object.values(s.templateValues ?? {}) : [];
-      return sum + ("image" in s && s.image ? s.image.length : 0) +
-        slots.reduce((total, value) => total + (value.startsWith("data:image/") ? value.length : 0), 0);
-    }, 0);
+    const imageSize = projectImageSize(next);
     if (imageSize > 90 * 1024 ** 2) {
       setNotice("Слишком много изображений. Уменьшите размер файлов перед добавлением.");
       return;
@@ -317,7 +329,9 @@ export default function LocalEditor() {
     commit({ ...project, slides: list }, list[Math.min(index, list.length - 1)].id);
   }
   function check(explicit = false) {
-    const result = checkPresentation(toStudioDeck(project, true, false));
+    let result;
+    try { result = checkPresentation(toStudioDeck(project, true, false)); }
+    catch (error) { setNotice(error instanceof Error ? error.message : String(error)); return; }
     if (!explicit && !result.length) present();
     else setIssues(result);
   }
@@ -400,6 +414,7 @@ export default function LocalEditor() {
   });
 
   async function openCopy(p: Project) {
+    const previousSession = session.current;
     const opened = draftSession(login, crypto.randomUUID());
     let id: string;
     try {
@@ -407,6 +422,7 @@ export default function LocalEditor() {
     } catch {
       throw new Error("Не удалось сохранить новый черновик. Проверьте доступное место в браузере.");
     }
+    if (!mounted.current || previousSession !== session.current) return;
     saved.current = p;
     session.current = opened;
     draftId.current = id;
@@ -782,6 +798,7 @@ export default function LocalEditor() {
               update={({ design, theme, layout }) => {
                 if (design === project.design && (!theme || theme === project.theme) &&
                   (!layout || layout === (page.kind === "story" && page.designLayout || "auto"))) return;
+                if (page.kind !== "story" && layout && layout !== "auto") return;
                 const chosen = originalFor(layout);
                 if (chosen && (chosen.packId !== design || page.kind !== "story")) return;
                 let reset = false;

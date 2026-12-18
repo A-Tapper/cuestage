@@ -16,11 +16,13 @@ import {
   PRESENTATION_CONFIG,
   SLIDE_ARCHETYPES,
   buildDesignGuideMarkdown,
+  blockingFigureIssue,
   type AiProviderType,
   type BgStyle,
   type ClientToServerEvents,
   type CurtainConfig,
   type DeckSummary,
+  type OriginalCatalog,
   type PresentationConfig,
   type Product,
   type PublicPresentationConfig,
@@ -106,7 +108,15 @@ export async function startPresentationServer(options: ServerOptions = {}) {
   const designs = new DesignRegistry(db, teamMode);
   const uploads = teamMode ? new TeamUploads(db) : undefined;
   const deckStore = new DeckStore(db, teamMode ? designs : undefined, uploads);
-  const broadcastManager = new BroadcastManager(db, deckStore);
+  const catalog = path.join(WEB_DIST_DIR, "brand/originals/catalog.json");
+  const originals: OriginalCatalog = fs.existsSync(catalog) ? JSON.parse(fs.readFileSync(catalog, "utf8")) : {};
+  const icons: Record<string, string> = {};
+  for (const key of new Set(Object.values(originals).flatMap(master => master.masks ?? []))) {
+    if (!/^[a-f0-9]+$/.test(key)) throw new Error("Invalid icon key in installed template kit");
+    const bytes = fs.readFileSync(path.join(path.dirname(catalog), key + ".png"));
+    icons[key] = "data:image/png;base64," + bytes.toString("base64");
+  }
+  const broadcastManager = new BroadcastManager(db, deckStore, originals, icons);
 
   const app = Fastify({ logger: false, bodyLimit: 65 * 1024 * 1024 });
   if (!teamMode) await app.register(cors, { origin: true });
@@ -135,10 +145,12 @@ export async function startPresentationServer(options: ServerOptions = {}) {
   const {
     dispose: disposeGateway, broadcastDeckAndSnapshot, disconnectUser, disconnectSession, disconnectViewers, revokeDeckSockets
   } = attachSocketGateway(io, deckStore, directorPin, broadcastManager, teamAccess);
-  registerTeamAccess(app, teamAccess, disconnectUser, disconnectSession, (deckId) =>
-    broadcastManager.getRoomIfLoaded(deckId)?.isLive === true,
-    () => designs.enabledPackIds()
-  );
+  registerTeamAccess(app, teamAccess, disconnectUser, disconnectSession, (deckId, asset) => {
+    const room = broadcastManager.getRoomIfLoaded(deckId);
+    if (!room?.isLive) return false;
+    if (asset.startsWith("/brand/originals/")) return room.views.artwork.has(asset);
+    return /\.(?:png|webp|svg|woff2)$/.test(asset);
+  }, () => designs.enabledPackIds());
   designs.registerRoutes(app);
 
   if (teamMode) {
@@ -403,7 +415,8 @@ export async function startPresentationServer(options: ServerOptions = {}) {
   app.get<{ Params: { deckId: string } }>("/api/decks/:deckId/public", async (req, reply) => {
     const { deckId } = req.params;
     const visible = !teamMode || broadcastManager.getRoomIfLoaded(deckId)?.isLive || teamCanAccessDeck(req, deckId);
-    const pub = visible && deckStore.getAudienceConfigById(deckId, process.env.PUBLIC_URL);
+    const pub = visible && (broadcastManager.getRoomIfLoaded(deckId)?.views.phone ??
+      deckStore.getAudienceConfigById(deckId, process.env.PUBLIC_URL));
     if (!pub) {
       return reply.code(404).send({ error: "Презентация не найдена" });
     }
@@ -494,6 +507,10 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     if (needsAgentConfirmation(req)) {
       return reply.code(400).send({ error: "Подтвердите запуск эфира" });
     }
+    const config = deckStore.getRawConfigById(req.params.deckId);
+    if (!config) return reply.code(404).send({ error: "Презентация не найдена" });
+    const issue = blockingFigureIssue(config);
+    if (issue) return reply.code(400).send({ error: issue });
     const room = broadcastManager.startBroadcast(req.params.deckId);
     if (!room) {
       return reply.code(404).send({ error: "Презентация не найдена" });
@@ -1148,7 +1165,7 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     if (!updated) {
       return reply.code(404).send({ error: "Презентация не найдена" });
     }
-    const room = broadcastManager.getOrCreateRoom(deckId);
+    const room = broadcastManager.syncDeckIfLoaded(deckId) ?? broadcastManager.getOrCreateRoom(deckId);
     if (room && patch.effect) {
       room.store.setCurtainEffect(patch.effect);
     }
@@ -1168,7 +1185,7 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     reply.header("Content-Disposition", `attachment; filename="${req.params.deckId}-interactive.json"`);
     return {
       deckId: room.deckId,
-      title: deckStore.getRawConfigById(room.deckId)?.title,
+      title: room.views.team.title,
       ...room.interactive.getExportBundle()
     };
   });

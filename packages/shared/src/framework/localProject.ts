@@ -58,7 +58,7 @@ const slideSchema = z.discriminatedUnion("kind", [
     })
     .strict(),
 ]);
-export const localProjectSchema = z
+export const localDraftProjectSchema = z
   .object({
     format: z.literal("cuestage-local-1"),
     title: text,
@@ -70,7 +70,7 @@ export const localProjectSchema = z
   .superRefine((project, ctx) => {
     project.slides.forEach((page, index) => {
       const error = originalValuesError(project.design, page.designLayout, page.kind === "story",
-        page.kind === "story" ? page.templateValues : undefined);
+        page.kind === "story" ? page.templateValues : undefined, true);
       if (error) ctx.addIssue({code: "custom", path: ["slides",index,"designLayout"], message:error});
     });
   })
@@ -80,8 +80,35 @@ export const localProjectSchema = z
       (s) => s.kind !== "question" || s.correct === null || (s.correct >= 0 && s.correct < s.choices.length),
     ),
   );
-export type LocalProject = z.infer<typeof localProjectSchema>;
+export type LocalProject = z.infer<typeof localDraftProjectSchema>;
 export type LocalPage = LocalProject["slides"][number];
+
+function contentErrors(project: LocalProject) {
+  const groups = new Set(project.slides.flatMap(page =>
+    page.kind === "question" && page.correct !== null ? [quizGroupIdForTitle(page.quizGroup)] : []));
+  const errors: Array<{ index: number; message: string }> = [];
+  for (const [index, page] of project.slides.entries()) {
+    const originalError = originalValuesError(project.design, page.designLayout, page.kind === "story",
+      page.kind === "story" ? page.templateValues : undefined);
+    if (originalError) errors.push({ index, message: originalError });
+    if (page.kind === "question" && page.correct !== null && quizGroupIdForTitle(page.quizGroup) === ALL_QUIZ_GROUPS_ID) {
+      errors.push({ index, message: "Выберите название серии вопросов. Общий рейтинг доступен на слайде итогов." });
+    }
+    if (page.kind === "quiz-results") {
+      const group = quizGroupIdForTitle(page.quizGroup);
+      if (group === ALL_QUIZ_GROUPS_ID ? groups.size === 0 : !groups.has(group)) {
+        errors.push({ index, message: "Для слайда итогов пока нет вопросов выбранного квиза." });
+      }
+    }
+  }
+  return errors;
+}
+
+export const localProjectSchema = localDraftProjectSchema.superRefine((project, ctx) => {
+  for (const { index, message } of contentErrors(project)) {
+    ctx.addIssue({ code: "custom", path: ["slides", index], message });
+  }
+});
 export function toSlide(s: LocalPage, themeOverride: ThemeId, prefix: string, design?: DesignId): Slide {
   const common = { design, designLayout: design ? s.designLayout : undefined, id: prefix + s.id, themeOverride, productId: null, speakerNotes: s.notes };
   const headline = s.title;
@@ -167,7 +194,9 @@ export function toSlide(s: LocalPage, themeOverride: ThemeId, prefix: string, de
 
 /** Local preview/export keeps question reveals offline. Studio replaces them with live activities. */
 export function toStudioDeck(input: LocalProject, includeNotes = false, live = true): PublicPresentationConfig {
-  const project = localProjectSchema.parse(input);
+  const project = localDraftProjectSchema.parse(input);
+  const error = contentErrors(project)[0];
+  if (error) throw new Error("Слайд " + (error.index + 1) + ". " + error.message);
   const deck: PublicPresentationConfig = {
     title:project.title, subtitle:"", year:new Date().getFullYear(), stageKey:"",
     curtain:{ badge:"",title:project.title,subtitle:"",effect:"prism" },
@@ -176,6 +205,11 @@ export function toStudioDeck(input: LocalProject, includeNotes = false, live = t
   for (const page of project.slides) {
     const slide = toSlide(page,project.theme,"",project.design);
     if(!includeNotes) slide.speakerNotes="";
+    if (live && page.kind === "story" && getOriginalLayout(page.designLayout) && slide.layout === "hero") {
+      slide.data.lead = "";
+      slide.data.highlights = [];
+      delete slide.data.imageUrl;
+    }
     if(page.kind === "question"){
       const id = live ? "activity-"+page.id : page.id;
       const question = {id,productId:null,question:page.title,options:page.choices};

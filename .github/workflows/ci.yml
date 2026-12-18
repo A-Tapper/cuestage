@@ -36,18 +36,25 @@ jobs:
         run: node scripts/verify-mcp.mjs
 
       - name: Check the offline presentation format
-        run: npm run verify:local
+        run: |
+          npm run verify:local
+          npm run verify:editing
 
       - name: Check team onboarding, packaged MCP, permissions and attachments
         run: |
           npm run build:team
           npm run verify:team
+          node scripts/verify-privacy.mjs
 
       - name: Check live room isolation, cleanup and collaborative imports
         run: |
           node scripts/verify-room-data.mjs
           node scripts/verify-multibroadcast.mjs
+          node scripts/verify-multiquiz.mjs
           node scripts/verify-collab-pptx.mjs
+
+      - name: Check a media-heavy live presentation with 216 connections
+        run: node scripts/stress-test.mjs --team --heavy --timeout=90000 --join-interval=3
 
       - uses: actions/setup-python@v5
         with:

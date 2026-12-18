@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { CloudUpload, Download, FileText, MonitorPlay, Presentation } from "lucide-react";
-import { toStudioDeck, type PublicPresentationConfig } from "@annual/shared";
+import { blockingFigureIssue, toStudioDeck, type PublicPresentationConfig } from "@annual/shared";
 import { message, sendProject, useTeam } from "../team/api";
 import type { ExportFormat } from "../exports/exportPresentation";
 import { EditorDialog } from "./EditorDialog";
@@ -169,11 +169,16 @@ function SendDialog({ project, close }: { project: Project; close: () => void })
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const disabled = project.design && !catalog.enabledPackIds.includes(project.design);
-  const bytes = useMemo(() => {
-    const config = toStudioDeck(project, notes);
-    // sendProject uses "local-" plus a 36-character UUID.
-    return new Blob([JSON.stringify({ config, isPublic: false, requestId: "local-" + "0".repeat(36) })]).size;
+  const validation = useMemo(() => {
+    try {
+      const config = toStudioDeck(project, notes);
+      const issue = blockingFigureIssue(config);
+      if (issue) return { bytes: 0, error: issue };
+      // sendProject uses "local-" plus a 36-character UUID.
+      return { bytes: new Blob([JSON.stringify({ config, isPublic: false, requestId: "local-" + "0".repeat(36) })]).size, error: "" };
+    } catch (error) { return { bytes: 0, error: message(error) }; }
   }, [project, notes]);
+  const { bytes } = validation;
   const large = bytes > 65 * 1024 ** 2;
   async function send() {
     setBusy(true);
@@ -195,7 +200,7 @@ function SendDialog({ project, close }: { project: Project; close: () => void })
           <button className="le-button" disabled={busy} onClick={close}>
             Отмена
           </button>
-          <button className="le-button le-play" disabled={busy || large || disabled} onClick={send}>
+          <button className="le-button le-play" disabled={busy || large || disabled || Boolean(validation.error)} onClick={send}>
             <CloudUpload />
             {busy ? "Отправляем…" : "Отправить в Studio"}
           </button>
@@ -220,6 +225,7 @@ function SendDialog({ project, close }: { project: Project; close: () => void })
       <p className="le-hint">
         Комментарии агенту и история изменений останутся на устройстве. Локальный проект сохранится отдельно.
       </p>
+      {validation.error && <p role="alert">{validation.error}</p>}
       {large && <p role="alert">Размер превышает 65 МБ. Уменьшите изображения перед отправкой.</p>}
       {disabled && <p role="alert">Этот стиль отключён. Выберите доступный на вкладке «Стиль».</p>}
       {error && <p role="alert">{error}</p>}

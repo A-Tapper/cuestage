@@ -1,4 +1,4 @@
-import { localProjectSchema, type LocalProject as Project, type LocalPage as Page } from "@annual/shared";
+import { localDraftProjectSchema, type LocalProject as Project, type LocalPage as Page } from "@annual/shared";
 
 export type Change = {
   key: string;
@@ -93,5 +93,5 @@ export function applyReview(current: Project, incoming: Project, selected: Set<s
       .sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id));
     draft.slides = draft.slides.map((s) => (ids.includes(s.id) ? sorted.shift()! : s));
   }
-  return localProjectSchema.parse(draft);
+  return localDraftProjectSchema.parse(draft);
 }

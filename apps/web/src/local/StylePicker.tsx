@@ -57,7 +57,7 @@ export function StylePicker({
     return catalog.enabledPackIds.includes(p.packId) &&
       (!original || (scope !== "all" && original.packId === p.packId && p.packId === slide.design));
   });
-  const story = storyInfo(slide);
+  const story = scope === "local" && localStory === undefined ? undefined : storyInfo(slide);
   const supported = usesHandoff({ ...slide, design: "bets" });
   const layout = supportsLayout(slide, slide.designLayout) ? slide.designLayout || "auto" : "auto";
   const current = packs.find((p) => p.id === slide.design);
@@ -155,7 +155,7 @@ export function StylePicker({
             {presets.map((p) => (
               <button
                 key={p.id}
-                disabled={scope !== "all" && !supportsLayout(slide, p.layout)}
+                disabled={scope !== "all" && (!supportsLayout(slide, p.layout) || (scope === "local" && !story && p.layout !== "auto"))}
                 aria-pressed={!mixed && slide.design === p.packId && layout === p.layout}
                 onClick={() => update({ design: p.packId, layout: p.layout })}
               >

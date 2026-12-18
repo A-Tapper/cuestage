@@ -1,470 +1,406 @@
+import assert from "node:assert/strict";
 import crypto from "node:crypto";
+import { fork } from "node:child_process";
 import fs from "node:fs";
-import net from "node:net";
 import os from "node:os";
 import path from "node:path";
-import { createRequire } from "node:module";
 import { monitorEventLoopDelay } from "node:perf_hooks";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { deflateSync, crc32 } from "node:zlib";
+import { io } from "socket.io-client";
+import { createDefaultSlide, fetchRoomPreview } from "../packages/shared/dist/index.js";
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const args = Object.fromEntries(
-  process.argv.slice(2).map((arg) => {
-    const clean = arg.replace(/^--/, "");
-    const eq = clean.indexOf("=");
-    if (eq === -1) return [clean, "true"];
-    return [clean.slice(0, eq), clean.slice(eq + 1)];
-  })
-);
-
-const rootDir = path.resolve(args.root || path.resolve(__dirname, ".."));
-const mode = args.mode === "live" ? "live" : "full";
-const targetUrl = args.url ? args.url.replace(/\/$/, "") : null;
-const audienceCount = Math.max(1, Number(args.audience ?? 200));
-const directorCount = Math.max(1, Number(args.directors ?? 15));
-
-function loadPinFromEnv(dir) {
-  if (args.pin) return args.pin;
-  if (process.env.DIRECTOR_PIN) return process.env.DIRECTOR_PIN;
-  const envPath = path.join(dir, ".env");
-  if (fs.existsSync(envPath)) {
-    const lines = fs.readFileSync(envPath, "utf8").split(/\r?\n/);
-    for (const line of lines) {
-      const m = line.match(/^DIRECTOR_PIN=(.*)$/);
-      if (m) return m[1].trim();
-    }
-  }
-  return "2026";
+const args = Object.fromEntries(process.argv.slice(2).map(arg => {
+  const [key, ...value] = arg.replace(/^--/, "").split("=");
+  return [key, value.length ? value.join("=") : "true"];
+}));
+const root = path.resolve(args.root ?? path.dirname(fileURLToPath(new URL("../package.json", import.meta.url))));
+const count = (key, fallback, min = 1) => {
+  const value = Number(args[key] ?? fallback);
+  assert.ok(Number.isSafeInteger(value) && value >= min, `Invalid --${key}`);
+  return value;
+};
+const audienceCount = count("audience", 200);
+const directorCount = count("directors", 15);
+const timeout = count("timeout", 30000);
+const joinInterval = count("join-interval", 0, 0);
+const viewerRetry = args["viewer-retry"] === "true";
+const heavy = args.heavy === "true";
+const teamMode = args.team === "true";
+const live = args.mode === "live";
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+async function allJobs(jobs) {
+  const results = await Promise.allSettled(jobs);
+  const failed = results.find(result => result.status === "rejected");
+  if (failed) throw failed.reason;
+  return results.map(result => result.value);
 }
+const clients = [];
+const stats = { audienceTarget: audienceCount, directorsTarget: directorCount, heavy, teamMode, joinInterval, viewerRetry, httpRetries: 0 };
+let base, server, tempDir;
 
-const directorPin = loadPinFromEnv(rootDir);
-const require = createRequire(pathToFileURL(path.join(rootDir, "package.json")).href);
-const { io } = require("socket.io-client");
-
-function percentile(values, p) {
-  if (values.length === 0) return 0;
-  const sorted = [...values].sort((a, b) => a - b);
-  const idx = Math.min(sorted.length - 1, Math.max(0, Math.ceil((p / 100) * sorted.length) - 1));
-  return Math.round(sorted[idx] * 10) / 10;
+// Run the measured server in its own OS process so client HTTP parsing and socket
+// callbacks cannot starve its listener or skew its event-loop measurements.
+async function serverChild() {
+  let instance;
+  const monitor = monitorEventLoopDelay({ resolution: 10 });
+  const metrics = () => ({ rssMb: Math.round(process.memoryUsage().rss / 1048576), eventLoopDelay: {
+    p95Ms: Math.round(monitor.percentile(95) / 1e6), maxMs: Math.round(monitor.max / 1e6)
+  } });
+  process.on("message", async ({ id, command, payload }) => {
+    try {
+      let result;
+      if (command === "start") {
+        const { startPresentationServer } = await import(pathToFileURL(payload.entry).href);
+        monitor.enable();
+        instance = await startPresentationServer(payload.options);
+        result = { port: instance.app.server.address().port };
+      } else if (command === "reactions") {
+        result = instance.broadcastManager.getRoomIfLoaded(payload.deckId).interactive.reactions.getExportData();
+      } else if (command === "metrics") {
+        result = metrics();
+      } else if (command === "close") {
+        monitor.disable();
+        if (instance) await instance.close();
+        process.send({ id, result: true }, () => process.disconnect());
+        return;
+      } else {
+        throw new Error(`Unknown server command: ${command}`);
+      }
+      process.send({ id, result });
+    } catch (error) {
+      process.send({ id, error: error.message });
+    }
+  });
+  process.on("disconnect", () => process.exit());
+}
+function launchServerChild() {
+  const child = fork(fileURLToPath(import.meta.url), ["--server-child"], { stdio: ["ignore", "inherit", "inherit", "ipc"] });
+  const pending = new Map();
+  let nextId = 0;
+  let exited = false;
+  const failed = error => {
+    exited = true;
+    for (const request of pending.values()) request.reject(error);
+    pending.clear();
+  };
+  child.on("message", ({ id, result, error }) => {
+    const request = pending.get(id);
+    if (!request) return;
+    pending.delete(id);
+    if (error) request.reject(new Error(error));
+    else request.resolve(result);
+  });
+  child.on("error", failed);
+  const exit = new Promise(resolve => child.once("exit", (code, signal) => {
+    failed(new Error(`Server process exited: ${code ?? signal}`));
+    resolve();
+  }));
+  function request(command, payload) {
+    if (exited) return Promise.reject(new Error("Server process is unavailable"));
+    return new Promise((resolve, reject) => {
+      const id = ++nextId;
+      const timer = setTimeout(() => {
+        pending.delete(id);
+        reject(new Error(`Server IPC timeout: ${command}`));
+      }, timeout);
+      pending.set(id, {
+        resolve: result => { clearTimeout(timer); resolve(result); },
+        reject: error => { clearTimeout(timer); reject(error); }
+      });
+      child.send({ id, command, payload }, error => {
+        if (error) {
+          clearTimeout(timer);
+          pending.delete(id);
+          reject(error);
+        }
+      });
+    });
+  }
+  return {
+    request,
+    close: async () => {
+      try { if (!exited) await request("close"); }
+      finally { if (!exited) child.kill(); await exit; }
+    }
+  };
 }
 
 function summarize(values) {
-  if (values.length === 0) return { p50: 0, p95: 0, max: 0 };
-  return {
-    p50: percentile(values, 50),
-    p95: percentile(values, 95),
-    max: Math.round(Math.max(...values) * 10) / 10
-  };
+  const sorted = [...values].sort((a, b) => a - b);
+  const quantile = p => Math.round(sorted[Math.ceil(p * sorted.length) - 1] * 10) / 10;
+  return { p50: quantile(0.5), p95: quantile(0.95), max: quantile(1) };
 }
-
-function sleep(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+async function api(route, options = {}) {
+  const response = await fetch(base + route, { ...options, signal: AbortSignal.timeout(timeout) });
+  assert.ok(response.ok, `${options.method ?? "GET"} ${route}: HTTP ${response.status}`);
+  return { data: await response.json(), cookie: response.headers.get("set-cookie")?.split(";")[0] };
 }
-
-async function waitFor(predicate, timeoutMs = 6000, intervalMs = 20) {
-  const start = performance.now();
-  while (performance.now() - start < timeoutMs) {
-    if (predicate()) return true;
-    await sleep(intervalMs);
-  }
-  return predicate();
-}
-
-function getFreePort() {
-  return new Promise((resolve, reject) => {
-    const srv = net.createServer();
-    srv.unref();
-    srv.on("error", reject);
-    srv.listen(0, "127.0.0.1", () => {
-      const addr = srv.address();
-      const port = typeof addr === "object" && addr ? addr.port : 0;
-      srv.close(() => resolve(port));
-    });
-  });
-}
-
-function connectClient(baseUrl, auth) {
-  return new Promise((resolve) => {
-    const t0 = performance.now();
-    const socket = io(baseUrl, {
-      transports: ["websocket"],
-      forceNew: true,
-      reconnection: false,
-      timeout: 15000,
-      auth
-    });
-
-    const state = {
-      socket,
-      latestSnapshot: null,
-      snapshotCount: 0,
-      lastSnapshotBytes: 0,
-      burstCount: 0,
-      errors: [],
-      disconnectedUnexpectedly: false
-    };
-
-    let settled = false;
-    const done = (ok, errMsg) => {
-      if (settled) return;
-      settled = true;
-      resolve({ ok, ms: performance.now() - t0, errMsg, state });
-    };
-
-    socket.on("session:snapshot", (snap) => {
-      state.latestSnapshot = snap;
-      state.snapshotCount += 1;
-      state.lastSnapshotBytes = Buffer.byteLength(JSON.stringify(snap), "utf8");
-    });
-
-    socket.on("reaction:burst", () => {
-      state.burstCount += 1;
-    });
-
-    socket.on("error:notice", (err) => {
-      state.errors.push(err);
-    });
-
-    socket.on("connect", () => done(true));
-    socket.on("connect_error", (err) => done(false, err?.message || "connect_error"));
-    socket.on("disconnect", (reason) => {
-      if (reason !== "io client disconnect") {
-        state.disconnectedUnexpectedly = true;
-      }
-    });
-  });
-}
-
-async function run() {
-  let embedded = null;
-  let tempDir = null;
-  let elMonitor = null;
-  let baseUrl = targetUrl;
-
-  if (!baseUrl) {
-    if (mode === "live") {
-      throw new Error("--mode=live requires --url=<https://...>");
-    }
-    const serverEntry = path.resolve(args["server-entry"] || path.join(rootDir, "apps/server/dist/index.js"));
-    const { startPresentationServer } = await import(pathToFileURL(serverEntry).href);
-    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "annual-stress-"));
-    const dbPath = path.join(tempDir, "stress.sqlite");
-    const uploadsDir = path.join(tempDir, "uploads");
-    elMonitor = monitorEventLoopDelay({ resolution: 10 });
-    elMonitor.enable();
-    const freePort = await getFreePort();
-    embedded = await startPresentationServer({
-      port: freePort,
-      host: "127.0.0.1",
-      dbPath,
-      uploadsDir,
-      directorPin
-    });
-    baseUrl = `http://127.0.0.1:${freePort}`;
-  }
-
-  const clients = [];
-  const summary = {
-    mode,
-    target: targetUrl ? "external" : "embedded",
-    audienceTarget: audienceCount,
-    directorsTarget: directorCount
-  };
-
-  try {
-    console.log(`[stress] mode=${mode} target=${baseUrl} audience=${audienceCount} directors=${directorCount}`);
-
-    // Phase 1A: Concurrent HTTP GET /api/deck
-    const httpLatencies = [];
-    let httpOk = 0;
-    let deckJson = null;
-    await Promise.all(
-      Array.from({ length: audienceCount }, async (_, i) => {
-        const t0 = performance.now();
-        try {
-          const res = await fetch(`${baseUrl}/api/deck`);
-          const txt = await res.text();
-          if (res.ok) {
-            httpOk += 1;
-            if (i === 0) deckJson = JSON.parse(txt);
-          }
-          httpLatencies.push(performance.now() - t0);
-        } catch {
-          httpLatencies.push(performance.now() - t0);
-        }
-      })
-    );
-
-    if (!deckJson) {
-      const res = await fetch(`${baseUrl}/api/deck`);
-      deckJson = await res.json();
-    }
-
-    summary.http = { ok: httpOk, total: audienceCount, ...summarize(httpLatencies) };
-    console.log(`[1/5] HTTP GET /api/deck: ${httpOk}/${audienceCount} OK`, summary.http);
-
-    // Phase 1B: Concurrent Socket.IO connections (audience + directors + stage)
-    const connectJobs = [
-      connectClient(baseUrl, { role: "stage", pin: directorPin }),
-      ...Array.from({ length: directorCount }, (_, i) =>
-        connectClient(baseUrl, { role: "director", pin: directorPin, name: `Режиссёр ${i + 1}` })
-      ),
-      ...Array.from({ length: audienceCount }, (_, i) =>
-        connectClient(baseUrl, {
-          role: "audience",
-          audienceId: `stress-aud-${i + 1}-${crypto.randomUUID().slice(0, 4)}`,
-          name: `Зритель ${i + 1}`
-        })
-      )
-    ];
-
-    const results = await Promise.all(connectJobs);
-    const failedConnects = results.filter((r) => !r.ok);
-    const connectTimes = results.filter((r) => r.ok).map((r) => r.ms);
-    for (const r of results) {
-      if (r.ok) clients.push(r.state);
-    }
-
-    const stage = results[0].ok ? results[0].state : null;
-    const directors = results.slice(1, 1 + directorCount).filter((r) => r.ok).map((r) => r.state);
-    const audience = results.slice(1 + directorCount).filter((r) => r.ok).map((r) => ({
-      state: r.state,
-      audienceId: r.state.socket.auth.audienceId,
-      name: r.state.socket.auth.name
-    }));
-
-    summary.wsConnect = {
-      connected: clients.length,
-      total: 1 + directorCount + audienceCount,
-      failed: failedConnects.length,
-      firstFailure: failedConnects[0]?.errMsg ?? null,
-      ...summarize(connectTimes)
-    };
-    console.log(`[1/5] WS Connect:`, summary.wsConnect);
-
-    await waitFor(() => clients.every((c) => c.latestSnapshot !== null), 5000);
-
-    if (mode === "live") {
-      // Non-destructive reaction test only
-      const burstsBefore = stage?.burstCount ?? 0;
-      const snapsBefore = stage?.snapshotCount ?? 0;
-      const rxEnabled = Boolean(stage?.latestSnapshot?.interactive?.reactionsEnabled);
-      if (rxEnabled) {
-        await Promise.all(
-          audience.map(async (a, idx) => {
-            await sleep(Math.floor((idx / Math.max(1, audience.length)) * 500));
-            a.state.socket.emit("reactions:send", { emoji: "🔥" });
-            a.state.socket.emit("reactions:send", { emoji: "👏" });
-          })
-        );
-        await sleep(1200);
-      } else {
-        await sleep(1500);
-      }
-
-      const unexpectedDisconnects = clients.filter((c) => c.disconnectedUnexpectedly).length;
-      summary.liveCheck = {
-        reactionsEnabled: rxEnabled,
-        burstsReceivedByStage: (stage?.burstCount ?? 0) - burstsBefore,
-        snapshotsReceivedByStageDuringHold: (stage?.snapshotCount ?? 0) - snapsBefore,
-        snapshotBytes: stage?.lastSnapshotBytes ?? 0,
-        audienceCountReported: stage?.latestSnapshot?.audienceCount ?? 0,
-        unexpectedDisconnects
-      };
-      console.log("[live] Stability & reaction burst summary:", summary.liveCheck);
-      console.log("STRESS_SUMMARY_JSON=" + JSON.stringify(summary));
-      return;
-    }
-
-    // FULL MODE (embedded isolated DB)
-    // Phase 2: 15 Directors Sync
-    const slidesCount = deckJson.slides?.length || 1;
-    const transitionLatencies = [];
-    if (directors.length > 0 && stage) {
-      directors[0].socket.emit("curtain:setOpen", { open: true });
-      await waitFor(() => clients.every((c) => c.latestSnapshot?.curtainOpen === true), 4000);
-
-      for (let step = 0; step < Math.max(15, directors.length); step++) {
-        const dir = directors[step % directors.length];
-        const targetSlideIdx = slidesCount > 1 ? (step + 1) % slidesCount : 0;
-        const t0 = performance.now();
-        dir.socket.emit("slide:goto", { slideIndex: targetSlideIdx });
-        const ok = await waitFor(
-          () => clients.every((c) => c.latestSnapshot?.currentSlideIndex === targetSlideIdx),
-          4000,
-          10
-        );
-        if (!ok) {
-          throw new Error(`Director transition ${step} to slide ${targetSlideIdx} did not propagate to all clients`);
-        }
-        transitionLatencies.push(performance.now() - t0);
-      }
-    }
-    summary.directorSync = { transitions: transitionLatencies.length, ...summarize(transitionLatencies) };
-    console.log("[2/5] 15 Directors sync latency (ms across all 216 clients):", summary.directorSync);
-
-    // Phase 3: 200-User Live Poll Storm
-    const pollIds = Object.keys(deckJson.polls || {});
-    if (pollIds.length > 0 && directors.length > 0 && stage) {
-      const pollId = pollIds[0];
-      const optionCount = deckJson.polls[pollId].options.length;
-      const snapsBefore = stage.snapshotCount;
-
-      directors[0].socket.emit("poll:setPhase", { pollId, phase: "open" });
-      await waitFor(() => stage.latestSnapshot?.interactive?.polls?.[pollId]?.phase === "open", 4000);
-
-      const t0 = performance.now();
-      await Promise.all(
-        audience.map(async (a, idx) => {
-          await sleep(Math.floor((idx / audience.length) * 600));
-          a.state.socket.emit("poll:vote", {
-            pollId,
-            optionIndex: idx % optionCount,
-            audienceId: a.audienceId
-          });
-        })
-      );
-
-      const pollOk = await waitFor(
-        () =>
-          stage.latestSnapshot?.interactive?.polls?.[pollId]?.totalVotes === audience.length &&
-          directors.every((d) => d.latestSnapshot?.interactive?.polls?.[pollId]?.totalVotes === audience.length),
-        6000
-      );
-      const pollMs = Math.round(performance.now() - t0);
-      summary.pollStorm = {
-        ok: pollOk,
-        votesObserved: stage.latestSnapshot?.interactive?.polls?.[pollId]?.totalVotes ?? 0,
-        durationMs: pollMs,
-        stageSnapshotsReceived: stage.snapshotCount - snapsBefore
-      };
-      console.log("[3/5] 200-User Poll Storm:", summary.pollStorm);
-      if (!pollOk) throw new Error("Poll storm did not converge to all 200 votes");
-    }
-
-    // Phase 4: 200-User Live Quiz Storm
-    const quizIds = Object.keys(deckJson.quizzes || {});
-    if (quizIds.length > 0 && directors.length > 0 && stage) {
-      const quizId = quizIds[0];
-      const optionCount = deckJson.quizzes[quizId].options.length;
-      const snapsBefore = stage.snapshotCount;
-
-      directors[1 % directors.length].socket.emit("quiz:setPhase", { quizId, phase: "open" });
-      await waitFor(() => stage.latestSnapshot?.interactive?.quizzes?.[quizId]?.phase === "open", 4000);
-
-      const t0 = performance.now();
-      await Promise.all(
-        audience.map(async (a, idx) => {
-          await sleep(Math.floor((idx / audience.length) * 700));
-          a.state.socket.emit("quiz:answer", {
-            quizId,
-            optionIndex: idx % optionCount,
-            audienceId: a.audienceId,
-            name: a.name
-          });
-        })
-      );
-
-      const quizOk = await waitFor(
-        () =>
-          stage.latestSnapshot?.interactive?.quizzes?.[quizId]?.totalAnswers === audience.length &&
-          (stage.latestSnapshot?.interactive?.leaderboard?.length ?? 0) === Math.min(10, audience.length) &&
-          directors.every((d) => d.latestSnapshot?.interactive?.quizzes?.[quizId]?.totalAnswers === audience.length),
-        6000
-      );
-      const quizMs = Math.round(performance.now() - t0);
-      summary.quizStorm = {
-        ok: quizOk,
-        answersObserved: stage.latestSnapshot?.interactive?.quizzes?.[quizId]?.totalAnswers ?? 0,
-        leaderboardTop: stage.latestSnapshot?.interactive?.leaderboard?.length ?? 0,
-        durationMs: quizMs,
-        stageSnapshotsReceived: stage.snapshotCount - snapsBefore
-      };
-      console.log("[4/5] 200-User Quiz Storm:", summary.quizStorm);
-      if (!quizOk) throw new Error("Quiz storm did not converge to all 200 answers");
-    }
-
-    // Phase 5: 200-User Reaction Shower + Q&A Storm
-    const burstsBefore = stage?.burstCount ?? 0;
-    const qaSnapsBefore = stage?.snapshotCount ?? 0;
-    const qaBeforeCount = stage?.latestSnapshot?.interactive?.qa?.length ?? 0;
-
-    await Promise.all(
-      audience.map(async (a, idx) => {
-        await sleep(Math.floor((idx / audience.length) * 500));
-        a.state.socket.emit("reactions:send", { emoji: "🔥" });
-        a.state.socket.emit("reactions:send", { emoji: "👏" });
-        a.state.socket.emit("reactions:send", { emoji: "🚀" });
-        if (idx < 25) {
-          a.state.socket.emit("qa:submit", {
-            productId: deckJson.products?.[0]?.id ?? null,
-            author: a.name,
-            text: `Стресс-вопрос #${idx + 1} от участника`,
-            audienceId: a.audienceId
-          });
-        }
-      })
-    );
-
-    const qaSubmittedOk = await waitFor(
-      () => (stage?.latestSnapshot?.interactive?.qa?.length ?? 0) >= qaBeforeCount + 25,
-      5000
-    );
-
-    // 100 upvotes on the newest question
-    const targetQId = stage?.latestSnapshot?.interactive?.qa?.[0]?.id;
-    if (targetQId) {
-      await Promise.all(
-        audience.slice(0, 100).map(async (a, idx) => {
-          await sleep(Math.floor((idx / 100) * 300));
-          a.state.socket.emit("qa:upvote", { questionId: targetQId, audienceId: a.audienceId });
-        })
-      );
-    }
-
-    await sleep(600);
-
-    const unexpectedDisconnects = clients.filter((c) => c.disconnectedUnexpectedly).length;
-    const serverErrors = clients.reduce((acc, c) => acc + c.errors.length, 0);
-    const rssMb = Math.round((process.memoryUsage().rss / (1024 * 1024)) * 10) / 10;
-    const elSummary = elMonitor
-      ? {
-          p50Ms: Math.round((elMonitor.percentile(50) / 1e6) * 10) / 10,
-          p95Ms: Math.round((elMonitor.percentile(95) / 1e6) * 10) / 10,
-          maxMs: Math.round((elMonitor.max / 1e6) * 10) / 10
-        }
-      : null;
-
-    summary.reactionsAndQa = {
-      reactionAttempts: audience.length * 3,
-      burstsReceivedByStage: (stage?.burstCount ?? 0) - burstsBefore,
-      qaSubmittedOk,
-      qaCountTotal: stage?.latestSnapshot?.interactive?.qa?.length ?? 0,
-      stageSnapshotsReceived: (stage?.snapshotCount ?? 0) - qaSnapsBefore,
-      snapshotBytes: stage?.lastSnapshotBytes ?? 0,
-      unexpectedDisconnects,
-      serverErrorNotices: serverErrors,
-      rssMb,
-      eventLoopDelay: elSummary
-    };
-
-    console.log("[5/5] Reactions + Q&A Storm & Server Health:", summary.reactionsAndQa);
-    console.log("STRESS_SUMMARY_JSON=" + JSON.stringify(summary));
-  } finally {
-    for (const c of clients) {
-      try {
-        c.socket.disconnect();
-      } catch {
-        // ignore
-      }
-    }
-    if (elMonitor) elMonitor.disable();
-    if (embedded) await embedded.close();
-    if (tempDir) fs.rmSync(tempDir, { recursive: true, force: true });
-  }
-}
-
-run().catch((err) => {
-  console.error("[stress] FAILED:", err);
-  process.exit(1);
+const post = (route, body, headers = {}) => api(route, {
+  method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body)
 });
+function png(size) {
+  // Actual RGB PNG: random pixel data prevents compression from reducing the fixture to a few bytes.
+  const chunk = (type, bytes) => {
+    const payload = Buffer.concat([Buffer.from(type), bytes]);
+    const output = Buffer.alloc(12 + bytes.length);
+    output.writeUInt32BE(bytes.length); payload.copy(output, 4);
+    output.writeUInt32BE(crc32(payload), output.length - 4);
+    return output;
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(size); header.writeUInt32BE(size, 4); header[8] = 8; header[9] = 2;
+  const pixels = crypto.randomBytes(size * (1 + 3 * size));
+  for (let y = 0; y < size; y++) pixels[y * (1 + 3 * size)] = 0;
+  return Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), chunk("IHDR", header), chunk("IDAT", deflateSync(pixels)), chunk("IEND", Buffer.alloc(0))]);
+}
+async function fixture(headers) {
+  const poll = createDefaultSlide(null, "interactive", "poll");
+  const quiz = createDefaultSlide(null, "interactive", "quiz");
+  quiz.newQuiz.durationSec = 120;
+  const slides = Array.from({ length: heavy ? 100 : 16 }, (_, i) => {
+    const { slide } = createDefaultSlide(null, "hero");
+    slide.id = `stress-slide-${i}`;
+    return slide;
+  });
+  let imageBytes = 0;
+  if (heavy) {
+    for (const [i, slide] of slides.slice(0, 5).entries()) {
+      const image = png(teamMode ? 1152 : 512); imageBytes += image.length;
+      if (teamMode) {
+        const uploaded = await post("/api/uploads", { filename: `stress-${i}.png`, mimeType: "image/png", dataBase64: image.toString("base64") }, headers);
+        slide.data.imageUrl = uploaded.data.url;
+      } else {
+        slide.data.imageUrl = `data:image/png;base64,${image.toString("base64")}`;
+      }
+    }
+    assert.ok(imageBytes > 3 * 1024 * 1024);
+  }
+  slides.push(poll.slide, quiz.slide);
+  const config = {
+    title: "Stress fixture", subtitle: "Synthetic presentation", year: 2026, stageKey: "",
+    curtain: { badge: "", title: "Stress", subtitle: "", effect: "prism" }, products: [], speakers: [], slides,
+    polls: { [poll.newPoll.id]: poll.newPoll }, quizzes: { [quiz.newQuiz.id]: quiz.newQuiz }
+  };
+  stats.fixture = { slides: slides.length, imageBytes, configBytes: Buffer.byteLength(JSON.stringify(config)) };
+  const imported = await post("/api/studio/decks/import-json", { config }, headers);
+  assert.equal(imported.data.ok, true);
+  const deckId = imported.data.deck.id;
+  const started = await post(`/api/studio/decks/${deckId}/broadcast/start`, {}, headers);
+  assert.equal(started.data.broadcast.isLive, true);
+  return { deckId, config, directorKey: started.data.broadcast.directorKey };
+}
+function connect(auth, headers = {}) {
+  const started = performance.now();
+  const socket = io(base, { auth, extraHeaders: headers, transports: ["websocket"], forceNew: true, reconnection: false, timeout, autoConnect: false });
+  const client = { socket, role: auth.role, errors: [], bursts: [], snapshots: 0, configUpdates: 0, disconnected: false };
+  clients.push(client); // track even failed/partially connected sockets for cleanup
+  socket.on("session:snapshot", snapshot => { client.snapshot = snapshot; client.snapshots++; });
+  socket.on("deck:updated", config => {
+    client.config = { id: config.id, count: config.slides?.length, title: config.title };
+    if (heavy && client.role !== "audience" && client.configUpdates === 0) {
+      client.initialImages = config.slides?.flatMap(slide => slide.data?.imageUrl ? [slide.data.imageUrl] : []) ?? [];
+    }
+    client.configUpdates++;
+  });
+  socket.on("audience:choices", choices => { client.choices = choices; });
+  socket.on("session:access", access => { client.access = access; });
+  socket.on("reaction:burst", burst => client.bursts.push(burst.id));
+  socket.on("error:notice", error => client.errors.push(error));
+  socket.on("disconnect", reason => { if (reason !== "io client disconnect") client.disconnected = true; });
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`Connection timeout for ${auth.role}`)), timeout);
+    socket.once("connect", () => { clearTimeout(timer); client.connectMs = performance.now() - started; resolve(client); });
+    socket.once("connect_error", error => { clearTimeout(timer); reject(new Error(`${auth.role} connection failed: ${error.message}`)); });
+    socket.connect();
+  });
+}
+function healthy() {
+  const failed = clients.find(c => c.disconnected || c.errors.length);
+  assert.ok(!failed, `Unexpected ${failed?.role} error/disconnect: ${JSON.stringify(failed?.errors?.[0])}`);
+}
+async function until(label, predicate) {
+  const started = performance.now();
+  while (performance.now() - started < timeout) {
+    healthy();
+    if (await predicate()) return performance.now() - started;
+    await sleep(20);
+  }
+  throw new Error(`Timed out waiting for ${label}`);
+}
+const every = predicate => clients.every(c => c.snapshot && predicate(c.snapshot, c));
+function ack(client, event, body) {
+  return new Promise((resolve, reject) => client.socket.timeout(timeout).emit(event, body, (error, result) => {
+    if (error || !result?.ok) reject(new Error(`${event} failed: ${error?.message ?? result?.message}`));
+    else resolve();
+  }));
+}
+async function run() {
+  let deckId, expected, directorKey;
+  let headers = { "x-user-login": "stress-owner" };
+  if (args.url) {
+    assert.ok(live && args["deck-id"], "External tests require --mode=live --url=... --deck-id=...");
+    base = args.url.replace(/\/$/, ""); deckId = args["deck-id"];
+    directorKey = args["director-key"];
+    headers = process.env.STRESS_COOKIE ? { Cookie: process.env.STRESS_COOKIE } : {};
+  } else {
+    assert.ok(!live, "--mode=live requires --url");
+    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "cuestage-stress-"));
+    const bootstrapToken = crypto.randomBytes(32).toString("base64url");
+    const entry = path.resolve(args["server-entry"] ?? path.join(root, "apps/server/dist/index.js"));
+    server = launchServerChild();
+    const { port } = await server.request("start", { entry, options: {
+      port: 0, host: "127.0.0.1", dbPath: path.join(tempDir, "stress.sqlite"), uploadsDir: path.join(tempDir, "uploads"), directorPin: "9876", teamMode, bootstrapToken
+    } });
+    base = `http://127.0.0.1:${port}`;
+    if (teamMode) {
+      const account = await post("/api/auth/bootstrap", { login: "stress-owner", displayName: "Stress Owner", token: bootstrapToken, password: crypto.randomBytes(24).toString("base64url") });
+      assert.ok(account.cookie);
+      headers = { Cookie: account.cookie };
+      for (const step of [1, 2, 3]) await post("/api/onboarding/progress", { step }, headers);
+    }
+    ({ deckId, config: expected, directorKey } = await fixture(headers));
+    console.log("[fixture]", stats.fixture);
+  }
+  const publicRoute = `/api/decks/${encodeURIComponent(deckId)}/public`;
+  const { data: deck } = await api(publicRoute);
+  assert.equal(deck.id, deckId);
+  assert.ok(deck.slides?.length);
+  if (expected) assert.equal(deck.slides.length, expected.slides.length);
+  const httpTimes = await allJobs(Array.from({ length: audienceCount }, async (_, i) => {
+    if (joinInterval) await sleep(i * joinInterval);
+    const started = performance.now();
+    const signal = AbortSignal.timeout(timeout);
+    const response = viewerRetry
+      ? await fetchRoomPreview(base + publicRoute, signal, () => { stats.httpRetries++; })
+      : await fetch(base + publicRoute, { signal });
+    assert.equal(response.status, 200);
+    const data = await response.json();
+    assert.equal(data.id, deckId);
+    assert.equal(data.slides.length, deck.slides.length);
+    return performance.now() - started;
+  }));
+  stats.http = { ok: httpTimes.length, total: audienceCount, ...summarize(httpTimes) };
+  console.log("[http]", stats.http);
+  const roles = [{ role: "stage", deckId }, ...Array.from({ length: directorCount }, () => ({ role: "director", deckId, directorKey, pin: live ? args.pin : "9876" })), ...Array.from({ length: audienceCount }, (_, i) => ({ role: "audience", deckId, audienceId: `stress-${crypto.randomUUID()}`, name: `Viewer ${i + 1}` }))];
+  await allJobs(roles.map(async (auth, i) => {
+    if (joinInterval) await sleep(i * joinInterval);
+    await connect(auth, auth.role === "director" ? headers : {});
+  }));
+  const stage = clients.find(c => c.role === "stage");
+  const directors = clients.filter(c => c.role === "director");
+  const audience = clients.filter(c => c.role === "audience");
+  await until("initial config, snapshot and all audience members", () => every((s, c) => s.broadcastLive && c.config?.id === deckId && c.config.count > 0 && (live ? s.audienceCount >= audienceCount : s.audienceCount === audienceCount)) && audience.every(c => c.access?.participantId && c.choices));
+  assert.equal(new Set(audience.map(c => c.access.participantId)).size, audienceCount);
+  assert.equal(clients.length, audienceCount + directorCount + 1);
+  assert.equal(directors.length, directorCount);
+  assert.equal(audience.length, audienceCount);
+  assert.ok(stage);
+  if (expected && heavy) {
+    const expectedImages = expected.slides.flatMap(slide => slide.data?.imageUrl ? [slide.data.imageUrl] : []);
+    const byteCounts = await allJobs([stage, ...directors].map(async client => {
+      const imageUrls = client.initialImages;
+      assert.deepEqual(imageUrls, expectedImages, `${client.role} did not receive all heavy image references`);
+      let receivedBytes = 0;
+      for (const url of imageUrls) {
+        if (url.startsWith("data:")) {
+          receivedBytes += Buffer.from(url.split(",")[1], "base64").length;
+        } else {
+          const response = await fetch(new URL(url, base), {
+            headers: client.role === "director" ? headers : {}, signal: AbortSignal.timeout(timeout)
+          });
+          assert.ok(response.ok, `Image not available during broadcast: ${response.status}`);
+          receivedBytes += (await response.arrayBuffer()).byteLength;
+        }
+      }
+      assert.equal(receivedBytes, stats.fixture.imageBytes, `${client.role} heavy media byte count`);
+      delete client.initialImages;
+      return receivedBytes;
+    }));
+    stats.fixture.availableImageBytes = byteCounts.reduce((sum, bytes) => sum + bytes, 0);
+    stats.fixture.imageRecipients = byteCounts.length;
+  }
+  stats.wsConnect = { connected: clients.length, total: roles.length, ...summarize(clients.map(c => c.connectMs)) };
+  console.log("[ws]", stats.wsConnect);
+  if (live) { await sleep(1500); healthy(); return; }
+  const control = (event, body, predicate, director = directors[0]) => {
+    const before = clients.map(c => c.snapshots);
+    director.socket.emit(event, body);
+    return until(event, () => every(predicate) && clients.every((c, i) => c.snapshots > before[i]));
+  };
+  await control("curtain:setOpen", { open: true }, s => s.curtainOpen === true);
+  const transitions = [];
+  for (let i = 0; i < directorCount; i++) {
+    const slideIndex = (stage.snapshot.currentSlideIndex + 1) % deck.slides.length;
+    transitions.push(await control("slide:goto", { slideIndex }, s => s.currentSlideIndex === slideIndex, directors[i]));
+  }
+  stats.directorSync = { transitions: transitions.length, ...summarize(transitions) };
+  console.log("[directors]", stats.directorSync);
+  const pollId = Object.keys(expected.polls)[0];
+  const quizId = Object.keys(expected.quizzes)[0];
+  for (const [kind, id, event, total] of [["poll", pollId, "poll:vote", "totalVotes"], ["quiz", quizId, "quiz:answer", "totalAnswers"]]) {
+    const key = kind === "poll" ? "polls" : "quizzes";
+    const options = expected[key][id].options.length;
+    const field = `${kind}Id`;
+    const activitySlide = deck.slides.findIndex(slide => slide.data?.interactiveId === id);
+    assert.ok(activitySlide >= 0);
+    if (stage.snapshot.currentSlideIndex !== activitySlide) await control("slide:goto", { slideIndex: activitySlide }, s => s.currentSlideIndex === activitySlide);
+    await control(`${kind}:setPhase`, { [field]: id, phase: "open" }, s => s.interactive[key][id]?.phase === "open");
+    const started = performance.now();
+    const counts = Array(options).fill(0);
+    await Promise.all(audience.map((c, i) => { const optionIndex = i % options; counts[optionIndex]++; return ack(c, event, { [field]: id, optionIndex }); }));
+    await until(`${kind} total and personal choices`, () => every(s => s.interactive[key][id]?.[total] === audienceCount) && audience.every((c, i) => c.choices?.[key]?.[id] === i % options));
+    await control(`${kind}:setPhase`, { [field]: id, phase: "revealed" }, s => s.interactive[key][id]?.phase === "revealed");
+    assert.deepEqual(stage.snapshot.interactive[key][id].counts, counts);
+    assert.ok(every(s => JSON.stringify(s.interactive[key][id].counts) === JSON.stringify(counts)));
+    if (kind === "quiz") assert.equal(stage.snapshot.interactive.leaderboard.length, Math.min(10, audienceCount));
+    stats[kind] = { accepted: audienceCount, observed: stage.snapshot.interactive[key][id][total], durationMs: Math.round(performance.now() - started) };
+    console.log(`[${kind}]`, stats[kind]);
+  }
+  await control("reactions:toggle", { enabled: true }, s => s.interactive.reactionsEnabled);
+  const qaCount = Math.min(25, audienceCount);
+  const questions = audience.slice(0, qaCount);
+  const startQa = stage.snapshot.interactive.qa.length;
+  const startBursts = stage.bursts.length;
+  await Promise.all(questions.map((c, i) => ack(c, "qa:submit", { productId: null, text: `Stress question ${i}` })));
+  await until("Q&A creation", () => every(s => s.interactive.qa.length === startQa + qaCount));
+  const target = stage.snapshot.interactive.qa.find(q => q.text === "Stress question 0");
+  assert.ok(target);
+  // Submitting a question automatically adds the author's upvote, skip that participant.
+  const voters = audience.slice(1, 101);
+  await Promise.all(voters.map(c => ack(c, "qa:upvote", { questionId: target.id })));
+  const expectedVotes = target.upvotes + voters.length;
+  await until("all Q&A upvotes", () => every(s => s.interactive.qa.find(q => q.id === target.id)?.upvotes === expectedVotes));
+  await control("qa:feature", { questionId: target.id }, s => s.interactive.featuredQaId === target.id);
+  for (const c of audience) for (const emoji of ["👏", "🔥", "🚀"]) c.socket.emit("reactions:send", { emoji });
+  const reactionCounts = () => server.request("reactions", { deckId });
+  await until("reaction counts and burst delivery", async () => (await reactionCounts()).totalSent === audienceCount * 3 && stage.bursts.length > startBursts && directors.every(c => c.bursts.length === stage.bursts.length));
+  await sleep(500); healthy();
+  assert.ok(directors.every(c => JSON.stringify(c.bursts) === JSON.stringify(stage.bursts)), "Reaction bursts diverged across recipients");
+  const title = `Updated ${crypto.randomUUID()}`;
+  const previousUpdates = clients.map(c => c.configUpdates);
+  await api(`/api/studio/decks/${deckId}/meta`, { method: "PATCH", headers: { ...headers, "Content-Type": "application/json" }, body: JSON.stringify({ title }) });
+  await until("deck update delivery", () => clients.every((c, i) => c.configUpdates > previousUpdates[i] && c.config?.title === title));
+  stats.reactionsAndQa = { questions: qaCount, upvotes: expectedVotes, reactionAttempts: audienceCount * 3, reactionsRecorded: (await reactionCounts()).totalSent, visualBursts: stage.bursts.length - startBursts };
+  stats.deckUpdateRecipients = clients.length;
+  healthy();
+}
+async function main() {
+  try {
+    await run();
+    stats.unexpectedDisconnects = 0; stats.serverErrorNotices = 0;
+    stats.clientRssMb = Math.round(process.memoryUsage().rss / 1048576);
+    if (server) Object.assign(stats, await server.request("metrics"), { serverIsolation: "process" });
+    console.log("STRESS_SUMMARY_JSON=" + JSON.stringify({ ...stats, ok: true }));
+  } catch (error) {
+    console.error("[stress] FAILED:", error);
+    process.exitCode = 1;
+    console.log("STRESS_SUMMARY_JSON=" + JSON.stringify({ ...stats, ok: false, error: error.message, cause: error.cause?.code }));
+  } finally {
+    for (const client of clients) client.socket.disconnect();
+    try { if (server) await server.close(); }
+    finally { if (tempDir) fs.rmSync(tempDir, { recursive: true, force: true }); }
+  }
+}
+if (args["server-child"]) await serverChild();
+else await main();

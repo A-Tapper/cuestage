@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
-import type { BroadcastInfo, PresentationConfig } from "@annual/shared";
+import { viewerDeck, stageOriginals } from "./audience.js";
+import type { BroadcastInfo, PresentationConfig, OriginalCatalog } from "@annual/shared";
 import type { AppDatabase } from "../db/database.js";
 import { InteractiveEngine } from "../interactive/engine.js";
 import type { DeckStore } from "./deckStore.js";
@@ -14,6 +15,7 @@ interface PersistedBroadcastMeta {
 export interface BroadcastRoom {
   deckId: string;
   store: LiveSessionStore;
+  views: ReturnType<BroadcastManager["buildViews"]>;
   interactive: InteractiveEngine;
   isLive: boolean;
   startedAt: number | null;
@@ -25,7 +27,9 @@ export class BroadcastManager {
 
   constructor(
     private readonly db: AppDatabase,
-    private readonly deckStore: DeckStore
+    private readonly deckStore: DeckStore,
+    private readonly originals: OriginalCatalog = {},
+    private readonly icons: Record<string, string> = {}
   ) {
     // Hydrate rooms that were marked as live before server restart
     const rows = this.db.db
@@ -63,7 +67,7 @@ export class BroadcastManager {
     };
   }
 
-  private persistMeta(deckId: string, room: BroadcastRoom): void {
+  private persistMeta(deckId: string, room: PersistedBroadcastMeta): void {
     this.db.setKv(this.metaKey(deckId), {
       isLive: room.isLive,
       startedAt: room.startedAt,
@@ -73,6 +77,18 @@ export class BroadcastManager {
 
   getRoomIfLoaded(deckId: string): BroadcastRoom | null {
     return this.rooms.get(deckId) ?? null;
+  }
+
+  // Exactly one immutable set of projections per loaded deck revision.
+  buildViews(deckId: string, config: PresentationConfig) {
+    const team = this.deckStore.toPublicConfig(config, deckId, process.env.PUBLIC_URL);
+    const stage = viewerDeck(team, "stage");
+    const originals = stageOriginals(this.originals, stage.slides);
+    const artwork = new Set(Object.values(originals).flatMap(master =>
+      master.slots.filter(s => s.type === "image" && s.value).map(s => s.value)));
+    const keys = new Set(Object.values(originals).flatMap(master => master.masks ?? []));
+    const icons = Object.fromEntries([...keys].map(key => [key, this.icons[key]]));
+    return { config, team, stage, phone: viewerDeck(team, "phone"), originals, artwork, icons };
   }
 
   getOrCreateRoom(deckId: string): BroadcastRoom | null {
@@ -86,15 +102,12 @@ export class BroadcastManager {
     const scopeKey = deckId;
     const navKey = `session_nav:${deckId}`;
 
-    const getConfig = (): PresentationConfig => {
-      return this.deckStore.getRawConfigById(deckId) ?? cfg;
-    };
-
     const interactive = new InteractiveEngine(this.db, cfg, scopeKey);
-    const store = new LiveSessionStore(this.db, deckId, getConfig, interactive, navKey);
+    const store = new LiveSessionStore(this.db, deckId, cfg, interactive, navKey);
 
     const room: BroadcastRoom = {
       deckId,
+      views: this.buildViews(deckId, cfg),
       store,
       interactive,
       isLive: meta.isLive,
@@ -110,13 +123,8 @@ export class BroadcastManager {
   }
 
   startBroadcast(deckId: string): BroadcastRoom | null {
-    const room = this.getOrCreateRoom(deckId);
+    const room = this.syncDeckIfLoaded(deckId) ?? this.getOrCreateRoom(deckId);
     if (!room) return null;
-    const cfg = this.deckStore.getRawConfigById(deckId);
-    if (cfg) {
-      room.interactive.syncConfig(cfg);
-      room.store.clampCurrentSlide();
-    }
     room.isLive = true;
     room.startedAt = room.startedAt ?? Date.now();
     this.persistMeta(deckId, room);
@@ -135,7 +143,6 @@ export class BroadcastManager {
 
   removeBroadcast(deckId: string): void {
     this.rooms.delete(deckId);
-
   }
 
   syncDeckIfLoaded(deckId: string): BroadcastRoom | null {
@@ -143,8 +150,8 @@ export class BroadcastManager {
     if (!room) return null;
     const cfg = this.deckStore.getRawConfigById(deckId);
     if (cfg) {
-      room.interactive.syncConfig(cfg);
-      room.store.clampCurrentSlide();
+      room.views = this.buildViews(deckId, cfg);
+      room.store.syncConfig(cfg);
     }
     return room;
   }
@@ -166,15 +173,18 @@ export class BroadcastManager {
   }
 
   getBroadcastInfo(deckId: string, baseUrl: string): BroadcastInfo | null {
-    const room = this.getOrCreateRoom(deckId);
-    if (!room) return null;
+    // Opening the Studio details pane must not retain a large, inactive deck in RAM.
+    const active = this.getRoomIfLoaded(deckId);
+    if (!active && !this.deckStore.getDeckVersionInfo(deckId)) return null;
+    const room = active ?? this.loadMeta(deckId);
+    if (!active && !this.db.getKv(this.metaKey(deckId), null)) this.persistMeta(deckId, room);
     const cleanBase = baseUrl.replace(/\/+$/, "");
     const encDeckId = encodeURIComponent(deckId);
     return {
       deckId,
       isLive: room.isLive,
       startedAt: room.startedAt,
-      audienceCount: room.store.getAudienceCount(),
+      audienceCount: active?.store.getAudienceCount() ?? 0,
       directorKey: room.directorKey,
       stageUrl: `${cleanBase}/stage/${encDeckId}`,
       directorUrl: `${cleanBase}/director/${encDeckId}?key=${encodeURIComponent(room.directorKey)}`,

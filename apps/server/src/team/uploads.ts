@@ -1,4 +1,4 @@
-import type { PresentationConfig, Slide } from "@annual/shared";
+import { getOriginalLayout, type PresentationConfig, type Slide } from "@annual/shared";
 import type { AppDatabase } from "../db/database.js";
 
 function uploadName(url: unknown): string | undefined {
@@ -11,6 +11,8 @@ function mediaUrls(slide: Slide): unknown[] {
   if (!slide?.data) return [];
   switch (slide.layout) {
     case "hero":
+      if (getOriginalLayout(slide.designLayout)) return [];
+      return [slide.data.imageUrl];
     case "chapter":
     case "showcase":
     case "media":

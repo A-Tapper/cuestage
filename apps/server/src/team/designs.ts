@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { getOriginalLayout, originalValuesError, DESIGN_PACKS, type DesignId, type Slide } from "@annual/shared";
+import { getOriginalLayout, originalValuesError, originalFigureError, DESIGN_PACKS, type DesignId, type Slide } from "@annual/shared";
 import type { FastifyInstance } from "fastify";
 import type { AppDatabase } from "../db/database.js";
 import { z } from "zod";
@@ -66,6 +66,10 @@ export class DesignRegistry {
         slide.layout === "hero" && slide.data?.quizCorrectIndex === undefined,
         slide.layout === "hero" ? slide.data?.templateValues : undefined);
       if (templateError) return templateError;
+      if (slide.layout === "hero" && slide.designLayout) {
+        const issue = originalFigureError(slide.designLayout, slide.data.templateValues ?? {});
+        if (issue) return issue;
+      }
       if (!this.teamMode) continue;
       const old = existing.get(slide.id);
       if (old && slide.design === old.design && slide.designLayout === old.designLayout) continue;

@@ -93,14 +93,15 @@ node scripts/verify-ai-router.mjs
 # Тест совместной работы и импорта PPTX
 node scripts/verify-collab-pptx.mjs
 
-# Нагрузочный тест (200 зрителей + 15 режиссёров)
-node scripts/stress-test.mjs
+# Локально после npm run build:team, с отдельным процессом сервера и временной БД
+# 200 зрителей, 15 пультов, 1 проектор, 102 слайда с пятью PNG
+node scripts/stress-test.mjs --team --heavy --timeout=90000
 
 # Тест CueStage MCP-сервера
 node scripts/verify-mcp.mjs
 ```
 
-Для автоматического деплоя на Ubuntu/Debian VPS через SSH (`plink`/`pscp`) предусмотрен [scripts/deploy.ps1](scripts/deploy.ps1), использующий переменные `DEPLOY_*` из локального `.env`. Этот скрипт устанавливает классический режим CueStage. Укажите собственный `DIRECTOR_PIN` и независимо сверенный `DEPLOY_HOSTKEY`. Нужна версия PuTTY с [поддержкой `-pwfile`](https://the.earth.li/~sgtatham/putty/latest/htmldoc/Chapter3.html#using-cmdline-pw). Для локального командного режима см. [инструкцию](docs/product/LOCAL-DEMO.md).
+Для автоматического деплоя на Ubuntu/Debian VPS через SSH (`plink`/`pscp`) предусмотрен [scripts/deploy.ps1](scripts/deploy.ps1), использующий переменные `DEPLOY_*` из локального `.env`. По умолчанию скрипт устанавливает командный режим. Для классического задайте `CUESTAGE_TEAM=0`. Укажите собственный `DIRECTOR_PIN` и независимо сверенный `DEPLOY_HOSTKEY`. Нужна версия PuTTY с [поддержкой `-pwfile`](https://the.earth.li/~sgtatham/putty/latest/htmldoc/Chapter3.html#using-cmdline-pw). Для локального командного режима см. [инструкцию](docs/product/LOCAL-DEMO.md).
 
 ---
 

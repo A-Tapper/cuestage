@@ -1,14 +1,15 @@
+import { viewerDeck } from "./audience.js";
 import type { TeamUploads } from "../team/uploads.js";
 import crypto from "node:crypto";
 import {
   MOOD_THEMES,
+  getQuizGroupMeta,
   PRESENTATION_CONFIG,
   type CurtainConfig,
   type DeckSummary,
   type PollConfig,
   type PresentationConfig,
   type Product,
-  type ProductUpdatePayload,
   type PublicPresentationConfig,
   type QuizConfig,
   type Slide,
@@ -120,7 +121,28 @@ function buildStarterDeckConfig(title: string, subtitle: string): PresentationCo
   };
 }
 
+function studioFingerprint(deck: PresentationConfig) {
+  const hash = (input: unknown) => crypto.createHash("sha256").update(JSON.stringify(input)).digest("hex");
+  const items = <T extends {id: string}>(list: T[]) => new Map(list.map(item => [item.id, hash(item)]));
+  return {
+    slides: items(deck.slides ?? []),
+    products: items(deck.products ?? []),
+    order: hash([(deck.slides ?? []).map(s => s.id), (deck.products ?? []).map(p => p.id)]),
+    metadata: hash([deck.title, deck.subtitle, deck.year, deck.bgStyle, deck.zoomCleanMode, deck.curtain]),
+    interactive: hash([deck.polls, deck.quizzes]),
+  };
+}
+
 export class DeckStore {
+  private readonly studioVersions = new Map<string, Map<number, ReturnType<typeof studioFingerprint>>>();
+  private rememberStudioVersion(record: ParsedDeckRecord) {
+    const versions = this.studioVersions.get(record.id) ?? new Map<number, ReturnType<typeof studioFingerprint>>();
+    versions.set(record.version, studioFingerprint(record.config));
+    if (versions.size > 32) versions.delete(versions.keys().next().value!);
+    this.studioVersions.delete(record.id);
+    this.studioVersions.set(record.id, versions);
+    if (this.studioVersions.size > 100) this.studioVersions.delete(this.studioVersions.keys().next().value!);
+  }
   private activeDeckId: string = DEFAULT_DECK_ID;
   private config: PresentationConfig;
 
@@ -161,24 +183,13 @@ export class DeckStore {
   private parseRow(r: RawDeckRow): ParsedDeckRecord {
     const config = JSON.parse(r.config_json) as PresentationConfig;
     config.id = r.id;
-    let sharedWith: string[] = [];
-    try {
-      const arr = JSON.parse(r.shared_with_json || "[]");
-      if (Array.isArray(arr)) {
-        sharedWith = arr.map((x) => normalizeLogin(String(x))).filter(Boolean);
-      }
-    } catch {
-      sharedWith = [];
-    }
     return {
       id: r.id,
       title: config.title || r.title,
       config,
       isActive: Number(r.is_active) === 1,
       updatedAt: Number(r.updated_at),
-      ownerLogin: normalizeLogin(r.owner_login),
-      sharedWith,
-      isPublic: Number(r.is_public) === 1,
+      ...this.accessFields(r),
       version: Number(r.version) || 1
     };
   }
@@ -208,7 +219,9 @@ export class DeckStore {
     for (const [id, quiz] of Object.entries(previous.quizzes)) {
       const updated = next.quizzes[id];
       if ((!updated || quiz.question !== updated.question || JSON.stringify(quiz.options) !== JSON.stringify(updated.options) ||
-          quiz.correctIndex !== updated.correctIndex || quiz.durationSec !== updated.durationSec) &&
+          quiz.correctIndex !== updated.correctIndex || quiz.durationSec !== updated.durationSec ||
+          getQuizGroupMeta(quiz).groupId !== getQuizGroupMeta(updated).groupId ||
+          getQuizGroupMeta(quiz).title !== getQuizGroupMeta(updated).title) &&
           usedQuiz.get(`${deckId}::${id}`)) {
         return "В викторине уже есть ответы. Сбросьте результаты или создайте новую викторину.";
       }
@@ -220,6 +233,8 @@ export class DeckStore {
   }
 
   private persistDeckRecord(deckId: string, config: PresentationConfig): number {
+    const before = this.loadDeckRecord(deckId);
+    if (before) this.rememberStudioVersion(before);
     config.id = deckId;
     const now = Date.now();
     this.db.db
@@ -240,7 +255,7 @@ export class DeckStore {
     this.persistDeckRecord(this.activeDeckId, this.config);
   }
 
-  private toPublicConfig(cfg: PresentationConfig, deckId: string, publicUrlOverride?: string): PublicPresentationConfig {
+  toPublicConfig(cfg: PresentationConfig, deckId: string, publicUrlOverride?: string): PublicPresentationConfig {
     const { directorPin: _pin, ...rest } = cfg;
     return {
       ...rest,
@@ -274,7 +289,20 @@ export class DeckStore {
     };
   }
 
-  private canAccessRecord(rec: ParsedDeckRecord, login: string, isDirector = false): boolean {
+  private accessFields(r: Pick<RawDeckRow, "owner_login" | "is_public" | "shared_with_json">) {
+    let sharedWith: string[] = [];
+    try {
+      const arr = JSON.parse(r.shared_with_json || "[]");
+      if (Array.isArray(arr)) {
+        sharedWith = arr.map((x) => normalizeLogin(String(x))).filter(Boolean);
+      }
+    } catch {
+      sharedWith = [];
+    }
+    return { ownerLogin: normalizeLogin(r.owner_login), isPublic: Number(r.is_public) === 1, sharedWith };
+  }
+
+  private canAccessRecord(rec: Pick<ParsedDeckRecord, "sharedWith" | "ownerLogin" | "isPublic">, login: string, isDirector = false): boolean {
     if (isDirector) return true;
     const norm = normalizeLogin(login);
     if (!norm) return false;
@@ -291,13 +319,10 @@ export class DeckStore {
   }
 
   canAccessDeck(deckId: string, login: string, isDirector = false): boolean {
-    const rec = this.loadDeckRecord(deckId);
-    if (!rec) return false;
-    return this.canAccessRecord(rec, login, isDirector);
-  }
-
-  getActiveDeckId(): string {
-    return this.activeDeckId;
+    // A director sends a control packet for each click. Leave the slide JSON in SQLite.
+    const row = this.db.db.prepare("SELECT owner_login, is_public, shared_with_json FROM decks WHERE id = ?")
+      .get(deckId) as Pick<RawDeckRow, "owner_login" | "is_public" | "shared_with_json"> | undefined;
+    return !!row && this.canAccessRecord(this.accessFields(row), login, isDirector);
   }
 
   getConfig(): PresentationConfig {
@@ -313,7 +338,7 @@ export class DeckStore {
     return rec ? rec.config : null;
   }
 
-  getPublicConfigById(deckId: string, publicUrlOverride?: string): PublicPresentationConfig | null {
+  private getPublicConfigById(deckId: string, publicUrlOverride?: string): PublicPresentationConfig | null {
     const rec = this.loadDeckRecord(deckId);
     return rec ? this.toPublicConfig(rec.config, rec.id, publicUrlOverride) : null;
   }
@@ -340,30 +365,7 @@ export class DeckStore {
 
   getAudienceConfigById(deckId: string, publicUrlOverride?: string): PublicPresentationConfig | null {
     const config = this.getPublicConfigById(deckId, publicUrlOverride);
-    return config && this.forAudience(config);
-  }
-
-  forAudience(config: PublicPresentationConfig): PublicPresentationConfig {
-    return {
-      id: config.id,
-      title: config.title,
-      subtitle: config.subtitle,
-      year: config.year,
-      bgStyle: config.bgStyle,
-      zoomCleanMode: config.zoomCleanMode,
-      publicUrl: config.publicUrl,
-      curtain: config.curtain,
-      stageKey: "",
-      products: config.products,
-      speakers: config.speakers.map(({ id, name, role, initials, productIds }) => ({
-        id, name, role, initials, productIds, token: ""
-      })),
-      slides: config.slides.map((slide) => ({ ...slide, speakerNotes: "" })),
-      polls: config.polls,
-      quizzes: Object.fromEntries(Object.entries(config.quizzes).map(([id, quiz]) => [
-        id, { ...quiz, correctIndex: -1 }
-      ]))
-    };
+    return config && viewerDeck(config, "phone");
   }
 
   listDecksForUser(login: string, isDirector = false): DeckSummary[] {
@@ -401,14 +403,6 @@ export class DeckStore {
         version: rec.version
       }
     };
-  }
-
-  createDeck(opts: { title: string; subtitle?: string; cloneFromId?: string }): DeckSummary {
-    return this.createDeckForUser({
-      ...opts,
-      ownerLogin: "",
-      isPublic: true
-    });
   }
 
   createDeckForUser(opts: {
@@ -495,19 +489,6 @@ export class DeckStore {
     return { ok: true, meta: this.toSummary(updated, actorLogin) };
   }
 
-  activateDeck(deckId: string): { ok: true; deck: PublicPresentationConfig } | { ok: false; message: string } {
-    const rec = this.loadDeckRecord(deckId);
-    if (!rec) {
-      return { ok: false, message: "Презентация не найдена" };
-    }
-
-    this.db.db.prepare("UPDATE decks SET is_active = CASE WHEN id = ? THEN 1 ELSE 0 END").run(deckId);
-    this.activeDeckId = deckId;
-    this.config = rec.config;
-    this.config.id = deckId;
-    return { ok: true, deck: this.getPublicConfig() };
-  }
-
   deleteDeck(deckId: string): { ok: true } | { ok: false; message: string } {
     if (deckId === this.activeDeckId) {
       return { ok: false, message: "Нельзя удалить активную презентацию" };
@@ -555,37 +536,6 @@ export class DeckStore {
     const res = this.deleteDeck(deckId);
     if (!res.ok) return { ok: false, status: 400, message: res.message };
     return { ok: true };
-  }
-
-  saveFullDeck(
-    patch: Partial<PresentationConfig>
-  ): { ok: true; deck: PublicPresentationConfig } | { ok: false; message: string } {
-    if (patch.slides && (!Array.isArray(patch.slides) || patch.slides.length === 0)) {
-      return { ok: false, message: "В презентации должен быть хотя бы один слайд" };
-    }
-
-    const next = {
-      ...this.config,
-      title: patch.title !== undefined ? patch.title.trim().slice(0, 100) || this.config.title : this.config.title,
-      subtitle: patch.subtitle !== undefined ? patch.subtitle.trim().slice(0, 200) : this.config.subtitle,
-      year: patch.year !== undefined ? Number(patch.year) || this.config.year : this.config.year,
-      bgStyle: patch.bgStyle !== undefined ? (patch.bgStyle || undefined) : this.config.bgStyle,
-      zoomCleanMode: patch.zoomCleanMode !== undefined ? Boolean(patch.zoomCleanMode) : this.config.zoomCleanMode,
-      curtain: patch.curtain ? { ...this.config.curtain, ...patch.curtain } : this.config.curtain,
-      products: Array.isArray(patch.products) ? patch.products : this.config.products,
-      slides: Array.isArray(patch.slides) ? patch.slides : this.config.slides,
-      polls: patch.polls ?? this.config.polls,
-      quizzes: patch.quizzes ?? this.config.quizzes
-    };
-
-    const error = this.interactiveChangeError(this.activeDeckId, next);
-    if (error) return { ok: false, message: error };
-    this.persistDeckRecord(this.activeDeckId, next);
-    return { ok: true, deck: this.getPublicConfig() };
-  }
-
-  importDeck(rawConfig: Partial<PresentationConfig>, titleOverride?: string): DeckSummary {
-    return this.importDeckForUser(rawConfig, "", titleOverride, true);
   }
 
   importDeckForUser(
@@ -931,97 +881,6 @@ export class DeckStore {
     };
   }
 
-  updateProductDeck(
-    productId: string,
-    payload: ProductUpdatePayload
-  ): { ok: true; deck: PublicPresentationConfig } | { ok: false; message: string } {
-    const next = cloneConfig(this.config);
-    const prodIdx = next.products.findIndex((p) => p.id === productId);
-    if (prodIdx === -1) {
-      return { ok: false, message: "Продукт не найден" };
-    }
-    if (!Array.isArray(payload.slides) || payload.slides.length === 0) {
-      return { ok: false, message: "У продукта должен оставаться хотя бы один слайд" };
-    }
-
-    const prevProd = next.products[prodIdx];
-    const cleanName = payload.name.trim().slice(0, 80) || prevProd.name;
-    const cleanTagline = payload.tagline.trim().slice(0, 200) || prevProd.tagline;
-
-    next.products[prodIdx] = {
-      ...prevProd,
-      name: cleanName,
-      tagline: cleanTagline,
-      themeId: payload.themeId ?? prevProd.themeId,
-      accentOverride:
-        payload.accentOverride !== undefined
-          ? payload.accentOverride || undefined
-          : prevProd.accentOverride,
-      bgStyle:
-        payload.bgStyle !== undefined
-          ? payload.bgStyle || undefined
-          : prevProd.bgStyle,
-      slotDurationSec: payload.slotDurationSec ?? prevProd.slotDurationSec,
-      theme: payload.theme ?? prevProd.theme
-    };
-
-    const sanitizedSlides: Slide[] = payload.slides.map((s) => ({
-      ...s,
-      productId
-    }));
-
-    const firstIdx = next.slides.findIndex((s) => s.productId === productId);
-    const remainingSlides = next.slides.filter((s) => s.productId !== productId);
-
-    if (firstIdx !== -1) {
-      let insertAt = 0;
-      for (let i = 0; i < firstIdx; i++) {
-        if (next.slides[i].productId !== productId) {
-          insertAt += 1;
-        }
-      }
-      remainingSlides.splice(insertAt, 0, ...sanitizedSlides);
-      next.slides = remainingSlides;
-    } else {
-      const finaleIdx = remainingSlides.findIndex((s) => s.id.startsWith("slide-99-"));
-      if (finaleIdx >= 0) {
-        remainingSlides.splice(finaleIdx, 0, ...sanitizedSlides);
-        next.slides = remainingSlides;
-      } else {
-        next.slides = [...remainingSlides, ...sanitizedSlides];
-      }
-    }
-
-    if (payload.polls) {
-      for (const [pollId, pollCfg] of Object.entries(payload.polls)) {
-        if (pollCfg && Array.isArray(pollCfg.options) && pollCfg.options.length >= 2) {
-          next.polls[pollId] = {
-            ...pollCfg,
-            id: pollId,
-            productId
-          };
-        }
-      }
-    }
-
-    if (payload.quizzes) {
-      for (const [quizId, quizCfg] of Object.entries(payload.quizzes)) {
-        if (quizCfg && Array.isArray(quizCfg.options) && quizCfg.options.length >= 2) {
-          next.quizzes[quizId] = {
-            ...quizCfg,
-            id: quizId,
-            productId
-          };
-        }
-      }
-    }
-
-    const error = this.interactiveChangeError(this.activeDeckId, next);
-    if (error) return { ok: false, message: error };
-    this.persistDeckRecord(this.activeDeckId, next);
-    return { ok: true, deck: this.getPublicConfig() };
-  }
-
   updateCurtain(patch: Partial<CurtainConfig>): PublicPresentationConfig {
     this.config.curtain = {
       badge: patch.badge !== undefined ? patch.badge.trim().slice(0, 80) : this.config.curtain.badge,
@@ -1073,6 +932,20 @@ export class DeckStore {
 
     const remoteVersion = rec.version;
     const mergedWithRemote = Number(payload.baseVersion || 0) < remoteVersion;
+    if (payload.baseVersion !== remoteVersion) {
+      const base = this.studioVersions.get(deckId)?.get(payload.baseVersion);
+      const remote = studioFingerprint(rec.config);
+      const changed = (before: Map<string, string>, after: Map<string, string>, ids: string[]) =>
+        ids.some(id => before.get(id) !== after.get(id));
+      if (!base || !mergedWithRemote ||
+          changed(base.slides, remote.slides, [...(payload.dirtySlideIds ?? []), ...(payload.deletedSlideIds ?? [])]) ||
+          changed(base.products, remote.products, [...(payload.dirtyProductIds ?? []), ...(payload.deletedProductIds ?? [])]) ||
+          (payload.metaDirty && base.metadata !== remote.metadata) ||
+          (payload.interactiveDirty && base.interactive !== remote.interactive) ||
+          (payload.structureDirty && base.order !== remote.order)) {
+        return { ok: false, status: 409, message: "Конфликт изменений. Коллега изменил эту часть презентации. Ваши правки остались в редакторе." };
+      }
+    }
     const next: PresentationConfig = JSON.parse(JSON.stringify(rec.config)) as PresentationConfig;
     const incoming = payload.deck;
 
@@ -1178,37 +1051,16 @@ export class DeckStore {
     }
 
     if (payload.structureDirty && localSlides.length > 0) {
-      if (!mergedWithRemote) {
-        // Direct order from client when no concurrent remote edit happened
-        const byId = new Map(nextSlides.map((s) => [s.id, s]));
-        const reordered: Slide[] = [];
-        for (const ls of localSlides) {
-          const found = byId.get(ls.id);
-          if (found) {
-            reordered.push(found);
-            byId.delete(ls.id);
-          }
+      const byId = new Map(nextSlides.map((slide) => [slide.id, slide]));
+      const reordered: Slide[] = [];
+      for (const slide of localSlides) {
+        const found = byId.get(slide.id);
+        if (found) {
+          reordered.push(found);
+          byId.delete(slide.id);
         }
-        for (const extra of byId.values()) {
-          reordered.push(extra);
-        }
-        nextSlides = reordered;
-      } else {
-        // Preserve relative order of colleague slides while honoring new/moved local slides
-        const byId = new Map(nextSlides.map((s) => [s.id, s]));
-        const reordered: Slide[] = [];
-        for (const ls of localSlides) {
-          const found = byId.get(ls.id);
-          if (found) {
-            reordered.push(found);
-            byId.delete(ls.id);
-          }
-        }
-        for (const extra of byId.values()) {
-          reordered.push(extra);
-        }
-        nextSlides = reordered;
       }
+      nextSlides = [...reordered, ...byId.values()];
     }
 
     if (nextSlides.length > 0) {

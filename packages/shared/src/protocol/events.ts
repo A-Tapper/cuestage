@@ -9,6 +9,17 @@ import type {
 import type { InteractivePhase, PollConfig, QuizConfig, ReactionEmoji } from "../types/interactive.js";
 import type { FloorControlMode, PresentationSnapshot } from "../types/session.js";
 
+export type OriginalNode = string | {
+  tag: string;
+  attrs?: Record<string, string>;
+  children?: OriginalNode[];
+  slot?: string;
+};
+export type OriginalSlot = { key: string; type: "text" | "image" | "number"; label: string; value: string; max?: number };
+export type OriginalMaster = { masks?: string[]; nodes: OriginalNode[]; slots: OriginalSlot[]; steps: number };
+
+export type OriginalCatalog = Record<string, OriginalMaster>;
+
 export type ActivityAck = (result: { ok: boolean; message?: string }) => void;
 export type AudienceChoices = { polls: Record<string, number>; quizzes: Record<string, number> };
 export interface ClientToServerEvents {
@@ -78,6 +89,7 @@ export interface ServerToClientEvents {
   "session:access": (access: { stageCanControl: boolean; stageCanUnlock:boolean; participantId: string }) => void;
   "audience:choices": (choices: AudienceChoices) => void;
   "session:snapshot": (snapshot: PresentationSnapshot) => void;
+  "stage:originals": (catalog: OriginalCatalog, icons: Record<string, string>) => void;
   "deck:updated": (deck: PublicPresentationConfig) => void;
   "reaction:burst": (burst: ReactionBurstPayload) => void;
   "error:notice": (notice: ErrorNoticePayload) => void;

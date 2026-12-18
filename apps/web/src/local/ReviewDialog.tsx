@@ -1,3 +1,4 @@
+import { projectImageSize } from "./images";
 import { useMemo, useState, type ReactNode } from "react";
 import { getOriginalLayout, DESIGN_PACKS, MOOD_THEME_LIST } from "@annual/shared";
 import { EditorDialog } from "./EditorDialog";
@@ -98,7 +99,7 @@ export function ReviewDialog({
   function apply() {
     try {
       const next = applyReview(normalized, incoming, selected);
-      const bytes = next.slides.reduce((sum, s) => sum + ("image" in s && s.image ? s.image.length : 0), 0);
+      const bytes = projectImageSize(next);
       if (bytes > 90 * 1024 ** 2) {
         setError("Слишком много изображений. Снимите часть отметок.");
         return;

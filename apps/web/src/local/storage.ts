@@ -66,6 +66,7 @@ export function draftSession(login: string, initialId: string) {
     });
   }
   async function write(project: Project) {
+    project = projectSchema.parse(project);
     const db = await open();
     const next = crypto.randomUUID();
     return new Promise<string>((resolve, reject) => {

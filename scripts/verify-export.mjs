@@ -2,13 +2,13 @@ import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 // Start the Vite web app first. Export fixtures contain no live deck or audience data.
 const base = process.env.CUESTAGE_EXPORT_URL ?? "http://127.0.0.1:5498";
 const binary = process.env.CUESTAGE_EXPORT_BROWSER ?? "/Applications/Comet.app/Contents/MacOS/Comet";
-const output = process.env.CUESTAGE_EXPORT_OUTPUT ?? await mkdtemp(join(tmpdir(), "cuestage-exports-"));
+const output = resolve(process.env.CUESTAGE_EXPORT_OUTPUT ?? await mkdtemp(join(tmpdir(), "cuestage-exports-")));
 const profile = await mkdtemp(join(tmpdir(), "cuestage-export-browser-"));
 await mkdir(output, { recursive: true });
 

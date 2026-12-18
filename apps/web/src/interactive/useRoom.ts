@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { fetchRoomPreview } from "@annual/shared";
 import { connectPresentationSocket, getSocket, type ConnectSocketOptions } from "../app/socketClient";
 import { usePresentationStore } from "../store/presentationStore";
 
@@ -42,7 +43,7 @@ export function useRoom({role, deckId, name, login, pin, directorKey}: ConnectSo
       update("offline");
     }, 10000);
     if (joining) {
-      fetch("/api/decks/" + encodeURIComponent(deckId) + "/public", {signal: request.signal, cache: "no-store"})
+      fetchRoomPreview("/api/decks/" + encodeURIComponent(deckId) + "/public", request.signal)
         .then(async response => {
           if (!response.ok) return update([403,404].includes(response.status) ? "waiting" : "offline");
           const value = await response.json();

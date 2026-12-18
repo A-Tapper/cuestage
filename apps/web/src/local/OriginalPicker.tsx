@@ -205,8 +205,8 @@ export function OriginalFields({item, title, values, change}: {
     {fields.map(slot => {
       const {key, label, type, max} = slot;
       const custom = values?.[key];
-      const value = key === "title" ? title : custom ?? slot.value;
       const isSeries = key.startsWith("series");
+      const value = key === "title" ? title : custom ?? (hasSeries && isSeries ? "" : slot.value);
       const numbers = isSeries && value.trim() ? value.trim().split(/\s+/) : [];
       const invalidNumber = numbers.some(n => !Number.isFinite(Number(n)));
       return <div className="op-field" key={key}>

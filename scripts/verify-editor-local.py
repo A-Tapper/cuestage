@@ -87,6 +87,34 @@ def verify(context):
     expect(title).to_have_value("Keep me")
 
 
+def check_draft_chart(context):
+    page = context.new_page()
+    page.goto(BASE + "?import=1")
+    choose = page.locator("input[type=file]")
+    story = {"id": "one", "kind": "story", "title": "Результат", "notes": "", "comment": "",
+             "items": [], "body": "", "designLayout": "B52",
+             "templateValues": {"img1": "data:image/png;base64,AAAA"}}
+    project = dict(PROJECT, title="График", design="brand", slides=[story])
+    choose.set_input_files(upload(project))
+    expect(page.get_by_role("alert")).to_contain_text("Слайд 1")
+    story.update(designLayout="B43", templateValues={})
+    choose.set_input_files(upload(project))
+    series = page.get_by_label("Ряд 1 · 7 чисел через пробел", exact=True)
+    series.fill("1 2 3 4 5 6 7")
+    expect(page.locator(".le-status")).to_have_text("Сохранено локально")
+    page.reload()
+    expect(series).to_have_value("1 2 3 4 5 6 7")
+    expect(page.locator(".op-field [role=alert]")).to_have_count(3)
+    for n in range(2, 5):
+        page.get_by_label(f"Ряд {n} · 7 чисел через пробел", exact=True).fill("1 2 3 4 5 6 7")
+    expect(page.locator(".op-field [role=alert]")).to_have_count(0)
+    expect(page.locator(".le-status")).to_have_text("Сохранено локально")
+    page.reload()
+    expect(series).to_have_value("1 2 3 4 5 6 7")
+    expect(page.locator(".op-field [role=alert]")).to_have_count(0)
+    page.close()
+
+
 with TemporaryDirectory() as temp, sync_playwright() as driver:
     bundle = Path(temp) / "offline.js"
     run([ROOT / "node_modules/.bin/esbuild", "apps/web/src/offline.tsx", "--bundle", "--jsx=automatic",
@@ -108,5 +136,6 @@ with TemporaryDirectory() as temp, sync_playwright() as driver:
 
     ctx.route("**/*", respond)
     verify(ctx)
+    check_draft_chart(ctx)
     browser.close()
     print("LOCAL_EDITOR_OK")

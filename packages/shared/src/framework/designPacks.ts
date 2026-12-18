@@ -61,7 +61,7 @@ export const DESIGN_PACKS = DESIGN_IDS.map(id=>({
 }));
 
 export function originalValuesError(
-  design: string | undefined, layout: string | undefined, isStory: boolean, values: unknown,
+  design: string | undefined, layout: string | undefined, isStory: boolean, values: unknown, draft = false,
 ): string | undefined {
   const original = getOriginalLayout(layout);
   if (!original) return values === undefined ? undefined : "Для полей нужен макет из каталога.";
@@ -71,7 +71,7 @@ export function originalValuesError(
   if (!values || Array.isArray(values) || typeof values !== "object") return "Проверьте поля макета.";
   const fields = ORIGINAL_BINDINGS[original.id]?.keys;
   const series = fields?.filter(key => key.startsWith("series")) ?? [];
-  if (series.some(key => Object.hasOwn(values, key))) {
+  if (!draft && series.some(key => Object.hasOwn(values, key))) {
     for (const key of series) {
       const input = (values as Record<string, unknown>)[key];
       const row = typeof input === "string" ? input.trim().split(/\s+/) : [];

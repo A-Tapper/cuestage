@@ -1,6 +1,6 @@
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef, type CSSProperties } from "react";
 import type { Props } from "./HandoffParts";
-import { masters, getOriginalSlots, type OriginalNode } from "./originals";
+import { masters, iconUrl, getOriginalSlots, type OriginalNode } from "./originals";
 import { setOriginalText } from "./originalText";
 import { updateFigures } from "./originalFigures";
 import { renderNeutral } from "./neutral";
@@ -60,9 +60,10 @@ export function OriginalSlide({ slide, design, staticFrame, showAllSteps, stepIn
     const element = root.current!;
     if (!master && data) {
       element.replaceChildren();
+      const hasSeries = Object.keys(data.templateValues ?? {}).some(k => k.startsWith("series"));
       renderNeutral(element, id, getOriginalSlots(id).map(slot => {
         const custom = data.templateValues?.[slot.key];
-        const value = slot.key === "title" ? data.headline : custom ?? (slot.type === "image" ? "" : slot.value);
+        const value = slot.key === "title" ? data.headline : custom ?? (slot.type === "image" || (hasSeries && slot.key.startsWith("series")) ? "" : slot.value);
         return { ...slot, value, hidden: slot.type === "image" && custom === "" };
       }), step);
     }
@@ -70,7 +71,9 @@ export function OriginalSlide({ slide, design, staticFrame, showAllSteps, stepIn
       node.classList.toggle("shown", Number(node.dataset.step) <= step);
     }
   }, [master, id, step, data?.headline, data?.templateValues]);
+  const masks = Object.fromEntries((master?.masks ?? []).map(key =>
+    ["--cue-icon-" + key, "url(" + iconUrl(key) + ")"]));
   return <div className="ho-frame" data-static={staticFrame || undefined}>
-    <div ref={root} className={"ho-master ho-orig-" + design} data-original={id} />
+    <div ref={root} style={masks as CSSProperties} className={"ho-master ho-orig-" + design} data-original={id} />
   </div>;
 }

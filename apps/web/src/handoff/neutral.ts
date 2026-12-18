@@ -1,3 +1,4 @@
+import { originalFigureError } from "@annual/shared";
 import layouts from "./neutral-layouts.json";
 import "./neutral.css";
 
@@ -20,14 +21,12 @@ const numberOf = (s: string) => {
   return Number.isFinite(n) ? n : 0;
 };
 
-function ring(el: HTMLElement, values: number[]) {
+function ring(el: HTMLElement, values: number[], palette: number[]) {
   let start = 0;
-  const total = values.reduce((a,b) => a + b, 0);
-  if (!total) return;
   const sectors = values.map((v,i) => {
     const from = start;
-    start += 100 * v / total;
-    return colors[[4,7,3,6][i]] + " " + from + "% " + start + "%";
+    start += v;
+    return colors[palette[i]] + " " + from + "% " + start + "%";
   });
   el.style.background = "conic-gradient(" + sectors.join(",") + ")";
   el.classList.add("hn-ring");
@@ -38,11 +37,9 @@ function series(el: HTMLElement, slots: Field[]) {
   const svg = document.createElementNS(ns, "svg");
   svg.setAttribute("viewBox", "0 0 1000 500");
   svg.setAttribute("preserveAspectRatio", "none");
-  const series = slots.filter(s => s.key.startsWith("series")).map((s,i) => {
-    const values = s.value.trim().split(/[\s;,]+/).map(Number).filter(Number.isFinite);
-    if (values.length >= 2) return values;
-    return Array.from({length: slots.length > 20 ? 7 : 6}, (_,x) => 2 + i + .58*x + Math.sin(x*1.8 + i));
-  });
+  const rows = slots.filter(s => s.key.startsWith("series"));
+  const series = rows.map(row => row.value.trim().split(/\s+/).map(Number));
+  if (series.some(row => row.length !== (rows.length === 4 ? 7 : 6) || !row.every(Number.isFinite))) return;
   const high = Math.max(1,...series.flat()), low = Math.min(0,...series.flat());
   series.forEach((values,i) => {
     const line = document.createElementNS(ns, "polyline");
@@ -59,8 +56,12 @@ function series(el: HTMLElement, slots: Field[]) {
 
 // Move each label with its bar. Recompute from edited values in a fresh grid
 // so stepping and switching layouts don't carry dimensions across slides.
-function plots(rows: number[][], values: number[], stacked: boolean) {
+function plots(rows: number[][], values: number[], id: string) {
+  const stacked = id === "B41";
   const bars = rows.filter(r => r[0] === 0 && r.length >= 10);
+  const deviations = id === "B42" ? bars.filter(b=>b[9]===0).map(b=>values[b[8]]) : [];
+  const min = Math.min(0, ...deviations);
+  const max = Math.max(0, ...deviations);
   const totals = new Map<number,number>();
   const offsets = new Map<number,number>();
   for (const r of bars) totals.set(r[1], (totals.get(r[1]) || 0) + values[r[8]]);
@@ -69,6 +70,16 @@ function plots(rows: number[][], values: number[], stacked: boolean) {
     if (mode === 3) continue;
     const label = rows.find(r => r[0]===1 && r[10]===field);
     if (!label) continue;
+    if (min < 0 && mode === 0) {
+      // Fit the signed range inside the existing plot and leave room below for labels.
+      const scale = (h + 8) / (max - min);
+      const zero = y + 8 + min * scale;
+      const n = values[field];
+      bar[4] = Math.abs(n) * scale;
+      bar[2] = zero - Math.max(0, n) * scale;
+      label[2] = n < 0 ? zero + bar[4] + 1 : bar[2] - label[4] - 1;
+      continue;
+    }
     const peak = stacked ? Math.max(...totals.values()) :
       Math.max(...bars.filter(b=>b[9]===mode).map(b=>values[b[8]]));
     const ratio = values[field] / (peak || 1);
@@ -90,15 +101,43 @@ function plots(rows: number[][], values: number[], stacked: boolean) {
 export function renderNeutral(root: HTMLElement, id: string, slots: Field[], step: number) {
   if (!Object.hasOwn(recipes,id)) return;
   const rows = recipes[id].map(r => [...r]);
-  const values = slots.map(s=>Math.abs(numberOf(s.value)));
-  plots(rows, values, id === "B41");
+  if (id === "donut") slots = slots.map(s=>s.key === "n4" ? {...s,value:slots[6].value} : s);
+  const values = slots.map(s=>id === "B42" ? numberOf(s.value) : Math.abs(numberOf(s.value)));
+  plots(rows, values, id);
+  const valid = !originalFigureError(id, Object.fromEntries(slots.map(s=>[s.key,s.value])));
+  let palette = [4,7,3,6];
+  const circle = rows.find(r=>r[0]===3);
+  if (circle && circle.slice(7).some(i=>slots[i].value !== examples[id]?.[i])) {
+    palette = id === "B40" ? [7,4,3,2] : id === "J24" ? [6,4,3] : [4,7,3];
+    if (id === "B40" && valid) {
+      let offset = 0;
+      for (const field of circle.slice(7)) {
+        const label = rows.find(r=>r[0]===1 && r[10]===field);
+        const angle = (offset + values[field] / 2) * Math.PI / 50;
+        if (label) {
+          if (values[field] < 7) {
+            const legend = rows.find(r=>r[0]===1 && r[10]===field+4);
+            if (legend) {
+              label[1] = legend[1] + legend[3];
+              label[2] = legend[2];
+              label[11] = 6;
+            }
+          } else {
+            label[1] = circle[1] + circle[3]*(.5+.39*Math.sin(angle)) - label[3]/2;
+            label[2] = circle[2] + circle[4]*(.5-.39*Math.cos(angle)) - label[4]/2;
+          }
+        }
+        offset += values[field];
+      }
+    }
+  }
   const stage = document.createElement("div");
   stage.className = "hn-stage";
   const text: HTMLElement[] = [];
   for (const [kind,x,y,w,h,tone,reveal,...p] of rows) {
     if (reveal > step) continue;
     const el = document.createElement("div");
-    Object.assign(el.style, {left:px(x), top:px(y), width:px(w), height:px(h || .25)});
+    Object.assign(el.style, {left:px(x), top:px(y), width:px(w), height:px(kind === 0 && p.length >= 3 ? h : h || .25)});
     stage.append(el);
     if (reveal) el.dataset.step = String(reveal);
     if (kind === 0) {
@@ -143,7 +182,7 @@ export function renderNeutral(root: HTMLElement, id: string, slots: Field[], ste
         el.className = "hn-device";
       }
       el.append(img);
-    } else if (kind === 3) ring(el,p.map(i=>values[i]));
+    } else if (kind === 3 && valid) ring(el,p.map(i=>values[i]),palette);
     else if (kind === 4) series(el,slots);
     else if (kind === 5) {
       const phrase = slots[p[0]]?.value;
@@ -254,6 +293,7 @@ export function neutralValue(id: string, key: string, label: string, index: numb
   const preset = examples[id]?.[index];
   if (preset) return preset;
   if (key === "title") return title[0];
+  if (id === "line" && key.startsWith("series")) return key === "series1" ? "5 6 4 7 8 6" : "2 3 5 4 6 8";
   if (key.startsWith("series")) return ["5 6 4 7 8 6 9","2 3 5 4 6 8 7","1 4 6 5 7 6 8","4 2 3 1 3 5 4"][Number(key.slice(6))-1] || "";
   if (label.startsWith("Продолжение")) return title[n+1] || "в клубе";
   if (label.startsWith("Номер")) return String(n+1);

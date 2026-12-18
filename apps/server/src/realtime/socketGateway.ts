@@ -133,7 +133,7 @@ export function attachSocketGateway(
     }
 
     if (role === "speaker") {
-      const cfg = deckStore.getRawConfigById(targetDeckId);
+      const cfg = room.views.config;
       const speaker = auth.token && cfg ? cfg.speakers.find((s) => s.token === auth.token) : undefined;
       if (!speaker) {
         return next(new Error("Недействительная ссылка спикера"));
@@ -253,18 +253,21 @@ export function attachSocketGateway(
   };
 
   const broadcastDeckAndSnapshot = (deckId: string) => {
-    const pub = deckStore.getPublicConfigById(deckId, process.env.PUBLIC_URL);
-    if (pub) {
-      if (!teamAccess || broadcastManager.getRoomIfLoaded(deckId)?.isLive) {
-        io.to(`live:${deckId}:viewers`).emit("deck:updated", deckStore.forAudience(pub));
-      }
-      io.to(`live:${deckId}:team`).emit("deck:updated", pub);
+    const room = broadcastManager.getRoomIfLoaded(deckId);
+    if (!room) return;
+    const { views } = room;
+    const key = `live:${deckId}:`;
+    io.to(key + "stage").emit("stage:originals", views.originals, views.icons);
+    if (!teamAccess || room.isLive) {
+      io.to(key + "audience").emit("deck:updated", views.phone);
+      io.to(key + "stage").except(key + "team").emit("deck:updated", views.stage);
     }
+    io.to(key + "team").emit("deck:updated", views.team);
     broadcastSnapshotNow(deckId);
   };
 
   const revokeDeckSockets = (deckId: string) => {
-    const exists = deckStore.getRawConfigById(deckId) !== null;
+    const exists = deckStore.getDeckVersionInfo(deckId) !== null;
     for (const socket of io.sockets.sockets.values()) {
       if (socket.data.deckId !== deckId && socket.data.studioDeckId !== deckId) continue;
       const { userLogin } = socket.data;
@@ -353,6 +356,7 @@ export function attachSocketGateway(
           reject(socket, "STUDIO_PATCH_ERROR", res.message);
           return;
         }
+        if (broadcastManager.syncDeckIfLoaded(deckId)) broadcastDeckAndSnapshot(deckId);
         socket.to(`studio:${deckId}`).emit("studio:slidePatched", {
           deckId,
           slideId,
@@ -373,6 +377,7 @@ export function attachSocketGateway(
           reject(socket, "STUDIO_PATCH_ERROR", res.message);
           return;
         }
+        if (broadcastManager.syncDeckIfLoaded(deckId)) broadcastDeckAndSnapshot(deckId);
         socket.to(`studio:${deckId}`).emit("studio:productPatched", {
           deckId,
           productId,
@@ -393,6 +398,7 @@ export function attachSocketGateway(
           reject(socket, "STUDIO_PATCH_ERROR", res.message);
           return;
         }
+        if (broadcastManager.syncDeckIfLoaded(deckId)) broadcastDeckAndSnapshot(deckId);
         socket.to(`studio:${deckId}`).emit("studio:metaPatched", {
           deckId,
           patch,
@@ -464,10 +470,9 @@ export function attachSocketGateway(
       ? Boolean(socket.data.teamSessionDigest)
       : role === "director" || role === "speaker" || (role === "stage" && Boolean(stageFailsafe));
     socket.join(`live:${deckId}:${privileged ? "team" : "viewers"}`);
-    const config = privileged
-      ? deckStore.getPublicConfigById(deckId, process.env.PUBLIC_URL)
-      : deckStore.getAudienceConfigById(deckId, process.env.PUBLIC_URL);
-    if (config) socket.emit("deck:updated", config);
+    if (role === "stage") socket.emit("stage:originals", room.views.originals, room.views.icons);
+    const config = privileged ? room.views.team : role === "stage" ? room.views.stage : room.views.phone;
+    socket.emit("deck:updated", config);
     function participantRoom(id: string) {
       return `live:${deckId}:participant:${id}`;
     }
@@ -552,6 +557,7 @@ export function attachSocketGateway(
       }
       store.setCurtainEffect(effect);
       deckStore.updateCurtainForDeck(deckId, { effect }, process.env.PUBLIC_URL);
+      broadcastManager.syncDeckIfLoaded(deckId);
       broadcastDeckAndSnapshot(deckId);
     });
 
