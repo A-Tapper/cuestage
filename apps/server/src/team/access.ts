@@ -227,11 +227,10 @@ export class TeamAccess {
       SELECT * FROM team_users WHERE mcp_digest = ? AND active = 1 AND step = 3
     `).get(digest(token)) as User | undefined;
     if (!user) return null;
-    const now = Date.now();
-    if (!user.mcp_last_used_at || now - user.mcp_last_used_at >= 1000) {
-      this.db.prepare("UPDATE team_users SET mcp_last_used_at = ? WHERE login = ?").run(now, user.login);
-      user.mcp_last_used_at = now;
-    }
+    // Every authenticated request must advance the connection check, even in the same millisecond.
+    const now = Math.max(Date.now(), (user.mcp_last_used_at ?? 0) + 1);
+    this.db.prepare("UPDATE team_users SET mcp_last_used_at = ? WHERE login = ?").run(now, user.login);
+    user.mcp_last_used_at = now;
     return toTeamUser(user);
   }
 

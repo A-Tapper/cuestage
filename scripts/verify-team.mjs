@@ -349,7 +349,20 @@ try {
   assert.equal(issues.errors,1);
   assert.equal(issues.issues[0].slideNumber,2);
   const packs = await tool("cuestage_get_style_packs");
-  assert.ok((await api("/api/auth/session",200,memberAuth)).data.user.mcpLastUsedAt>=fresh.mcpTokenCreatedAt);
+  const firstUse = (await api("/api/auth/session", 200, memberAuth)).data.user.mcpLastUsedAt;
+  assert.ok(firstUse >= fresh.mcpTokenCreatedAt);
+  // The installer and external clients may make requests in the same millisecond.
+  const originalNow = Date.now;
+  try {
+    Date.now = () => firstUse;
+    await tool("cuestage_get_style_packs");
+    const secondUse = (await api("/api/auth/session", 200, memberAuth)).data.user.mcpLastUsedAt;
+    assert.ok(secondUse > firstUse, "a simultaneous authenticated request must advance last use");
+    await tool("cuestage_get_style_packs");
+    assert.ok((await api("/api/auth/session", 200, memberAuth)).data.user.mcpLastUsedAt > secondUse);
+  } finally {
+    Date.now = originalNow;
+  }
   assert.ok(packs.packs.some((pack) => pack.id === "brand" && pack.version));
   await tool("cuestage_publish_local_project", { project, requestId: "test-confirm" }, true);
   const args = { project, requestId: "test-publish", confirm: true, includeNotes: true };
