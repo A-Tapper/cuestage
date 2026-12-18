@@ -16,10 +16,38 @@ def click(page, label):
     page.get_by_role("button", name=label, exact=True).first.click()
 
 
+def check_art(page, container):
+    page.locator(container).first.evaluate("""async el => {
+        await document.fonts.ready
+        const images = [...el.querySelectorAll('img')]
+        if (!images.length) throw Error('No artwork in ' + el.className)
+        await Promise.all(images.map(img => img.decode()))
+        for (const frame of el.querySelectorAll('.ho-frame')) {
+            const box = frame.getBoundingClientRect()
+            if (!box.width) continue
+            for (const phrase of frame.querySelectorAll('.ho-cover-copy .ho-phrase')) {
+                const words = phrase.querySelectorAll('.ho-word')
+                if (words[0].getBoundingClientRect().bottom <= words[1].getBoundingClientRect().top)
+                    throw Error('Dangling preposition: ' + phrase.innerText)
+            }
+            for (const word of frame.querySelectorAll('.ho-word, .ho-item-copy, .ho-value')) {
+                const r = word.getBoundingClientRect()
+                if (r.left < box.left - 1 || r.top < box.top - 1 || r.right > box.right + 1 || r.bottom > box.bottom + 1)
+                    throw Error('Clipped in ' + el.className + ': ' + word.innerText)
+            }
+        }
+    }""")
+
+
 def onboard(page):
     click(page, "Собрать слайды")
     click(page, "Выбрать оформление")
-    page.locator(".cw-designs button").nth(2).click()
+    for i, style in enumerate(("juicy", "brand", "bets")):
+        page.locator(".cw-designs button").nth(i).click()
+        page.locator(".cw-stage .ho-" + style + " .ho-cover").wait_for()
+        check_art(page, ".cw-board")
+        assert page.locator(".cw-strip .ho-" + style).count() == 6
+        assert not page.locator(".cw-stage img[src*='shields']").count()
     page.locator(".cw-designs button[aria-pressed=true]").filter(has_text="Big Bets").wait_for()
     capture(page, "00-welcome" if page.viewport_size["width"] > 600 else "00-welcome-mobile")
     click(page, "К показу")
@@ -52,6 +80,34 @@ def capture(page, name):
         target = Path(directory)
         target.mkdir(parents=True, exist_ok=True)
         page.screenshot(path=target / (name + ".png"), full_page=True)
+
+
+def check_starters(page, base):
+    page.goto(base + "/studio", wait_until="networkidle")
+    dialog = page.get_by_role("dialog")
+    for design, label, layout, count in [
+        ("Т-Мобайл", "Афиша", "poster", 1),
+        ("Big Bets", "Пример", "cover", 6),
+    ]:
+        page.locator(".sd-start").get_by_role("button", name=design, exact=True).click()
+        assert dialog.get_by_role("radio", name="Обложка", exact=True).is_checked()
+        dialog.get_by_role("radio", name=label, exact=True).check()
+        title = "Проверка · " + design
+        dialog.locator("input[type=text]").fill(title)
+        check_art(page, ".sd-starters")
+        capture(page, "04-new-" + layout)
+        dialog.get_by_role("button", name="Создать презентацию", exact=True).click()
+        page.wait_for_url("**/studio/*")
+        payload = page.request.get(base + "/api/studio/decks/" + page.url.split("/")[-1]).json()
+        slides = payload["deck"]["slides"]
+        assert len(slides) == count and slides[0]["data"]["headline"] == title
+        assert slides[0]["designLayout"] == layout and not payload["meta"]["isPublic"]
+        assert all(not slide.get("speakerNotes") for slide in slides)
+        if count == 6:
+            assert len(payload["deck"]["quizzes"]) == 1
+            assert slides[4]["layout"] == "interactive"
+        page.goto(base + "/studio", wait_until="networkidle")
+        page.set_viewport_size({"width": 390, "height": 844})
 
 
 def check_agent(page, base):
@@ -237,7 +293,12 @@ def check_team(browser, base, entry):
     assert title.input_value() == "Growth"
     product.get_by_title("Отменить", exact=True).click()
     click(product, "Стиль")
-    assert product.locator(".le-layouts .le-sample").count() >= 2
+    assert product.locator(".le-layouts .le-sample").count() == 4
+    check_art(product, ".le-layouts")
+    product.locator(".le-layouts button").filter(has_text="Раздел").click()
+    product.locator(".le-stage .ho-section").wait_for(state="attached")
+    product.locator(".le-layouts button").filter(has_text="Афиша").click()
+    product.locator(".le-stage .ho-poster").wait_for(state="attached")
     capture(product, "03-layouts-mobile")
     product.set_viewport_size({"width": 1440, "height": 900})
     capture(product, "03-editor")
@@ -251,6 +312,27 @@ def check_team(browser, base, entry):
     product.locator(".le-thumbs button").first.click()
     click(product, "Стиль")
     product.locator(".le-panel button").filter(has_text="Big Bets").first.click()
+    product.locator(".le-stage .ho-bets .ho-poster").wait_for()
+    check_art(product, ".le-stage")
+    # Keep the poster and exercise the full authoring path on the closing slide.
+    product.locator(".le-thumbs button").nth(5).click()
+    if not product.locator(".op-entry button").count():
+        click(product, "Стиль")
+    product.locator(".op-entry button").click()
+    assert product.locator(".op-grid button").count() == 51
+    product.get_by_label("Поиск макетов").fill("thanks")
+    product.locator('.op-grid button[data-original="thanks"]').click()
+    click(product, "Выбрать макет")
+    product.locator(".op-fields").get_by_label("Подзаголовок", exact=True).fill("Обсудим результаты")
+    product.locator('.le-stage [data-original="thanks"]').get_by_text("Обсудим результаты", exact=False).first.wait_for()
+    product.locator('.le-stage [data-original="thanks"]').evaluate("""async slide => {
+      await document.fonts.ready
+      const title = slide.querySelector('[data-field="title"]').getBoundingClientRect()
+      const label = slide.querySelector('[data-field="t3"]').getBoundingClientRect()
+      if (title.bottom > label.top + 1) throw Error("Title overlaps caption")
+    }""")
+    capture(product, "03-original")
+    product.locator(".le-thumbs button").first.click()
     product.locator(".le-send").click()
     click(product, "Отправить в Studio")
     product.wait_for_url("**/studio/*")
@@ -260,6 +342,10 @@ def check_team(browser, base, entry):
     result = product.request.get(deck_api).json()
     assert not result["meta"]["isPublic"]
     assert len(result["deck"]["quizzes"]) == 1
+    assert result["deck"]["slides"][0]["designLayout"] == "poster"
+    assert result["deck"]["slides"][5]["data"]["templateValues"]["t3"] == "Обсудим результаты"
+    product.locator(".le-studio-mini .ho-poster").first.wait_for(state="attached")
+    product.locator(".le-studio-mini .ho-quiz").first.wait_for(state="attached")
     for slide in result["deck"]["slides"]:
         assert slide["design"] == "bets" and not slide.get("speakerNotes") and "comment" not in slide
 
@@ -286,7 +372,8 @@ def check_team(browser, base, entry):
     assert viewer_link.get_attribute("href") == base + "/join/" + deck_id
     product.keyboard.press("Escape")
     guest = create_page(browser, mobile=True)
-    stage = create_page(browser)
+    stage = browser.new_page(viewport={"width":1512, "height":982}, device_scale_factor=2, reduced_motion="reduce")
+    stage.set_default_timeout(10000)
     stage.goto(base + "/stage/" + deck_id)
     guest.goto(base + "/join/" + deck_id, wait_until="networkidle")
     guest.set_viewport_size({"width": 354, "height": 740})
@@ -299,6 +386,29 @@ def check_team(browser, base, entry):
     guest.locator(".aud-reactions button").first.click()
     stage.locator(".reaction-float").first.wait_for()
     capture(guest, "06-ready")
+    # The stage preloads slides behind a welcome overlay until the presenter opens the curtain.
+    stage.locator(".show-welcome").wait_for()
+    click(product, "Показать")
+    stage.locator(".show-welcome").wait_for(state="detached")
+    product.locator("button[data-layout=hero]").last.click()
+    stage.locator('[data-original="thanks"]').get_by_text("Обсудим результаты", exact=False).first.wait_for()
+    capture(stage, "05-original")
+    # Non-scaling SVG strokes only broke during real playback (normal motion).
+    stage.emulate_media(reduced_motion="no-preference")
+    product.locator("button[data-layout=chart]").first.click()
+    line = stage.locator(".ho-plot .ho-stroke").first
+    line.wait_for()
+    line.evaluate("""async path => {
+      const svg = path.ownerSVGElement
+      const effects = svg.getAnimations({subtree:true})
+      if (!effects.some(effect => effect.animationName === "ho-draw")) throw Error("Missing chart animation")
+      await Promise.all(effects.map(a => a.finished))
+      if (getComputedStyle(path).strokeDasharray !== "none") throw Error("Broken line in broadcast")
+      if (getComputedStyle(svg).clipPath !== "none") throw Error("Chart remains clipped")
+      if (path.closest('.ho-plot').querySelectorAll('.ho-point').length !== 6) throw Error("Lost data")
+    }""")
+    capture(stage, "05-chart")
+    stage.emulate_media(reduced_motion="reduce")
     product.locator("button[data-layout=interactive]").first.click()
     capture(product, "05-console")
     click(product, "Запустить раунд")
@@ -391,6 +501,7 @@ def check_team(browser, base, entry):
             product.get_by_role("link", name=fmt, exact=True).click()
         assert "Алексей" in download.value.path().read_text(encoding="utf-8-sig")
 
+    check_starters(product, base)
     owner.reload()
     owner.once("dialog", lambda d: d.accept())
     click(owner, "Закрыть доступ")

@@ -1,3 +1,4 @@
+import { activeOriginal, OriginalFields, originalValues } from "../local/OriginalPicker";
 import {ChartPaste} from "../local/ChartPaste";
 import {
   ALL_QUIZ_GROUPS_ID,
@@ -46,6 +47,7 @@ export function SlideEditorPanel({
   onChangeQuiz
 }: SlideEditorPanelProps) {
   const warnings = getSlideGuardrailWarnings(slide);
+  const original = activeOriginal(slide);
 
   return (
     <div className="aurora-card p-5 space-y-4">
@@ -819,7 +821,19 @@ export function SlideEditorPanel({
             </>
           )}
 
-          {slide.layout === "hero" && (
+          {slide.layout === "hero" && original && (
+            <OriginalFields key={slide.id + ":" + original.id} item={original}
+              title={slide.data.headline} values={slide.data.templateValues}
+              change={(key, value) => onChangeSlide(s => {
+                if (s.layout !== "hero" || s.designLayout !== original.id || s.id !== slide.id) return s;
+                const data = { ...s.data };
+                if (key === "title") data.headline = value ?? "";
+                else data.templateValues = originalValues(data.templateValues, key, value);
+                return { ...s, data };
+              })} />
+          )}
+
+          {slide.layout === "hero" && !original && (
             <>
               <div className="grid grid-cols-2 gap-3">
                 <div>

@@ -1,3 +1,4 @@
+import { originalSteps, getOriginalLayout } from "./designPacks.js";
 import type { Slide, SlideLayout } from "../types/deck.js";
 import type { PollConfig, QuizConfig } from "../types/interactive.js";
 
@@ -148,6 +149,7 @@ export function getSlideMaxStep(slide: Slide | undefined): number {
     case "media":
       return slide.data.focusPoints?.length ?? 0;
     case "hero":
+      if (getOriginalLayout(slide.designLayout)) return originalSteps(slide.designLayout);
       if (typeof slide.data.quizCorrectIndex === "number") return 1;
       return slide.data.progressiveSteps
         ? slide.data.highlights.filter((h) => h.trim().length > 0).length

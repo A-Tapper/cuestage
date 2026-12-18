@@ -1,3 +1,5 @@
+import { sectionOrdinal } from "../handoff/HandoffParts";
+import { previewSlide } from "../handoff/previewSlide";
 import { HandoffSlide, usesHandoff } from "../handoff/HandoffSlide";
 import { artworkUrl } from "../handoff/artwork";
 import { EditorDialog } from "../local/EditorDialog";
@@ -71,13 +73,15 @@ import { SlideRenderer } from "../slides/SlideRenderer";
 
 const STUDIO_LOGIN_STORAGE = "annual_user_login";
 
-function StudioMini({slide}:{slide:Slide}){
+function StudioMini({deck, index}: {deck: PublicPresentationConfig; index: number}){
+  const slide = previewSlide(deck, deck.slides[index]);
   if(slide.layout==="interactive")return <div className="le-studio-mini le-mini-quiz" aria-hidden="true">
     <img src={artworkUrl("spot/question")} alt=""/>
   </div>;
   if(!slide.design || !usesHandoff(slide))return null;
   return <div className="le-studio-mini" aria-hidden="true">
-    <HandoffSlide slide={slide} design={slide.design} staticFrame stepIndex={0}/>
+    <HandoffSlide slide={slide} design={slide.design}
+      ordinal={slide.designLayout === "section" ? sectionOrdinal(deck.slides, index) : undefined} staticFrame stepIndex={0}/>
   </div>
 }
 
@@ -1323,7 +1327,7 @@ export function DeckStudioView() {
                               onClick={() => selectFromOutline(s)}
                               className="le-slide-jump flex-1 text-left min-w-0"
                             >
-                              <StudioMini slide={s}/>
+                              <StudioMini deck={draft} index={globalIdx}/>
                               <div className="text-xs font-semibold text-white truncate flex items-center gap-1.5">
                                 <span className="truncate">
                                   {globalIdx + 1}. {slideTitle(s)}
@@ -1537,7 +1541,7 @@ export function DeckStudioView() {
                                   aria-current={active}
                                   className="le-slide-jump flex-1 text-left min-w-0"
                                 >
-                                  <StudioMini slide={s}/>
+                                  <StudioMini deck={draft} index={globalIdx}/>
                                   <div className="text-xs font-semibold text-white truncate flex items-center gap-1.5">
                                     <span className="truncate">
                                       {globalIdx + 1}. {slideTitle(s)}

@@ -1,0 +1,161 @@
+/* Covers and statements share the same safe area, including in narrow previews. */
+.ho-cover, .ho-statement {background:var(--yellow)}
+.ho-juicy .ho-cover, .ho-bets .ho-metric, :is(.ho-juicy,.ho-bets) .ho-section {
+  --accent:var(--y); color:white; background-color:var(--v);
+  background-image:radial-gradient(rgba(255,255,255,.13) calc(2 * var(--u)),transparent calc(2 * var(--u)));
+  background-size:1.5625cqw 1.5625cqw;
+}
+.ho-slide .ho-logo {position:absolute; left:5cqw; top:4.6cqw; height:3cqw; width:auto}
+.ho-cover-copy, .ho-metric-copy {
+  position:absolute; inset:5cqw auto 5cqw 5cqw;
+  width:51cqw; display:flex; flex-direction:column; justify-content:center;
+}
+:is(.ho-cover-copy,.ho-metric-copy,.ho-section-copy) .ho-phrase {white-space:nowrap}
+.ho-frame .ho-slide :is(.ho-cover-copy,.ho-metric-copy,.ho-section-copy) h2 {
+  font-size:calc(var(--title-size) * var(--copy-scale,1));
+}
+.ho-frame .ho-slide :is(.ho-cover-copy,.ho-metric-copy) .ho-lead {
+  font-size:calc(var(--lead-size,34) * var(--u) * var(--copy-scale,1));
+}
+.ho-frame .ho-cover-copy h2 {text-transform:uppercase; line-height:.92; letter-spacing:-.045em; margin-left:-.4cqw}
+.ho-cover .ho-cover-copy .ho-lead {margin-top:3.125cqw; max-width:45.8cqw}
+.ho-cover .ho-badge, .ho-statement .ho-badge {background:var(--ink); padding:.625cqw 1.15cqw; margin-bottom:1.25cqw}
+.ho-juicy .ho-cover .ho-badge, .ho-metric .ho-badge {background:var(--y); color:var(--ink)}
+.ho-cover:has(.ho-ribbon) .ho-cover-copy {bottom:11cqw}
+.ho-juicy .ho-cover .ho-lead {color:rgb(255 255 255 / .86)}
+.ho-bets .ho-cover:has(.ho-user-art)::before {content:""; position:absolute; inset:0 0 0 58.333%; background:var(--deep)}
+.ho-bets .ho-cover:has(.ho-logo) .ho-cover-copy {inset-block:10cqw 11cqw}
+.ho-bets .ho-cover > .ho-badge {position:absolute; left:5cqw; bottom:7.8cqw; margin:0; max-width:48cqw}
+.ho-brand .ho-cover-copy {--lead-size:32; width:46.875cqw; justify-content:flex-end; inset-block:10cqw}
+.ho-frame .ho-brand .ho-cover-copy h2 {text-transform:none; margin-left:0}
+.ho-brand .ho-cover .ho-cover-copy .ho-lead {max-width:39.58cqw; margin-top:3.65cqw}
+
+/* Centre the whole asset, including transparent margins and baked-in shadows. */
+.ho-art {position:absolute; left:55.2cqw; width:43.75cqw; top:4.1cqw; height:43.75cqw}
+.ho-art > div {position:relative; width:100%; height:100%}
+.ho-juicy .ho-art:not(.ho-user-art)::before {
+  content:""; position:absolute; inset:8.333%; background:var(--y); border-radius:50%;
+}
+.ho-juicy .ho-art:not(.ho-user-art) img {filter:drop-shadow(0 1.56cqw 2.08cqw rgb(43 29 134 / .22))}
+.ho-brand .ho-art {left:49cqw; top:2.08cqw; width:48cqw; height:48cqw}
+.ho-bets .ho-art {left:51cqw; top:5.2cqw; width:48cqw; height:46cqw}
+.ho-slide .ho-art.ho-user-art {left:auto; width:35cqw; right:3.33cqw; top:5cqw; height:calc(100% - 10cqw)}
+.ho-cover:has(.ho-ribbon) .ho-art.ho-user-art {height:calc(100% - 16cqw)}
+.ho-ribbon {
+  position:absolute; inset:46.875cqw -3.125cqw auto; display:flex; rotate:2deg;
+  font-size:2.29167cqw; font-weight:700; line-height:2; white-space:pre; overflow:hidden;
+  background:var(--y); color:var(--ink); text-transform:uppercase; letter-spacing:.02em;
+}
+.ho-bets .ho-ribbon {background:var(--ink); color:var(--y); top:48.33cqw; rotate:-2deg}
+.ho-ribbon span {flex:none}
+@media (prefers-reduced-motion:no-preference) {
+  .ho-frame:not([data-static]) .ho-ribbon.ho-up {animation-delay:1.3s}
+  .ho-frame:not([data-static]) .ho-ribbon span {animation:ho-ribbon 26s linear infinite}
+}
+@keyframes ho-ribbon {to {transform:translateX(-100%)}}
+
+/* A statement can also be a user-authored quote with a photograph. */
+.ho-frame .ho-statement .ho-cover-copy h2 {text-transform:none; margin-left:0; line-height:.98; letter-spacing:-.035em}
+.ho-statement:not(:has(.ho-art)) .ho-cover-copy {width:83.33cqw}
+.ho-statement .ho-lead {max-width:57.29cqw}
+.ho-juicy .ho-statement .ho-lead {
+  display:table; background:white; border-radius:1.67cqw; padding:1.3cqw 2.3cqw;
+  rotate:-1.5deg; box-shadow:0 1cqw 1.8cqw rgb(43 29 134 / .14);
+}
+.ho-bets .ho-statement .ho-lead {margin-top:9cqw}
+.ho-brand .ho-statement {background:var(--purple); color:white}
+.ho-brand .ho-statement .ho-badge {background:var(--y); color:var(--ink)}
+.ho-brand .ho-statement .ho-cover-copy {justify-content:center}
+.ho-brand .ho-statement .ho-accent {color:var(--y)}
+
+/* J05, B12 and Big Bets big-number. */
+.ho-metric-copy {gap:1.25cqw}
+.ho-metric-copy > * {flex:none}
+.ho-value {white-space:nowrap; color:var(--accent); line-height:.85; font-weight:700; letter-spacing:-.06em; font-variant-numeric:tabular-nums}
+.ho-juicy .ho-metric {
+  background:white radial-gradient(rgb(88 72 195 / .12) calc(2 * var(--u)),transparent calc(2 * var(--u))) 0 0 / 1.5625cqw 1.5625cqw;
+}
+.ho-juicy .ho-metric .ho-art {width:40.625cqw; height:44cqw; left:57.81cqw; top:3.65cqw}
+.ho-juicy .ho-metric .ho-art::before {inset:5.21cqw 3.6458cqw auto; aspect-ratio:1}
+.ho-juicy .ho-metric-copy {width:55cqw}
+.ho-juicy .ho-metric .ho-badge {background:var(--v); color:white}
+.ho-juicy .ho-value {margin-left:-.83cqw}
+.ho-juicy .ho-metric .ho-lead {margin-top:2.9cqw; max-width:47cqw}
+.ho-brand .ho-metric {background:var(--purple); --accent:var(--y); color:white}
+.ho-brand .ho-metric-copy {inset:4.17cqw 5cqw 7cqw; width:auto; justify-content:space-between; --lead-size:32}
+.ho-brand .ho-metric .ho-heading {max-width:67.7cqw}
+.ho-brand .ho-metric-result {display:flex; justify-content:space-between; align-items:flex-end}
+.ho-brand .ho-value {font-weight:500; width:59cqw; letter-spacing:-.05em; line-height:.8}
+.ho-brand .ho-value span {font-size:.42em; vertical-align:.9em; margin-left:.04em}
+.ho-brand .ho-metric .ho-lead {width:25cqw; translate:0 2cqw}
+.ho-bets .ho-metric-copy {width:89cqw; gap:2.2cqw}
+.ho-bets .ho-metric .ho-heading {order:1}
+.ho-bets .ho-metric-copy:has(.ho-badge) {inset-block:10cqw 7cqw}
+.ho-bets .ho-metric .ho-badge {position:absolute; top:-4cqw; left:0}
+.ho-frame .ho-bets .ho-metric h2 {max-width:61cqw; line-height:1.08; font-weight:500; letter-spacing:-.025em}
+.ho-bets .ho-metric .ho-accent {color:inherit}
+.ho-bets .ho-value {max-width:64cqw; margin-left:-.625cqw}
+.ho-bets .ho-value span {font-size:.5333em}
+.ho-bets .ho-metric .ho-lead {order:2; max-width:62cqw}
+.ho-slide .ho-sticker {
+  position:absolute; right:4cqw; top:8.54cqw; rotate:5deg; max-width:20cqw;
+  background:var(--y); color:var(--ink); border-radius:1.67cqw; box-shadow:0 1cqw 1.8cqw rgb(43 29 134 / .24);
+  padding:1.35cqw 1.875cqw; font-size:1.98cqw; font-weight:700; line-height:1.1;
+}
+
+/* Poster alternatives: J01, B01 and Big Bets cover-violet. */
+.ho-juicy .ho-poster {
+  --accent:var(--v); background:var(--yellow); color:var(--ink);
+}
+.ho-juicy .ho-poster::before {
+  content:""; position:absolute; inset:0 0 0 58.333%;
+  background:var(--deep) radial-gradient(rgb(255 255 255 / .13) calc(2 * var(--u)),transparent calc(2 * var(--u))) 0 0 / 1.5625cqw 1.5625cqw;
+}
+.ho-juicy .ho-poster .ho-art:not(.ho-user-art) {inset:4cqw 0 auto auto; width:41.67cqw; height:48.25cqw}
+.ho-juicy .ho-poster .ho-art::before {content:none}
+.ho-juicy .ho-poster:has(.ho-ribbon) .ho-art:not(.ho-user-art) {height:44cqw}
+.ho-juicy .ho-poster .ho-badge {background:var(--ink); color:white}
+.ho-juicy .ho-poster .ho-lead {color:var(--ink)}
+.ho-juicy .ho-poster .ho-accent {font-size:1.32em}
+.ho-juicy .ho-poster .ho-ribbon {background:var(--ink); color:var(--y); top:48.33cqw; rotate:-2deg}
+.ho-brand .ho-poster, .ho-bets .ho-poster {background:var(--purple); color:white; --accent:var(--y)}
+.ho-brand .ho-poster .ho-logo {left:39.58cqw; top:5.73cqw}
+.ho-brand .ho-poster .ho-cover-copy {left:39.58cqw; width:51cqw; justify-content:center; inset-block:11cqw}
+.ho-brand .ho-poster .ho-cover-copy .ho-lead {margin-top:1.56cqw}
+.ho-brand .ho-poster .ho-badge {
+  position:absolute; left:39.58cqw; bottom:5.73cqw; max-width:50cqw;
+  margin:0; padding:0; background:none; font-size:1.67cqw; letter-spacing:0;
+}
+.ho-brand .ho-poster .ho-art {inset:0 auto 0 0; width:37.25cqw; height:auto; border-radius:0}
+.ho-brand .ho-poster .ho-art:not(.ho-user-art) img {object-position:right center}
+.ho-bets .ho-poster:has(.ho-user-art)::before {content:none}
+.ho-bets .ho-poster .ho-art {inset:1.25cqw 1.25cqw 1.25cqw auto; width:46.15cqw; height:auto; overflow:hidden; border-radius:var(--radius)}
+.ho-bets .ho-poster .ho-cover-copy {width:44.8cqw}
+.ho-frame .ho-bets .ho-poster h2 {text-transform:none; margin-left:0; line-height:1; letter-spacing:-.035em}
+.ho-bets .ho-poster .ho-badge {background:var(--y); color:var(--ink); max-width:44cqw}
+
+/* Chapter dividers. J04's transparent fill preserves its stroked numeral in
+   the PPTX background. The title, label and lead stay editable. */
+.ho-section-copy {position:absolute; display:flex; flex-direction:column; justify-content:center}
+.ho-section .ho-badge {background:var(--y); color:var(--ink); padding:.625cqw 1.15cqw; margin-bottom:1.25cqw}
+.ho-section-number {position:absolute; font-weight:700; letter-spacing:-.06em; line-height:.85; color:var(--y)}
+.ho-juicy .ho-section-number {
+  left:2.083cqw; top:10.94cqw; color:transparent; -webkit-text-stroke:.3125cqw var(--y);
+}
+.ho-juicy .ho-section-copy {inset:6cqw 4.167cqw 13cqw 45.833cqw}
+.ho-juicy .ho-section .ho-lead {max-width:46.875cqw; color:rgb(255 255 255 / .86)}
+.ho-juicy .ho-section .ho-ribbon {top:45.833cqw}
+.ho-section-copy:has(.ho-lead) h2 {min-height:2em}
+.ho-bets .ho-section {background-color:var(--deep)}
+.ho-bets .ho-section-number {top:17.1875cqw; left:4.375cqw}
+.ho-bets .ho-section-copy {inset:6cqw 5cqw 6cqw 29.167cqw}
+.ho-bets .ho-section .ho-lead {max-width:52.083cqw}
+.ho-brand .ho-section {background:linear-gradient(120deg,var(--lav),#dcd6f3)}
+.ho-brand .ho-section .ho-badge {padding:.52cqw 1.04cqw; letter-spacing:0; margin-bottom:1.56cqw}
+.ho-brand .ho-section-copy {inset:2.5cqw 5cqw auto; height:19.48cqw; --lead-size:32}
+.ho-brand .ho-section-copy h2 {max-width:78.125cqw; min-height:0}
+.ho-brand .ho-section .ho-lead {max-width:57.3cqw; margin-top:2.5cqw}
+.ho-brand .ho-section-pattern {position:absolute; left:0; top:24.48cqw; width:100%; height:auto}
+.ho-frame .ho-slide .ho-section-copy .ho-lead {
+  font-size:max(1.25cqw, calc(var(--lead-size,34) * var(--u) * var(--copy-scale,1)));
+}

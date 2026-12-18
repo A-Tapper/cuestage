@@ -397,6 +397,9 @@ try {
   await editPreset(personal.data.preset.id, definition, 404);
   await editPreset(recipe.id, {...definition, script:"blocked"},400);
   await editPreset(recipe.id, {...definition,name:" ОБЛОЖКА "},409);
+  const custom = (await editPreset(recipe.id, {...definition, packId:"brand", layout:"B40"})).data.preset;
+  assert.equal(custom.layout, "B40");
+  await editPreset(recipe.id, {...definition, packId:"juicy", layout:"B40"}, 400);
   const changed = (await editPreset(recipe.id, definition)).data.preset;
   assert.equal(changed.id,recipe.id);
   assert.equal(changed.description,definition.description);
@@ -472,7 +475,40 @@ try {
     Date.now = originalNow;
   }
   assert.ok(packs.packs.some((pack) => pack.id === "brand" && pack.version));
+  for (const pack of packs.packs) {
+    for (const id of ["poster", "section"]) assert.ok(pack.layouts.some(l => l.id === id && l.description));
+  }
   await tool("cuestage_publish_local_project", { project, requestId: "test-confirm" }, true);
+  assert.deepEqual(packs.packs.map(pack => pack.originalCount), [35, 52, 51]);
+  const find = (filter, fail) => tool("cuestage_find_layouts", filter, fail);
+  const first = await find({limit: 3});
+  assert.equal(first.total, 138);
+  assert.equal(first.nextOffset, 3);
+  assert.equal((await find({offset:3,limit:1})).layouts[0].id, "J04");
+  const trends = await find({kind:"chart",packId:"bets",count:6,query:"динамика"});
+  assert.ok(trends.layouts.some(l => l.id === "line"));
+  const candidates = [...first.layouts];
+  for (let offset = first.nextOffset; offset !== null;) {
+    const page = await find({offset, limit:20});
+    candidates.push(...page.layouts);
+    offset = page.nextOffset;
+  }
+  assert.equal(new Set(candidates.map(item => item.id)).size, 138);
+  for (const item of candidates) {
+    const detail = await find({layoutId:item.id});
+    assert.equal(detail.example.designLayout, item.id);
+    assert.equal(detail.packId, item.packId);
+    assert.ok(detail.slots.every(slot => slot.label && slot.path));
+  }
+  assert.equal((await find({packId:"brand",layoutId:"B43"})).slots.filter(s=>s.type==="series").length, 4);
+  await find({packId:"brand",layoutId:"J01"}, true);
+  const ring = await find({layoutId:"B40"});
+  assert.equal(ring.packId, "brand");
+  assert.ok(ring.avoid && ring.fields.length && ring.slots.some(s => s.path === "templateValues.n7"));
+  const example = { ...ring.example, id:"original-ring", title:"Структура подключений",
+    templateValues:{n7:"40%",n8:"30%",n9:"20%",n10:"10%"} };
+  project.slides.push(example);
+  assert.ok((await tool("cuestage_check_project",{project})).issues.some(i=>i.code==="original-example"));
   const args = { project, requestId: "test-publish", confirm: true, includeNotes: true };
   await tool("cuestage_publish_local_project", {...args, project: invalid}, true);
   const publication = await tool("cuestage_publish_local_project", args);
@@ -498,6 +534,13 @@ try {
   assert.ok(version.version > 0);
   const full = (await tool("cuestage_get_deck", { deckId })).deck;
   assert.equal(full.slides[0].speakerNotes, project.slides[0].notes);
+  const original = full.slides.find(slide => slide.designLayout === "B40");
+  assert.deepEqual(original.data.templateValues, example.templateValues);
+  await tool("cuestage_update_slide", { deckId,slideId:original.id,data:{headline:"Изменённый заголовок"} });
+  const updatedRing = (await tool("cuestage_get_deck", {deckId})).deck.slides.find(s => s.id === original.id);
+  assert.deepEqual(updatedRing.data.templateValues, example.templateValues);
+  assert.equal(updatedRing.data.headline, "Изменённый заголовок");
+  await tool("cuestage_update_slide", {deckId,slideId:original.id,data:{templateValues:{bad:"value"}}}, true);
   assert.equal(full.slides[0].design, "brand");
   assert.equal(full.slides[0].designLayout, "cover");
   assert.deepEqual(full.speakers, []);
@@ -537,6 +580,8 @@ try {
     method: "PUT",
     body: { enabledPackIds: ["juicy", "bets"] },
   });
+  assert.equal((await find({})).total, 86);
+  await find({layoutId:"B40"}, true);
   await tool("cuestage_publish_local_project", { ...args, requestId: "test-disabled" }, true);
   if (packed) {
     const kit = await tool("cuestage_sync_offline_kit");

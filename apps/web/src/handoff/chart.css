@@ -1,0 +1,99 @@
+/* J23 / B39. Keep the conclusion next to the title while the graph spans both rows. */
+.ho-slide .ho-content:has(.ho-chart) {gap:2.5cqw; padding-block:6.25cqw 5.2cqw}
+.ho-chart {display:flex; flex:1; gap:1.25cqw; min-height:0; min-width:0; line-height:1.18}
+.ho-graph {flex:1; display:flex; flex-direction:column; min-height:0; min-width:0; gap:.8cqw; --paper:white}
+.ho-insight {font-size:1.72cqw; padding:1.65cqw; border-radius:1.67cqw; font-weight:var(--weight); background:var(--yellow)}
+.ho-juicy .ho-insight {rotate:-2deg; box-shadow:0 .75cqw 1.8cqw #2b1d8626}
+.ho-brand .ho-insight {display:flex; gap:.8cqw; padding:0; background:none; font-size:1.42cqw; line-height:1.35}
+.ho-brand .ho-insight::before {content:"✓"; flex:none; background:var(--v); color:white; border-radius:50%; width:1.75cqw; height:1.75cqw; text-align:center}
+.ho-brand .ho-content:has(.ho-chart) {background:transparent; padding:5cqw 4cqw}
+.ho-brand .ho-content:has(.ho-chart) .ho-accent {color:var(--v)}
+.ho-slide:not(.ho-bets) .ho-graph {padding:2.5cqw; background:white; border-radius:var(--radius)}
+:is(.ho-juicy,.ho-brand) .ho-data:has(.ho-bars:not(.ho-wide)) {display:grid; grid-template-columns:35% 1fr; grid-template-rows:auto 1fr; gap:3.3cqw}
+:is(.ho-juicy,.ho-brand) .ho-data:has(.ho-chart.ho-bars:not(.ho-wide)) .ho-heading h2 {font-size:min(var(--title-size),3.96cqw)}
+:is(.ho-juicy,.ho-brand) .ho-chart.ho-bars:not(.ho-wide) {display:contents}
+:is(.ho-juicy,.ho-brand) .ho-bars:not(.ho-wide) > .ho-graph {grid-area:1/2/3/3; padding-block:2.5cqw 5cqw}
+:is(.ho-juicy,.ho-brand) .ho-bars:not(.ho-wide) > .ho-insight {align-self:center}
+.ho-slide:not(.ho-bets) :is(.ho-wide,.ho-line) {flex-direction:column}
+.ho-slide:not(.ho-bets) :is(.ho-wide,.ho-line) > .ho-insight {rotate:0deg; padding:1cqw 2cqw}
+.ho-bets .ho-chart:not(.ho-pie) .ho-insight {width:32.4%; background:var(--v); color:white; font-size:2cqw; border-radius:var(--radius); padding:2.25cqw}
+.ho-bets .ho-data:has(.ho-chart) {background:var(--lav)}
+.ho-bets .ho-graph {--paper:var(--lav)}
+.ho-bets .ho-data:has(.ho-line,.ho-rank) {background:white}
+.ho-bets .ho-line .ho-graph {--paper:white}
+.ho-bets .ho-line, .ho-bets .ho-wide {flex-direction:column}
+.ho-bets :is(.ho-line,.ho-wide).ho-chart .ho-insight {width:100%; font-size:1.6cqw; padding:1cqw 2cqw}
+.ho-legend,.ho-legend span {display:flex; align-items:center; gap:.65cqw}
+.ho-legend {gap:1.6cqw; font-size:1.5cqw; font-weight:500}
+.ho-legend span::before,.ho-slice i {content:""; flex:none; width:1.22cqw; height:1.22cqw; background:var(--v); border-radius:.36cqw}
+.ho-legend span:nth-child(2)::before {background:var(--lil)}
+.ho-legend b {margin-left:auto; font-weight:500}
+.ho-legend b:only-child {margin-left:0; font-size:2cqw}
+.ho-plot,.ho-axis {display:flex; position:relative; text-align:center}
+.ho-plot {flex:1; min-height:0}
+.ho-column,.ho-axis span {position:relative; flex:1; min-width:0}
+.ho-axis span {padding:0 .32cqw; color:#605b70}
+.ho-column > div {display:contents}
+.ho-guide {position:absolute; width:100%; height:calc(2 * var(--u)); background:#1f1b2e24}
+.ho-column strong {position:absolute; font-weight:var(--weight); line-height:1; transform:translate(-50%,calc(-100% - .66cqw)); white-space:nowrap}
+.ho-column strong.ho-under {transform:translate(-50%,.66cqw)}
+.ho-column .ho-bar {position:absolute; transform:translateX(-50%); max-width:13cqw; border-radius:.84cqw .84cqw 0 0}
+.ho-bets .ho-column .ho-bar {border-radius:1.25cqw 1.25cqw .42cqw .42cqw}
+.ho-plot svg {position:absolute; inset:0; width:100%; height:100%}
+.ho-stroke {fill:none; stroke:var(--v); stroke-width:calc(8 * var(--u)); stroke-linejoin:round; stroke-linecap:round}
+.ho-brand .ho-stroke {stroke-width:calc(5 * var(--u))}
+.ho-stroke.ho-secondaryValue {stroke:var(--lil)}
+.ho-point {position:absolute; transform:translate(-50%,-50%); background:white; border:.29cqw solid; width:1.22cqw; height:1.22cqw; border-radius:50%}
+.ho-line strong {background:var(--paper); padding:.1em .18em; border-radius:.22em}
+.ho-rank {display:grid; flex:1; align-items:center; gap:.42cqw; font-size:1.5cqw}
+.ho-rank > div {display:flex; align-items:center; height:100%; gap:1cqw}
+.ho-rank span {flex:none; width:32%}
+.ho-rank > div > div {flex:1; min-width:0; display:flex; gap:1cqw; height:84%; max-height:4cqw; align-items:center}
+.ho-rank i {flex:none; height:100%; background:var(--lil); border-radius:.75cqw 3cqw 3cqw .75cqw; transform-origin:left}
+.ho-rank > div:nth-child(-n+3) i {background:var(--v)}
+.ho-rank > div:first-child i {background:var(--y)}
+.ho-rank strong {white-space:nowrap; font-weight:var(--weight); font-size:1.7cqw}
+@media (prefers-reduced-motion:no-preference) {
+  .ho-frame:not([data-static]) .ho-rank i {animation:ho-rank-grow 1s var(--ease) backwards}
+}
+@keyframes ho-rank-grow {from {scale:0 1}}
+
+/* J24 and Big Bets 33. The ring scales against both available dimensions. */
+.ho-disc {flex:none; width:43%; display:grid; place-items:center; container-type:size}
+.ho-ring {position:relative; width:min(86cqi,94cqb); aspect-ratio:1; container-type:inline-size; display:grid; place-items:center}
+.ho-ring i {position:absolute; inset:0; border-radius:50%; mask:radial-gradient(closest-side,transparent 58%,black 59%)}
+.ho-ring > div {width:50%; text-align:center; line-height:1.1}
+.ho-ring strong {font-weight:var(--weight); letter-spacing:-.05em; white-space:nowrap}
+.ho-ring span {display:block; font-size:4.4cqi; color:#605b70; margin-top:1.3cqi}
+.ho-key {flex:1; display:flex; flex-direction:column; justify-content:center; min-width:0}
+.ho-slice {display:flex; align-items:center; gap:1.1cqw; padding:1.22cqw 0; font-size:1.6cqw}
+.ho-slice b {margin-left:auto; font-size:1.28em; white-space:nowrap; font-weight:var(--weight)}
+.ho-key .ho-insight {margin-top:1cqw}
+.ho-bets .ho-disc {width:39%}
+.ho-bets .ho-pie {gap:5cqw}
+.ho-bets .ho-slice + .ho-slice {border-top:calc(2 * var(--u)) solid #1f1b2e24}
+.ho-bets .ho-slice i {width:2.22cqw; height:2.22cqw; border-radius:.75cqw}
+.ho-brand .ho-pie,.ho-juicy .ho-disc {background:white; border-radius:var(--radius); padding:2cqw}
+.ho-brand .ho-disc {width:56%}
+.ho-juicy .ho-data:has(.ho-pie) {background:var(--lav)}
+.ho-juicy .ho-key {gap:1cqw}
+.ho-juicy .ho-slice {background:white; border-radius:var(--radius); padding:1.85cqw 2cqw}
+.ho-juicy .ho-slice[data-major] {background:var(--y)}
+.ho-juicy .ho-slice[data-major] i {outline:calc(2 * var(--u)) solid #1f1b2e33}
+.ho-juicy .ho-slice b {order:-1; margin:0; font-size:1.55em}
+.ho-juicy .ho-slice i {order:-2}
+.ho-juicy .ho-key .ho-insight {background:var(--ink); color:white; rotate:1deg; padding:1.18cqw 1.65cqw; font-size:1.36cqw}
+.ho-pie[data-dense] .ho-key {gap:.52cqw}
+.ho-pie[data-dense] .ho-slice {padding:.83cqw 1cqw; font-size:1.35cqw}
+.ho-pie[data-dense] .ho-key:has(.ho-slice:nth-of-type(7)) .ho-slice {padding:.34cqw 1cqw; font-size:1.22cqw}
+.ho-pie[data-dense] .ho-slice b {font-size:1.18em}
+.ho-brand .ho-pie[data-dense] .ho-disc {width:40%}
+.ho-pie[data-dense] .ho-key:has(.ho-slice:nth-of-type(7)) {gap:.18cqw}
+.ho-bets .ho-pie[data-dense] .ho-slice i {width:1.3cqw; height:1.3cqw; border-radius:.4cqw}
+
+/* B40: two panels with title on the left, ring and key on the right. */
+.ho-brand .ho-data:has(.ho-pie:not([data-dense])) {display:grid; grid-template-columns:31% 1fr; align-items:stretch; padding:0; gap:1.25cqw}
+.ho-brand .ho-data:has(.ho-pie:not([data-dense])) .ho-heading {padding:6cqw 0 0 3.75cqw}
+.ho-brand .ho-data:has(.ho-pie:not([data-dense])) .ho-heading h2 {font-size:min(var(--title-size),3.72cqw)}
+.ho-brand .ho-pie:not([data-dense]) .ho-slice {font-size:1.25cqw}
+.ho-brand .ho-pie:not([data-dense]) .ho-slice b {font-size:1.1em}

@@ -1,0 +1,52 @@
+.op-entry > button {
+  display:flex; align-items:center; gap:9px; color:#5131be; background:#f2efff;
+  border-radius:12px; padding:12px 14px; font-weight:500; text-align:left;
+}
+.op-entry > button:hover {background:#e9e4ff}
+.op-entry > button span {margin-left:auto; font-size:13px; color:#6f58b2}
+.le-dialog:has(> .le-dialog-body > .op-library) {width:min(1000px,94vw); height:min(90dvh,840px)}
+.le-dialog:has(> .le-dialog-body > .op-detail) {width:min(710px,94vw)}
+.op-library .op-filter {display:grid; grid-template-columns:minmax(0,1fr) minmax(150px,30%); gap:12px; position:sticky; top:-14px; background:white; z-index:1; padding:12px 0 16px}
+.op-filter label,.op-filter select {display:flex; align-items:center; gap:9px; width:100%; border:1px solid #dedbe7; background:#faf9fd; border-radius:11px; min-height:42px; padding:0 12px}
+.op-filter svg {flex:none; color:#78708b}
+.op-filter label:focus-within {outline:2px solid #9579f5}
+.op-filter input[type=search] {background:transparent; min-width:0; width:100%; outline:none; border:none; padding:0}
+.op-grid {display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px}
+.op-grid button {text-align:left; display:flex; flex-direction:column; border:1px solid var(--edge); padding:7px 7px 12px; border-radius:14px; color:#241c36; overflow-wrap:anywhere; content-visibility:auto; contain-intrinsic-height:auto 214px}
+.op-grid button:hover {background:#f9f8fd; border-color:#bbb3d8}
+.op-grid button[aria-pressed=true] {background:#f5f2ff; border-color:var(--accent); box-shadow:0 0 0 1px var(--accent)}
+.op-grid button > span {margin:10px 5px 0; font-size:14px; font-weight:500}
+.op-grid button > small {margin:2px 5px 0; font-size:12px}
+.op-sample {position:relative; width:100%; aspect-ratio:16/9; overflow:hidden; border-radius:9px; background:#f8f7fb; pointer-events:none; user-select:none}
+.op-sample::after {content:""; position:absolute; inset:0; border:1px solid #25173c10; border-radius:inherit}
+.op-empty {padding:40px 0; text-align:center; color:#645d75}
+.op-empty button {color:var(--accent); font-weight:500}
+.op-detail {display:grid; gap:12px}
+.op-hint {padding:12px 14px; color:#564d72; background:#f5f3fc; border-radius:12px; font-size:13px}
+.op-fields {display:grid; gap:16px; text-align:left; color:#211d31; font-size:14px}
+.op-fields p {font-size:13px; line-height:1.4; color:#69627b; margin-top:4px}
+.op-field {min-width:0}
+.op-field > div {display:flex; gap:8px; align-items:center; margin-bottom:6px; min-height:24px}
+.op-field span {font-size:13px; font-weight:500; margin-right:auto; overflow-wrap:anywhere}
+.op-field small {font-size:12px; color:#6d6780; white-space:nowrap}
+.op-field small[data-over=true] {color:#a93d20}
+.op-field button {display:grid; place-items:center; width:28px; height:28px; color:#59429d; background:#f2eeff; border-radius:8px; cursor:pointer; flex:none}
+.op-field .op-text,.op-field input[inputmode=decimal] {width:100%; border-radius:9px; padding:9px 10px; resize:vertical; min-width:0}
+.op-fields .op-field p[role=alert] {color:#953b21; font-size:13px; margin:6px 0 0}
+.op-upload {display:flex; position:relative; align-items:center; justify-content:center; gap:9px; min-height:50px; border-radius:10px; border:1px dashed #bfb3e4; font-size:13px; padding:6px; color:#4f34b2; background:#f8f7ff; overflow:hidden}
+.op-upload img {width:55px; height:42px; object-fit:contain}
+.op-upload input {position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer}
+.op-upload:focus-within {outline:2px solid #9579f5}
+@media(max-width:760px) {
+  .op-grid {grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px}
+  .op-grid button {contain-intrinsic-height:auto 160px}
+  .op-library .op-filter {grid-template-columns:minmax(0,1fr); gap:8px; padding-bottom:12px}
+  .op-filter input,.op-filter select {font-size:16px}
+  .op-entry .le-dialog {margin:auto auto 0; width:100%; max-height:94dvh; border-radius:20px 20px 0 0}
+  .op-entry .le-dialog-body {padding:14px}
+  .op-entry .le-dialog > footer {padding:12px; flex-wrap:nowrap}
+  .op-entry .le-dialog > footer button {font-size:14px; padding-inline:10px}
+  .op-entry .le-dialog > header {padding:14px 14px 4px}
+  .op-entry .le-dialog > header h2 {font-size:18px}
+}
+.op-fields .op-series-help {background:#f6f4fd; border-radius:10px; padding:12px; margin:0 0 12px}

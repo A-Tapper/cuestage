@@ -1,3 +1,4 @@
+import { getOriginalSlots } from "../handoff/originals";
 import { DESIGN_IDS, DESIGN_LAYOUTS } from "@annual/shared";
 import { z } from "zod";
 import { useState } from "react";
@@ -51,11 +52,13 @@ export async function readPresets(file:File,catalog:Catalog) {
 
 export function PresetPreview({preset}:{preset:Pick<Definition,"packId"|"layout">}) {
   const {layout,packId} = preset;
+  const useItems = layout === "tiles" || layout === "list" || layout === "auto";
   const sample = demo.slides.find(s => s.kind === "story" && (
-    layout === "cover" || layout === "statement" ? s.designLayout === layout : s.items.length > 1
+    useItems ? s.items.length > 1 : s.designLayout === (layout === "statement" ? "statement" : "cover")
   ));
   if (!sample) return null;
-  const project = {...demo,design:packId,slides:[{...sample,designLayout:layout}]};
+  const title = getOriginalSlots(layout).find(field => field.key === "title")?.value ?? sample.title;
+  const project = {...demo,design:packId,slides:[{...sample,title,designLayout:layout}]};
   return <div className="ts-preview" aria-hidden="true" key={layout + packId}>
     <Preview project={project} index={0} small/>
   </div>;

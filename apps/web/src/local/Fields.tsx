@@ -1,3 +1,4 @@
+import { OriginalFields, originalFor, originalValues } from "./OriginalPicker";
 import { ChartPaste } from "./ChartPaste";
 import { useState } from "react";
 import { BarChart3, LineChart, ImagePlus, Plus, X } from "lucide-react";
@@ -24,6 +25,12 @@ export function Fields({
     s.kind === "story" &&
     (!design || !s.designLayout || s.designLayout === "auto" ? s.cards : s.designLayout === "tiles");
   const [error, setError] = useState("");
+  const item = originalFor(s.designLayout);
+  if (s.kind === "story" && item && item.packId === design) {
+    return <OriginalFields key={s.id + ":" + item.id} item={item} title={s.title} values={s.templateValues}
+      change={(key, value) => update(key === "title" ? { ...s, title:value ?? "" } :
+        { ...s, templateValues:originalValues(s.templateValues, key, value) })} />;
+  }
   function field(label: string, value: string, change: (value: string) => void, rows = 1) {
     return (
       <label className="le-field">

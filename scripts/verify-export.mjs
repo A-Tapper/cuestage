@@ -94,6 +94,17 @@ try {
     const image = copy.slides.find((slide) => slide.kind === 'image');
     if (image) image.image = canvas.toDataURL('image/png');
     else copy.slides.push({...project.blank('image'), title:'Тест изображения',image:canvas.toDataURL('image/png')});
+    if (copy.design) {
+      const original = {juicy:"J11",brand:"B43",bets:"cover-split"}[copy.design];
+      copy.slides.push({...copy.slides[0], id:"original-qa", designLayout:original,
+        title:"Проверка оригинала", templateValues: copy.design === "brand" ? {
+          series1:"20 18 21 22 24 25 29",series2:"11 15 14 17 21 22 25",
+          series3:"10 8 9 8 12 14 16",series4:"3 5 8 4 6 4 12",
+        } : {t1:"Демонстрация"} });
+      for (const layout of ['poster', 'section', 'section']) {
+        copy.slides.push({...copy.slides[0], id:'template-'+copy.slides.length, designLayout:layout});
+      }
+    }
     const deck = shared.toStudioDeck(copy, true, false);
     deck.stageKey = 'PRIVATE_STAGE_MARKER';
     deck.directorPin = 'PRIVATE_DIRECTOR_MARKER';
@@ -148,6 +159,34 @@ try {
   await cdp("Input.dispatchKeyEvent", { type: "keyUp", code: "ArrowRight", key: "ArrowRight" });
   assert.notEqual(await run("document.querySelector('#frame').innerHTML"), quiz);
   await screenshot("html-answer.png");
+  if (process.env.CUESTAGE_EXPORT_DESIGN !== "classic") {
+    const original = await run(`(async () => {
+      const picker = document.querySelector('#pick');
+      picker.value = Array.from(picker.options).at(-4).value;
+      picker.dispatchEvent(new Event('change'));
+      const slide = document.querySelector('#frame .ho-master');
+      await Promise.all(Array.from(slide.querySelectorAll('img:not([hidden])'), img => img.decode()));
+      return { id:slide.dataset.original, text:slide.textContent, width:slide.getBoundingClientRect().width };
+    })()`);
+    assert.ok(["J11","B43","cover-split"].includes(original.id));
+    assert.match(original.text, /Проверка оригинала/i);
+    assert.ok(original.width > 1000 && original.width <= 1281);
+    await screenshot("html-original.png");
+    const layouts = await run(`(async () => {
+      const select = document.querySelector('#pick');
+      const frame = document.querySelector('#frame');
+      const result = [];
+      for (const option of Array.from(select.options).slice(-3)) {
+        select.value = option.value;
+        select.dispatchEvent(new Event('change'));
+        await Promise.all(Array.from(frame.querySelectorAll('img'), img => img.decode()));
+        const number = frame.querySelector('.ho-section-number, .ho-section .ho-badge');
+        result.push(number?.textContent.match(/[0-9]+/)?.[0] ?? (frame.querySelector('.ho-poster') ? 'poster' : 'missing'));
+      }
+      return result;
+    })()`);
+    assert.deepEqual(layouts, ["poster", "01", "02"]);
+  }
   assert(!requests.some((url) => /^https?:/.test(url)));
   socket.close();
   console.log(`Export verified for ${expected} frames in ${output}`);

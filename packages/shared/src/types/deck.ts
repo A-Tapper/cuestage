@@ -73,6 +73,7 @@ export interface ChapterDividerData {
 }
 
 export interface HeroOverviewData {
+  templateValues?: Record<string, string>;
   quizCorrectIndex?: number | null;
   badge: string;
   headline: string;
@@ -393,6 +394,7 @@ export interface PresentationConfig {
 export type PublicPresentationConfig = Omit<PresentationConfig, "directorPin">;
 
 export interface DeckSummary {
+  firstSlideLayout?: Slide["designLayout"];
   firstSlideDesign?: import("../framework/designPacks.js").DesignId;
   id: string;
   title: string;

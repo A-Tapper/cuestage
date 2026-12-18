@@ -62,7 +62,7 @@ export function LiveStage({ config, state, design = "bets", joinUrl, leaderboard
             <h3>Участвуйте с телефона</h3>
             <QRCodeSVG value={joinUrl} size={260} level="M" fgColor="#1f1b2e" title="Войти по QR-коду" />
             <span>{joinUrl.replace(/^https?:\/\//, "")}</span>
-          </div> : <img src={artworkUrl("spot/question")} alt="" />}
+          </div> : <img src={artworkUrl(design === "juicy" ? "illus/rehearsal" : "spot/question")} alt="" />}
       </aside>
     </div>
   </div>;

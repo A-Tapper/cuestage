@@ -867,6 +867,8 @@ export async function startPresentationServer(options: ServerOptions = {}) {
         : sanitizeCueStageSlide(
             {
               layout: targetLayout,
+              design: body.design ?? current.design,
+              designLayout: body.designLayout ?? current.designLayout,
               speakerNotes: body.speakerNotes !== undefined ? body.speakerNotes : current.speakerNotes,
               data: mergedData
             },
@@ -888,6 +890,10 @@ export async function startPresentationServer(options: ServerOptions = {}) {
       candidate.designLayout = body.designLayout === null || body.design === null
         ? undefined : body.designLayout ?? current.designLayout;
 
+      if (candidate.layout === "hero" && (body.design === null || body.designLayout === null ||
+          (current.designLayout !== candidate.designLayout && !Object.hasOwn(body.data ?? {}, "templateValues")))) {
+        delete candidate.data.templateValues;
+      }
       const res = deckStore.patchSlide(req.params.deckId, req.params.slideId, candidate, login);
       if (!res.ok) {
         return reply.code(400).send({ error: res.message });

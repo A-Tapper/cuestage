@@ -1,0 +1,149 @@
+.ho-story.ho-dense {gap:2.4cqw}
+.ho-story .ho-side {flex:none; width:31%; position:relative}
+.ho-story .ho-side img {position:absolute; inset:0}
+.ho-story .ho-side:not(.ho-user-art) img {height:110%; top:-6%}
+.ho-story .ho-rows, .ho-story .ho-tiles {
+  --fit:1;
+  --em:calc(var(--fit) * var(--u));
+  flex:1; min-width:0; display:grid; grid-auto-rows:minmax(0,1fr);
+  gap:var(--gap); position:relative;
+}
+.ho-story .ho-item {
+  --tag-bg:var(--v); --tag-text:white;
+  display:flex; flex-direction:column; align-items:flex-start; min-height:0; min-width:0;
+  border-radius:var(--radius); padding:calc(40 * var(--em)) calc(44 * var(--em));
+  gap:calc(26 * var(--em)); background:white; color:var(--ink);
+}
+.ho-story .ho-tag {
+  flex:none; display:inline-flex; align-items:center; justify-content:center; max-width:100%;
+  background:var(--tag-bg); color:var(--tag-text); font-weight:700; font-size:calc(30 * var(--em));
+  min-width:calc(64 * var(--em)); min-height:calc(64 * var(--em)); border-radius:5cqw;
+  line-height:1.1; padding:calc(8 * var(--em)) calc(12 * var(--em));
+}
+.ho-story .ho-long-tag {font-size:calc(24 * var(--em)); min-height:calc(46 * var(--em)); padding-inline:calc(20 * var(--em))}
+.ho-story .ho-item-copy {min-width:0; max-width:100%}
+.ho-frame .ho-story h3 {
+  font-size:calc(46 * var(--em)); line-height:1.05; font-weight:var(--weight);
+  letter-spacing:-.02em; text-wrap:pretty;
+}
+.ho-frame .ho-story .ho-item p {font-size:calc(30 * var(--em)); line-height:1.35; margin-top:calc(16 * var(--em))}
+.ho-story .ho-item strong {
+  display:block; font-size:calc(76 * var(--em)); line-height:1; letter-spacing:-.045em;
+  margin-bottom:calc(16 * var(--em)); font-weight:700;
+}
+
+/* J03 and Big Bets agendas */
+.ho-story .ho-rows {gap:1.04cqw; align-self:center; height:100%}
+.ho-rows .ho-item {
+  flex-direction:row; align-items:center; border-radius:1.875cqw;
+  padding:0 calc(40 * var(--em)); gap:calc(32 * var(--em));
+}
+.ho-rows .ho-tag {min-width:calc(68 * var(--em)); min-height:calc(68 * var(--em)); max-width:25%}
+.ho-frame .ho-rows .ho-item h3 {font-size:calc(42 * var(--em))}
+.ho-frame .ho-story .ho-rows p {font-size:calc(27 * var(--em)); margin-top:calc(6 * var(--em))}
+.ho-story .ho-rows strong {font-size:calc(36 * var(--em)); margin-bottom:calc(6 * var(--em))}
+.ho-story .ho-rows .ho-row-icon {
+  flex:none; margin-left:auto; height:100%; width:calc(150 * var(--em));
+  filter:drop-shadow(0 .72cqw 1.04cqw rgba(43,29,134,.16));
+}
+.ho-frame .ho-juicy .ho-rows h3 {font-size:calc(44 * var(--em))}
+.ho-juicy .ho-story:not(.ho-quiz) {background:var(--lav)}
+.ho-juicy .ho-quiz .ho-item {border-radius:6cqw; color:var(--deep)}
+.ho-juicy .ho-quiz .ho-tag {border-radius:.62cqw; background:var(--lav); color:var(--deep)}
+.ho-check, .ho-arrow {width:calc(52 * var(--em)); height:calc(52 * var(--em)); flex:none; color:var(--v)}
+.ho-check {margin-left:auto}
+
+.ho-juicy .ho-story.ho-quiz {
+  --accent:var(--y); color:white; background-color:var(--deep);
+  background-image:radial-gradient(rgb(255 255 255 / .13) calc(2 * var(--u)),transparent calc(2 * var(--u)));
+  background-size:1.5625cqw 1.5625cqw;
+}
+.ho-juicy .ho-quiz .ho-badge {color:var(--ink); background:var(--y)}
+
+/* J10 illustrated cards */
+.ho-juicy .ho-tiles[data-windows] .ho-item {
+  background:white; color:var(--ink); padding:calc(28 * var(--em));
+}
+.ho-window {flex:1; width:100%; min-height:0; border-radius:1.46cqw; background:var(--y); position:relative}
+.ho-window .ho-tag {position:absolute; top:-.5cqw; left:-.5cqw}
+.ho-window img {position:absolute; inset:-4% 0 auto; filter:drop-shadow(0 .7cqw 1cqw rgb(43 29 134 / .16))}
+.ho-item:nth-child(2) .ho-window {background:var(--lil)}
+.ho-item:nth-child(3) .ho-window {background:var(--deep)}
+.ho-item:nth-child(4) .ho-window {background:var(--lav)}
+.ho-on .ho-window {background:white}
+
+/* J11/J12 and Big Bets tiles, including the five-part bento */
+.ho-juicy .ho-tiles .ho-tag {background:var(--ink); color:var(--y)}
+.ho-juicy .ho-tiles:not([data-windows]) .ho-item:first-child,
+.ho-bets .ho-tiles .ho-item:last-child:not(:only-child),
+.ho-brand .ho-tiles .ho-item:last-child:nth-child(2) {
+  background:var(--purple); color:white;
+}
+.ho-juicy .ho-tiles:not([data-windows]) .ho-item:first-child .ho-tag,
+.ho-bets .ho-tiles .ho-item:last-child:not(:only-child) .ho-tag {
+  background:var(--y); color:var(--ink);
+}
+.ho-bets .ho-tiles:not(:has(.ho-on)) .ho-item:nth-child(2):nth-last-child(2) {background:var(--yellow); --tag-bg:var(--ink); --tag-text:var(--y)}
+.ho-tiles[data-five] .ho-item {grid-column:span 2}
+.ho-tiles[data-five] .ho-item:nth-child(n+4) {grid-column:span 3}
+.ho-story .ho-tiles[data-banner] {grid-template-rows:minmax(0,2fr) minmax(0,3fr)}
+.ho-tiles[data-banner] .ho-item:first-child {
+  grid-column:1/-1; flex-direction:row; align-items:center;
+}
+.ho-tiles[data-banner]:not(:has(.ho-on)) .ho-item:first-child {
+  background:var(--yellow); --tag-bg:var(--ink); --tag-text:var(--y);
+}
+.ho-frame .ho-tiles:has(> :nth-child(4)) h3 {font-size:calc(39 * var(--em))}
+.ho-frame .ho-story .ho-tiles:has(> :nth-child(4)) p {font-size:calc(26 * var(--em))}
+.ho-dense .ho-tiles .ho-item {padding:calc(26 * var(--em)) calc(32 * var(--em)); gap:calc(16 * var(--em))}
+.ho-frame .ho-dense .ho-item h3 {font-size:calc(36 * var(--em))}
+.ho-dense .ho-tiles .ho-item strong {font-size:calc(58 * var(--em))}
+.ho-dense .ho-item .ho-tag {min-width:calc(54 * var(--em)); min-height:calc(54 * var(--em)); font-size:calc(24 * var(--em))}
+
+.ho-frame .ho-story .ho-tiles[data-short] h3 {font-size:calc(54 * var(--em))}
+.ho-frame .ho-story .ho-tiles[data-short]:has(> :nth-child(4)) h3 {font-size:calc(44 * var(--em))}
+.ho-tiles[data-short] {align-self:center; height:100%}
+.ho-tiles[data-short] .ho-item-copy {margin-top:calc(18 * var(--em))}
+.ho-tiles[data-short] .ho-tag:not(.ho-long-tag) {
+  min-height:calc(80 * var(--em)); min-width:calc(80 * var(--em)); font-size:calc(36 * var(--em));
+}
+
+/* Paired labels with short values */
+.ho-pair .ho-item-copy {margin-block:auto}
+.ho-frame .ho-story .ho-pair h3 {font-size:calc(50 * var(--em))}
+.ho-pair h3 span {display:block; margin-top:1.4cqw; letter-spacing:-.04em; line-height:1}
+.ho-vs {
+  position:absolute; top:50%; left:50%; translate:-50% -50%; rotate:-10deg;
+  display:grid; place-items:center; width:6.77cqw; height:6.77cqw; border-radius:50%;
+  font-size:2.7cqw; font-weight:700; line-height:1;
+  background:var(--y); color:var(--ink); box-shadow:0 .83cqw 1.56cqw rgba(43,29,134,.22);
+}
+.ho-juicy .ho-pair:nth-child(2) {padding-left:4.2cqw}
+
+/* B04 plan, B07 open columns and B10 comparison */
+.ho-brand .ho-story.ho-plan {flex-direction:row; background:white; gap:3cqw; padding:0}
+.ho-brand .ho-plan .ho-heading {width:39%; padding:5cqw 0 0 4.17cqw}
+.ho-brand .ho-plan .ho-main {background:var(--page); padding:3.6cqw 3cqw; border-radius:var(--radius)}
+.ho-brand .ho-story:not(.ho-quiz) .ho-rows .ho-item {background:transparent; padding-inline:1cqw}
+.ho-frame .ho-brand .ho-rows h3 {font-size:calc(36 * var(--em)); line-height:1.15}
+.ho-brand .ho-story:not(.ho-combo):has(.ho-tiles > :nth-child(3)) {background:var(--page)}
+.ho-brand .ho-tiles:has(> :nth-child(4)) .ho-item {background:transparent; padding-inline:1cqw}
+.ho-brand .ho-tiles .ho-tag {background:transparent; color:var(--v); font-weight:500; justify-content:flex-start}
+.ho-brand .ho-tiles .ho-item:last-child:nth-child(2) .ho-tag {color:white}
+.ho-brand .ho-combo .ho-accent {color:var(--v)}
+
+/* B13. Three cards on the light sheet. */
+.ho-brand .ho-tiles[data-trio]:not(:has(.ho-on)) .ho-item:first-child {background:var(--yellow)}
+.ho-brand .ho-tiles[data-trio] .ho-item:nth-child(2) {background:var(--purple); color:white}
+.ho-brand .ho-tiles[data-trio] .ho-item:nth-child(2) .ho-tag {color:white}
+.ho-brand .ho-tiles[data-trio] .ho-item:first-child .ho-tag {color:var(--ink)}
+.ho-brand .ho-tiles .ho-item .ho-tag:not(.ho-long-tag) {
+  font-size:calc(70 * var(--em)); letter-spacing:-.045em; padding:0;
+}
+.ho-brand .ho-tiles[data-trio] .ho-item-copy {margin-top:calc(32 * var(--em))}
+.ho-brand .ho-story:has(.ho-tiles[data-trio]) .ho-accent {color:var(--v)}
+
+/* The cue always wins over a static colour assignment. */
+.ho-slide .ho-story .ho-main .ho-item:is(.ho-on,[data-focus]) {background:var(--yellow); color:var(--ink)}
+.ho-slide .ho-story .ho-main .ho-item:is(.ho-on,[data-focus]) .ho-tag {background:var(--ink); color:var(--y); justify-content:center; padding-inline:calc(12 * var(--em))}
+.ho-brand .ho-story .ho-main .ho-tiles .ho-item.ho-on .ho-tag:not(.ho-long-tag) {background:none; color:var(--ink); padding:0; justify-content:flex-start}

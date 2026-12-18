@@ -1,3 +1,4 @@
+import { getOriginalLayout, ORIGINAL_BINDINGS, originalValuesError } from "./designPacks.js";
 import { ALL_QUIZ_GROUPS_ID, getQuizGroupMeta } from "../types/interactive.js";
 import { getSlideGuardrailWarnings } from "./archetypes.js";
 import type { PublicPresentationConfig } from "../types/deck.js";
@@ -44,6 +45,19 @@ export function checkPresentation(deck: PublicPresentationConfig): PresentationI
     ids.add(slide.id);
     try {
       const data = slide.data;
+      const original = getOriginalLayout(slide.designLayout);
+      if (original && slide.layout === "hero") {
+        const edits = slide.data.templateValues ?? {};
+        const problem = originalValuesError(slide.design, original.id, slide.data.quizCorrectIndex === undefined, edits);
+        if (problem) error("original-layout", problem);
+        const missing = ORIGINAL_BINDINGS[original.id].keys.filter(key => key !== "title" &&
+          !key.startsWith("img") && !Object.hasOwn(edits, key) &&
+          !(original.id === "B43" && edits.series1 && /^n(?:[6-9]|1[01])$/.test(key)));
+        if (missing.length) issue("original-example", "В макете " + original.id + " остались примеры. Проверьте поля " +
+          missing.slice(0, 6).join(", ") + (missing.length > 6 ? "…" : "."));
+        if (Object.entries(edits).some(([k,v]) => k.startsWith("img") && brokenImage(v)))
+          error("image-format", "Замените повреждённую иллюстрацию в макете.");
+      }
       if ((slide.layout === "hero" || slide.layout === "media") && brokenImage(slide.data.imageUrl)) {
         error("image-format", "Изображение повреждено или не соответствует формату. Замените его.");
       }

@@ -1,0 +1,15 @@
+.ho-master {
+  position:absolute; left:0; top:0; width:1920px; height:1080px; overflow:hidden;
+  transform-origin:0 0; text-align:left; isolation:isolate;
+}
+.ho-frame[data-static] .ho-master *, .ho-frame[data-static] .ho-master *::after,
+.ho-frame[data-static] .ho-master *::before {animation:none!important;transition:none!important}
+.ho-master .slide.active polyline.draw {stroke-dasharray:none;stroke-dashoffset:0}
+.ho-frame:not([data-static]) .ho-master .slide.active polyline.draw {
+  animation:ho-draw 1.15s ease-out var(--d,0s) backwards;
+}
+.ho-master [data-step] {transition:opacity .35s,transform .35s,filter .35s}
+.ho-master img[hidden] {display:none!important}
+@media(prefers-reduced-motion:reduce){
+  .ho-frame .ho-master * {animation:none!important;transition:none!important}
+}

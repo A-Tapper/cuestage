@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
-import type { PublicPresentationConfig } from "@annual/shared";
+import { getOriginalLayout, type PublicPresentationConfig } from "@annual/shared";
 import { ExportFrame, framesFor } from "./ExportFrame";
 import { captureStyles, frameImage, height, prepareMarkup, width } from "./capture";
 import { htmlWriter } from "./html";
@@ -28,7 +28,8 @@ export async function exportPresentation(
   includeSteps = true,
   editableText = true,
 ): Promise<void> {
-  const frames = framesFor(deck).filter(frame => format === "html" || includeSteps || frame.step === 0);
+  const frames = framesFor(deck).filter(frame => format === "html" || includeSteps ||
+    frame.step === (getOriginalLayout(deck.slides[frame.slideIndex].designLayout) ? frame.maxStep : 0));
   if (!frames.length) throw new Error("Добавьте хотя бы один слайд для экспорта.");
   onProgress?.(0);
 

@@ -49,3 +49,7 @@
 @media (prefers-reduced-motion:no-preference) {
   .live-answer i {transition:width .36s ease}
 }
+.live-juicy .live-answer {border-radius:4.5cqw}
+.live-brand .live-answer:not([data-winner="true"]) {color:#333}
+.live-juicy .live-answer:not([data-winner="true"]) {color:#2b1d86}
+.live-slide aside > img {display:block; width:100%; max-height:35cqw; object-fit:contain}

@@ -55,7 +55,9 @@ import { message, useTeam } from "../team/api";
 import { type DesignId } from "@annual/shared";
 import { Logo } from "../team/Logo";
 import { ReviewDialog } from "./ReviewDialog";
-import { StylePicker, supportsLayout } from "./StylePicker";
+import { sectionOrdinal } from "../handoff/HandoffParts";
+import { originalFor } from "./OriginalPicker";
+import { StylePicker, supportsLayout, confirmSlotReset } from "./StylePicker";
 import { ExportButton, SendButton } from "./FileActions";
 import { Link, useNavigate } from "react-router-dom";
 import "./local.css";
@@ -215,7 +217,11 @@ export default function LocalEditor() {
   }, [menu]);
 
   function commit(next: Project, id = selected) {
-    const imageSize = next.slides.reduce((sum, s) => sum + ("image" in s && s.image ? s.image.length : 0), 0);
+    const imageSize = next.slides.reduce((sum, s) => {
+      const slots = s.kind === "story" ? Object.values(s.templateValues ?? {}) : [];
+      return sum + ("image" in s && s.image ? s.image.length : 0) +
+        slots.reduce((total, value) => total + (value.startsWith("data:image/") ? value.length : 0), 0);
+    }, 0);
     if (imageSize > 90 * 1024 ** 2) {
       setNotice("Слишком много изображений. Уменьшите размер файлов перед добавлением.");
       return;
@@ -243,7 +249,7 @@ export default function LocalEditor() {
     setMenu("");
   }
   function edit(next: Page) {
-    if (next.kind === "story" && next.cards && next.items.filter((x) => x.trim()).length < 2) {
+    if (next.kind === "story" && !originalFor(next.designLayout) && next.cards && next.items.filter((x) => x.trim()).length < 2) {
       next = { ...next, cards: false };
     }
     if (
@@ -770,18 +776,30 @@ export default function LocalEditor() {
           {tab === "Стиль" && (
             <StylePicker
               slide={slide}
+              ordinal={sectionOrdinal(slides, index)}
               scope="local"
+              localStory={page.kind === "story" ? page.title : undefined}
               update={({ design, theme, layout }) => {
                 if (design === project.design && (!theme || theme === project.theme) &&
                   (!layout || layout === (page.kind === "story" && page.designLayout || "auto"))) return;
-                commit({
-                  ...project,
-                  design,
-                  theme: theme ?? project.theme,
-                  slides: layout
-                    ? slides.map((s) => (s.id === selected ? { ...s, designLayout: layout } : s))
-                    : slides,
+                const chosen = originalFor(layout);
+                if (chosen && (chosen.packId !== design || page.kind !== "story")) return;
+                let reset = false;
+                const changed = slides.map((s): Page => {
+                  const old = originalFor(s.designLayout);
+                  const target = s.id === selected && layout ? layout :
+                    old && old.packId !== design ? "auto" : s.designLayout;
+                  if (target === s.designLayout) return s;
+                  const next = { ...s, designLayout:target };
+                  if (next.kind === "story" && next.templateValues) {
+                    reset = true;
+                    delete next.templateValues;
+                  }
+                  return next;
                 });
+                if (reset && !confirmSlotReset()) return;
+                commit({ ...project, design, theme:theme ?? project.theme, slides:changed });
+                if (chosen) setTab("Слайд");
               }}
             />
           )}

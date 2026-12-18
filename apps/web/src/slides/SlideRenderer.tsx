@@ -1,5 +1,6 @@
 import { AnimatePresence, motion } from "framer-motion";
 import type { CanvasElement, PresentationSnapshot, PublicPresentationConfig, Slide } from "@annual/shared";
+import { sectionOrdinal } from "../handoff/HandoffParts";
 import { HandoffSlide, usesHandoff } from "../handoff/HandoffSlide";
 import { AnchorLayout } from "./layouts/AnchorLayout";
 import { BentoLayout } from "./layouts/BentoLayout";
@@ -120,7 +121,9 @@ export function SlideRenderer({
   if (slide.design && usesHandoff(slide)) {
     const product = deck.products.find((p) => p.id === slide.productId);
     return <HandoffSlide key={slide.id} slide={slide} design={slide.design} stepIndex={stepIndex}
-      product={product} staticFrame={!animate} />;
+      ordinal={slide.designLayout === "section" ? sectionOrdinal(deck.slides, overrideSlide
+        ? deck.slides.findIndex(s => s.id === slide.id) : snapshot.currentSlideIndex) : undefined}
+      product={product} staticFrame={!animate} showAllSteps={!animate && !overrideSlide && overrideStepIndex === undefined} />;
   }
 
   return (

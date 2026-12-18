@@ -10,6 +10,8 @@ Only the files below are installed. Do not publish the generated directory.
 import argparse
 import base64
 import binascii
+import subprocess
+import sys
 import re
 from pathlib import Path
 
@@ -18,6 +20,15 @@ DEFAULT_OUTPUT = Path(__file__).resolve().parents[1] / "apps/web/public/brand"
 # Source paths are relative to ai-for-managers/design-system/kit/src/assets.
 # The logo comes from t-mobile-disrupt/template/design-system/assets.
 ILLUSTRATIONS = {
+    "3d/gift-apps.webp": "3d/gift-apps.webp",
+    "3d/sim-zero.webp": "3d/sim-zero.webp",
+    "illus/hunter.webp": "illus/hunter.webp",
+    "illus/day.webp": "illus/day.webp",
+    "illus/inbox.webp": "illus/inbox.webp",
+    "illus/guides.webp": "illus/guides.webp",
+    "pattern-light.svg": "pattern-light.svg",
+    "pattern-raster.webp": "pattern.webp",
+    "logo-violet.png": "logo-violet.png",
     "3d/shields.webp": "3d/shields.webp",
     "3d/sim-infinity.webp": "3d/sim-infinity.webp",
     "illus/portrait.webp": "illus/portrait.webp",
@@ -59,10 +70,17 @@ def main() -> None:
     parser.add_argument("bets", type=Path, help="t-mobile-disrupt/template/design-system")
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT,
                         help="Целевая папка, по умолчанию apps/web/public/brand")
+    parser.add_argument("--assets-only", action="store_true", help="Импортировать только шрифты и иллюстрации")
     args = parser.parse_args()
     try:
         # Check all inputs before writing any files. Leave unrelated files untouched.
         assets = collect(args.course, args.bets)
+        if not args.assets_only:
+            scripts = Path(__file__).resolve().parent
+            subprocess.run([sys.executable, scripts / "import-originals.py", args.course, args.bets,
+                            "--output", args.output], check=True)
+            subprocess.run([sys.executable, scripts / "update-original-bindings.py",
+                            args.output / "originals/catalog.json", "--check"], check=True)
         for name, content in assets.items():
             path = args.output / name
             path.parent.mkdir(parents=True, exist_ok=True)
