@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { DESIGN_PACKS, type DesignId, type Slide } from "@annual/shared";
+import { getOriginalLayout, originalValuesError, DESIGN_PACKS, type DesignId, type Slide } from "@annual/shared";
 import type { FastifyInstance } from "fastify";
 import type { AppDatabase } from "../db/database.js";
 import { z } from "zod";
@@ -58,17 +58,21 @@ export class DesignRegistry {
   }
 
   validateChanges(slides: Slide[], oldSlides: Slide[] = []): string | undefined {
-    if (!this.teamMode) return;
     const enabled = this.enabledPackIds();
     const existing = new Map(oldSlides.map((slide) => [slide.id, slide]));
     for (const slide of slides) {
       if (!slide || typeof slide !== "object") return "Некорректный слайд";
+      const templateError = originalValuesError(slide.design, slide.designLayout,
+        slide.layout === "hero" && slide.data?.quizCorrectIndex === undefined,
+        slide.layout === "hero" ? slide.data?.templateValues : undefined);
+      if (templateError) return templateError;
+      if (!this.teamMode) continue;
       const old = existing.get(slide.id);
       if (old && slide.design === old.design && slide.designLayout === old.designLayout) continue;
       if (slide.design === undefined && slide.designLayout === undefined) continue;
       const pack = DESIGN_PACKS.find(({ id }) => id === slide.design);
       if (!pack || !enabled.includes(pack.id)) return "Этот пакет оформления недоступен команде";
-      if (slide.designLayout !== undefined && !pack.layouts.some(({ id }) => id === slide.designLayout)) {
+      if (slide.designLayout !== undefined && !getOriginalLayout(slide.designLayout) && !pack.layouts.some(({ id }) => id === slide.designLayout)) {
         return "Этот макет отсутствует в пакете оформления";
       }
     }

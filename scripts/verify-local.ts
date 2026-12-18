@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { sectionOrdinal } from "../apps/web/src/handoff/HandoffParts.tsx";
 import { previewSlide } from "../apps/web/src/handoff/previewSlide.ts";
-import { DESIGN_PACKS, checkPresentation, toStudioDeck } from "@annual/shared";
+import { ORIGINAL_LAYOUTS, ORIGINAL_BINDINGS, DESIGN_PACKS, checkPresentation, toStudioDeck } from "@annual/shared";
 import {
   blank,
   demo,
@@ -94,6 +94,36 @@ for (const {id, layouts} of DESIGN_PACKS) {
   const quiz = previewSlide(deck, deck.slides[4]);
   assert.equal(deck.slides[4].layout, "interactive");
   assert(quiz.layout === "hero" && quiz.data.highlights.length === question.choices.length);
+}
+assert.equal(new Set(ORIGINAL_LAYOUTS.map(l => l.id)).size, 138);
+assert.deepEqual(DESIGN_PACKS.map(p => p.originals.length), [35, 52, 51]);
+assert.deepEqual(Object.keys(ORIGINAL_BINDINGS).sort(), ORIGINAL_LAYOUTS.map(l=>l.id).sort());
+for (const layout of ORIGINAL_LAYOUTS) {
+  const binding = ORIGINAL_BINDINGS[layout.id];
+  assert(layout.description && layout.avoid && layout.visual && layout.fields.length);
+  assert.equal(binding.labels.length, binding.keys.length);
+  assert.equal(binding.keys.length, new Set(binding.keys).size);
+  const source = {
+    ...story, items: [], body: "", designLayout: layout.id,
+    templateValues: Object.fromEntries(binding.keys.filter(k => k !== "title").map(k => [
+      k, k.startsWith("img") ? "" : k.startsWith("series") ? "1 ".repeat(layout.maxItems).trim() : "25",
+    ])),
+  };
+  const project = projectSchema.parse({...p, design:layout.packId, slides:[source]});
+  const slide = toStudioDeck(project).slides[0];
+  assert.equal(slide.designLayout, layout.id);
+  assert(slide.layout === "hero");
+  assert.deepEqual(slide.data.templateValues, source.templateValues);
+  assert.equal(getSlideMaxStep(slide), binding.steps);
+  assert.equal(steps(source), binding.steps);
+  assert(!projectSchema.safeParse({...project, design: layout.packId === "bets" ? "juicy" : "bets"}).success);
+  assert(!projectSchema.safeParse({...project, slides:[{ ...source,templateValues:{bad:"x"} }]}).success);
+}
+for (const [designLayout, templateValues] of [
+  ["B43", {series1:"1 2 3 4 5 6 7"}], ["B52", {img1:"https://example.org/test.png"}],
+  ["B01", {title:"Неверный ключ"}], ["cover", {t1:"Текст"}],
+]) {
+  assert(!projectSchema.safeParse({...p, design:"brand", slides:[{...story,designLayout,templateValues}]}).success);
 }
 const preflightDeck = toStudioDeck(structuredClone(demo), true, false);
 assert.deepEqual(checkPresentation(preflightDeck).filter(i => i.severity === "error"), []);

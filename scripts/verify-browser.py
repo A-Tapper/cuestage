@@ -314,6 +314,25 @@ def check_team(browser, base, entry):
     product.locator(".le-panel button").filter(has_text="Big Bets").first.click()
     product.locator(".le-stage .ho-bets .ho-poster").wait_for()
     check_art(product, ".le-stage")
+    # Keep the poster and exercise the full authoring path on the closing slide.
+    product.locator(".le-thumbs button").nth(5).click()
+    if not product.locator(".op-entry button").count():
+        click(product, "Стиль")
+    product.locator(".op-entry button").click()
+    assert product.locator(".op-grid button").count() == 51
+    product.get_by_label("Поиск макетов").fill("thanks")
+    product.locator('.op-grid button[data-original="thanks"]').click()
+    click(product, "Выбрать макет")
+    product.locator(".op-fields").get_by_label("Подзаголовок", exact=True).fill("Обсудим результаты")
+    product.locator('.le-stage [data-original="thanks"]').get_by_text("Обсудим результаты", exact=False).first.wait_for()
+    product.locator('.le-stage [data-original="thanks"]').evaluate("""async slide => {
+      await document.fonts.ready
+      const title = slide.querySelector('[data-field="title"]').getBoundingClientRect()
+      const label = slide.querySelector('[data-field="t3"]').getBoundingClientRect()
+      if (title.bottom > label.top + 1) throw Error("Title overlaps caption")
+    }""")
+    capture(product, "03-original")
+    product.locator(".le-thumbs button").first.click()
     product.locator(".le-send").click()
     click(product, "Отправить в Studio")
     product.wait_for_url("**/studio/*")
@@ -324,6 +343,7 @@ def check_team(browser, base, entry):
     assert not result["meta"]["isPublic"]
     assert len(result["deck"]["quizzes"]) == 1
     assert result["deck"]["slides"][0]["designLayout"] == "poster"
+    assert result["deck"]["slides"][5]["data"]["templateValues"]["t3"] == "Обсудим результаты"
     product.locator(".le-studio-mini .ho-poster").first.wait_for(state="attached")
     product.locator(".le-studio-mini .ho-quiz").first.wait_for(state="attached")
     for slide in result["deck"]["slides"]:
@@ -352,7 +372,8 @@ def check_team(browser, base, entry):
     assert viewer_link.get_attribute("href") == base + "/join/" + deck_id
     product.keyboard.press("Escape")
     guest = create_page(browser, mobile=True)
-    stage = create_page(browser)
+    stage = browser.new_page(viewport={"width":1512, "height":982}, device_scale_factor=2, reduced_motion="reduce")
+    stage.set_default_timeout(10000)
     stage.goto(base + "/stage/" + deck_id)
     guest.goto(base + "/join/" + deck_id, wait_until="networkidle")
     guest.set_viewport_size({"width": 354, "height": 740})
@@ -365,6 +386,29 @@ def check_team(browser, base, entry):
     guest.locator(".aud-reactions button").first.click()
     stage.locator(".reaction-float").first.wait_for()
     capture(guest, "06-ready")
+    # The stage preloads slides behind a welcome overlay until the presenter opens the curtain.
+    stage.locator(".show-welcome").wait_for()
+    click(product, "Показать")
+    stage.locator(".show-welcome").wait_for(state="detached")
+    product.locator("button[data-layout=hero]").last.click()
+    stage.locator('[data-original="thanks"]').get_by_text("Обсудим результаты", exact=False).first.wait_for()
+    capture(stage, "05-original")
+    # Non-scaling SVG strokes only broke during real playback (normal motion).
+    stage.emulate_media(reduced_motion="no-preference")
+    product.locator("button[data-layout=chart]").first.click()
+    line = stage.locator(".ho-plot .ho-stroke").first
+    line.wait_for()
+    line.evaluate("""async path => {
+      const svg = path.ownerSVGElement
+      const effects = svg.getAnimations({subtree:true})
+      if (!effects.some(effect => effect.animationName === "ho-draw")) throw Error("Missing chart animation")
+      await Promise.all(effects.map(a => a.finished))
+      if (getComputedStyle(path).strokeDasharray !== "none") throw Error("Broken line in broadcast")
+      if (getComputedStyle(svg).clipPath !== "none") throw Error("Chart remains clipped")
+      if (path.closest('.ho-plot').querySelectorAll('.ho-point').length !== 6) throw Error("Lost data")
+    }""")
+    capture(stage, "05-chart")
+    stage.emulate_media(reduced_motion="reduce")
     product.locator("button[data-layout=interactive]").first.click()
     capture(product, "05-console")
     click(product, "Запустить раунд")

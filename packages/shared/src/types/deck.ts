@@ -73,6 +73,7 @@ export interface ChapterDividerData {
 }
 
 export interface HeroOverviewData {
+  templateValues?: Record<string, string>;
   quizCorrectIndex?: number | null;
   badge: string;
   headline: string;

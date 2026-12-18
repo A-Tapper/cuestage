@@ -2,7 +2,7 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 
-import { cpSync, existsSync, readdirSync, mkdtempSync, rmSync } from "node:fs";
+import { cpSync, existsSync, readFileSync, readdirSync, mkdtempSync, rmSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
@@ -27,13 +27,23 @@ if (!sample) {
   }
 }
 
+const masters = join(publicDir,"brand/originals");
+const installed = existsSync(join(masters, "catalog.json")) && existsSync(join(masters, "masters.css"));
+const masterCss = installed ? readFileSync(join(masters, "masters.css"),"utf8") : "";
 export default defineConfig({
   publicDir,
   define: {
+    __CUE_MASTERS__: installed ? readFileSync(join(masters, "catalog.json"), "utf8") : "{}",
     __CUE_SAMPLE_ART__: JSON.stringify(sample),
     __CUE_LOCAL_KEYS__: JSON.stringify(localKeys),
   },
-  plugins: [react(), tailwindcss(), sample && {
+  plugins: [react(), tailwindcss(), {
+    name: "cuestage-originals",
+    enforce: "pre",
+    transform(code,id) {
+      if (masterCss && id.endsWith("/handoff/original.css")) return masterCss + "\n" + code;
+    }
+  }, sample && {
     name: "cuestage-sample-fonts",
     enforce: "pre",
     transform(code, id) {

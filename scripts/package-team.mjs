@@ -5,7 +5,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { mkdtemp, readFile, readdir, mkdir, rm, writeFile } from "node:fs/promises";
 import JSZip from "jszip";
-import { DESIGN_PACKS } from "@annual/shared";
+import { deepStrictEqual } from "node:assert/strict";
+import { DESIGN_PACKS, ORIGINAL_BINDINGS, ORIGINAL_LAYOUTS } from "@annual/shared";
 const root = fileURLToPath(new URL("../", import.meta.url));
 const work = await mkdtemp(path.join(tmpdir(), "cue-package-"));
 const web = path.join(root, "apps/web");
@@ -31,6 +32,20 @@ async function save(zip, name) {
   console.log(name, content.length);
 }
 try {
+  // Reject stale reference files before either installer reaches the team.
+  const refs = path.join(root, "skills/cuestage/references");
+  const bindings = JSON.parse(await readFile(path.join(refs, "original-bindings.json"), "utf8"));
+  const guide = await readFile(path.join(refs, "original-layouts.md"), "utf8");
+  deepStrictEqual(
+    bindings,
+    Object.fromEntries(Object.entries(ORIGINAL_BINDINGS).map(([id, { keys, steps }]) => [id, { keys, steps }])),
+    "Обновите original-bindings.json перед упаковкой навыка",
+  );
+  deepStrictEqual(
+    Array.from(guide.matchAll(/^\| `([^`]+)` · /gm), match => match[1]).sort(),
+    ORIGINAL_LAYOUTS.map(layout => layout.id).sort(),
+    "Сверьте указатель навыка с каталогом макетов",
+  );
   const skill = new JSZip();
   await collect(path.join(root, "skills/cuestage"), skill.folder("cuestage"));
   skill.file("install.py", await readFile(path.join(root, "scripts/install-skill.py")));
@@ -65,7 +80,7 @@ try {
       "CueStage MCP · локальный процесс для личного агента",
       "Node.js 22 или новее. В настройках агента укажите транспорт stdio, команду node и абсолютный путь к server.mjs в аргументах.",
       "В окружении процесса задайте CUESTAGE_URL (адрес вашей Studio) и CUESTAGE_TOKEN (личный ключ из раздела Агент).",
-      "Проверьте подключение через cuestage_get_style_packs. Храните ключ вне репозиториев и переписки.",
+      "Проверьте подключение через cuestage_get_style_packs. Для подбора макета используйте cuestage_find_layouts. Храните ключ вне репозиториев и переписки.",
       "Загрузка черновика и старт эфира требуют отдельных поручений.",
     ].join("\n"),
   );

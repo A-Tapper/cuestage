@@ -1,6 +1,6 @@
 import { MOOD_THEME_LIST, type ThemeId } from "./themes.js";
 import type { Slide, PublicPresentationConfig } from "../types/deck.js";
-import { DESIGN_IDS, DESIGN_LAYOUTS, type DesignId } from "./designPacks.js";
+import { DESIGN_IDS, DESIGN_LAYOUTS, getOriginalLayout, originalValuesError, type DesignId } from "./designPacks.js";
 import { z } from "zod";
 
 const text = z.string();
@@ -18,6 +18,7 @@ const slideSchema = z.discriminatedUnion("kind", [
     .extend({
       kind: z.literal("story"),
       cards: z.boolean().optional(),
+      templateValues: z.record(z.string(), z.string()).optional(),
       body: text,
       items: z.array(text).max(5),
       image: raster,
@@ -53,6 +54,13 @@ export const localProjectSchema = z
     slides: z.array(slideSchema).min(1).max(80),
   })
   .strict()
+  .superRefine((project, ctx) => {
+    project.slides.forEach((page, index) => {
+      const error = originalValuesError(project.design, page.designLayout, page.kind === "story",
+        page.kind === "story" ? page.templateValues : undefined);
+      if (error) ctx.addIssue({code: "custom", path: ["slides",index,"designLayout"], message:error});
+    });
+  })
   .refine((p) => new Set(p.slides.map((s) => s.id)).size === p.slides.length)
   .refine((p) =>
     p.slides.every(
@@ -68,7 +76,7 @@ export function toSlide(s: LocalPage, themeOverride: ThemeId, prefix: string, de
     case "metric":
       return { ...common, layout: "anchor", data: { headline, bigValue: s.value, subtext: s.caption } };
     case "story":
-      if (s.cards && !s.image && s.items.some((x) => x.trim())) {
+      if (!getOriginalLayout(s.designLayout) && s.cards && !s.image && s.items.some((x) => x.trim())) {
         return {
           ...common,
           layout: "bento",
@@ -87,6 +95,7 @@ export function toSlide(s: LocalPage, themeOverride: ThemeId, prefix: string, de
           headline,
           badge: "",
           lead: s.body,
+          ...(s.templateValues ? { templateValues: s.templateValues } : {}),
           highlights: s.items,
           imageUrl: s.image,
           progressiveSteps: true,

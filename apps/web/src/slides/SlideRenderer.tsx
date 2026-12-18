@@ -123,7 +123,7 @@ export function SlideRenderer({
     return <HandoffSlide key={slide.id} slide={slide} design={slide.design} stepIndex={stepIndex}
       ordinal={slide.designLayout === "section" ? sectionOrdinal(deck.slides, overrideSlide
         ? deck.slides.findIndex(s => s.id === slide.id) : snapshot.currentSlideIndex) : undefined}
-      product={product} staticFrame={!animate} />;
+      product={product} staticFrame={!animate} showAllSteps={!animate && !overrideSlide && overrideStepIndex === undefined} />;
   }
 
   return (

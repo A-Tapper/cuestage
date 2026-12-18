@@ -3,6 +3,7 @@ import {
   CUESTAGE_AI_DESIGN_GUIDE,
   DESIGN_IDS,
   DESIGN_LAYOUTS,
+  getOriginalLayout,
   type AiModelInfo,
   type AiProviderType,
   type AnchorData,
@@ -471,6 +472,11 @@ export function sanitizeCueStageSlide(
   const layout = DESIGN_LAYOUTS.find((id) => id === raw.designLayout);
   if (design) slide.design = design;
   if (design && layout) slide.designLayout = layout;
+  // Validation of shape, fields and pack access happens in DesignRegistry before saving.
+  if (slide.layout === "hero" && getOriginalLayout(layout)) {
+    const data = raw.data && typeof raw.data === "object" ? raw.data as Record<string, unknown> : raw;
+    if (data.templateValues !== undefined) slide.data.templateValues = data.templateValues as Record<string,string>;
+  }
   return slide;
 }
 

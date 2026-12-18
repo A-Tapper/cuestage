@@ -87,7 +87,7 @@ export function HandoffChart({ data }: {data: ChartData}) {
           {line ? <>
             {[15, 38, 61, 84].map(t => <i key={t} className="ho-guide" style={{top: percent(t)}} />)}
             <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-              {series.map(key => <path key={key} pathLength="1" className={"ho-stroke ho-" + key}
+              {series.map(key => <path key={key} className={"ho-stroke ho-" + key}
                 vectorEffect="non-scaling-stroke"
                 d={points.map((p, i) => {
                   const value = p[key];

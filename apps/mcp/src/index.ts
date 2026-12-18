@@ -17,6 +17,7 @@ import {
   toStudioDeck
 } from "@annual/shared";
 import { z } from "zod";
+import { findLayouts, summarizePacks } from "./layouts.js";
 import { CueStageApiClient, loadClientConfigFromEnv } from "./apiClient.js";
 
 const clientConfig = loadClientConfigFromEnv();
@@ -177,7 +178,7 @@ server.registerPrompt(
 Объём — ${slidesCount || "по содержанию"}.
 
 1. Выясни цель и проверь факты, расчёты и альтернативные объяснения. Целью может быть рассказ о результатах.
-2. Проверь доступные стили через cuestage_get_style_packs. При необходимости скачай редактор через cuestage_sync_offline_kit. Исходники оставь на компьютере автора.
+2. Проверь доступные стили через cuestage_get_style_packs. Подбери оригинал через cuestage_find_layouts по задаче и числу элементов. Запроси его layoutId, сверь slots, замени учебные значения. При необходимости скачай редактор через cuestage_sync_offline_kit. Исходники оставь на компьютере автора.
 3. Подготовь .cue.json, проверь через cuestage_check_project и покажи по локальному HTTP. Обсуди правки и при необходимости экспортируй файлы.
 4. Только по команде автора отправь согласованную версию через cuestage_publish_local_project. Удали комментарии и несогласованные заметки. Запросы на доступ, начало и остановку показа выполняй отдельно по явному поручению.`
             : `${buildDesignGuideMarkdown()}
@@ -551,7 +552,27 @@ if (clientConfig.token) {
     description: "Возвращает доступные в рабочем пространстве пакеты, версии, схемы макетов и пресеты"
   }, async () => {
     try {
-      return okJson(await api.request("GET", "/api/design-packs"));
+      return okJson(summarizePacks(await api.request("GET", "/api/design-packs")));
+    } catch (err) {
+      return errResult(err);
+    }
+  });
+
+  server.registerTool("cuestage_find_layouts", {
+    title: "Подобрать оригинальный макет",
+    description: "Поиск по задаче, стилю, типу информации и количеству элементов. Укажите точный layoutId, чтобы получить поля и пример слайда. Только доступные стили команды.",
+    inputSchema: {
+      packId: z.enum(DESIGN_IDS).optional(),
+      layoutId: z.string().trim().min(1).max(64).optional(),
+      kind: z.enum(["story","metric","chart","image","question"]).optional(),
+      count: z.number().int().min(0).max(100).optional().describe("Число однотипных элементов или периодов"),
+      query: z.string().trim().min(1).max(180).optional().describe("Ключевые слова о задаче, например «воронка»"),
+      offset: z.number().int().min(0).optional(),
+      limit: z.number().int().min(1).max(20).optional(),
+    },
+  }, async filter => {
+    try {
+      return okJson(findLayouts(await api.request("GET", "/api/design-packs"), filter));
     } catch (err) {
       return errResult(err);
     }

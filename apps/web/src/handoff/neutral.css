@@ -1,0 +1,22 @@
+.hn-stage {
+  position:absolute; inset:0; overflow:hidden; isolation:isolate;
+  color:#171633; background:#f5f6fc; text-align:left;
+  font:450 32px/1.1 system-ui,sans-serif; letter-spacing:normal; white-space:normal;
+}
+.hn-stage > div {position:absolute; display:flex; align-items:center}
+.hn-stage .hn-type {width:100%; min-width:0; line-height:1.06; white-space:pre-line; overflow-wrap:anywhere; letter-spacing:-.027em; text-wrap:pretty}
+.hn-stage img, .hn-stage svg {display:block; width:100%; height:100%; object-fit:contain}
+.hn-stage .hn-ribbon {rotate:-2deg; white-space:pre; overflow:hidden; font-size:42px; font-weight:800; text-transform:uppercase}
+.hn-stage .hn-chart {background:repeating-linear-gradient(to bottom,transparent 0 19.65%, #77749d33 19.65% 20%)}
+.hn-stage .hn-ring {border-radius:50%;mask:radial-gradient(closest-side,transparent 56%,#000 57%)}
+.hn-stage .hn-pyramid {clip-path:polygon(50% 0,100% 100%,0 100%);background:linear-gradient(#6546da 32%, transparent 32% 34%,#b5b6fa 34% 65%,transparent 65% 67%, #e8e9fb 67%)}
+.hn-stage .hn-mark {background:#6546da;border-radius:14px}
+.hn-stage .hn-device {
+  box-sizing:border-box; border:12px solid #171633; border-radius:12% / 6%;
+  background:linear-gradient(145deg,#fff,#e8e9fb); box-shadow:0 22px 35px #19104428;
+}
+.hn-device::before,.hn-device::after {
+  content:""; position:absolute; left:34%; width:32%; height:3%; top:3%;
+  border-radius:40px; background:#171633;
+}
+.hn-device::after {top:84%; height:6%; width:74%; left:13%; background:#6546da}

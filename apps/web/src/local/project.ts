@@ -1,3 +1,4 @@
+import { getOriginalLayout, originalSteps } from "@annual/shared";
 import type { LocalPage as Page, LocalProject as Project } from "@annual/shared";
 export { localProjectSchema as projectSchema, toSlide, type LocalPage as Page, type LocalProject as Project } from "@annual/shared";
 
@@ -101,6 +102,7 @@ export const demo: Project = {
   ],
 };
 export function steps(s: Page) {
+  if (getOriginalLayout(s.designLayout)) return originalSteps(s.designLayout);
   if (s.kind === "question" && s.correct !== null) return 1;
   return s.kind === "story" ? s.items.filter((x) => x.trim()).length : 0;
 }

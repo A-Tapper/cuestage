@@ -1,7 +1,8 @@
 import "./handoff.css";
 import { type ReactNode } from "react";
 import { ImageIcon } from "lucide-react";
-import type { Slide } from "@annual/shared";
+import { OriginalSlide } from "./OriginalSlide";
+import { getOriginalLayout, type Slide } from "@annual/shared";
 import { Heading, delay, type Props, type Story } from "./HandoffParts";
 import { Cover, Metric } from "./HandoffHeadline";
 import { StorySlide } from "./HandoffStory";
@@ -122,6 +123,8 @@ function content(props: Props): ReactNode {
 }
 
 export function HandoffSlide(props: Props) {
+  if (props.slide.layout === "hero" && props.slide.data.quizCorrectIndex === undefined &&
+      getOriginalLayout(props.slide.designLayout)?.packId === props.design) return <OriginalSlide {...props} />;
   return <div className="ho-frame" data-static={props.staticFrame || undefined}>
     <div className={"ho-slide ho-" + props.design} data-layout={props.slide.layout}>{content(props)}</div>
   </div>;

@@ -7,6 +7,7 @@ export type Props = {
   stepIndex: number;
   ordinal?: number;
   staticFrame?: boolean;
+  showAllSteps?: boolean;
   product?: Product;
 };
 

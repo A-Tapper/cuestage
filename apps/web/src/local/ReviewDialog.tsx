@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from "react";
-import { DESIGN_PACKS, MOOD_THEME_LIST } from "@annual/shared";
+import { getOriginalLayout, DESIGN_PACKS, MOOD_THEME_LIST } from "@annual/shared";
 import { EditorDialog } from "./EditorDialog";
 import { names, projectSchema, type Page, type Project } from "./project";
 import { compareProjects, applyReview } from "./review";
@@ -14,6 +14,7 @@ const titles: Record<string, string> = {
   replace: "Тип слайда",
   notes: "Заметки",
   designLayout: "Макет",
+  templateValues: "Содержимое макета",
   body: "Описание",
   caption: "Подпись",
   value: "Показатель",
@@ -45,8 +46,11 @@ function valueFor(field: string, value: unknown, project: Project): ReactNode {
       return DESIGN_PACKS.find((p) => p.id === value)?.name;
     case "theme":
       return MOOD_THEME_LIST.find((p) => p.id === value)?.name;
+    case "templateValues":
+      return Object.entries((value || {}) as Record<string, string>).map(([key, field]) =>
+        key + " · " + (field.startsWith("data:image/") ? "Иллюстрация" : field)).join("\n") || "—";
     case "designLayout":
-      return DESIGN_PACKS[0].layouts.find((p) => p.id === value)?.name;
+      return getOriginalLayout(String(value))?.name ?? DESIGN_PACKS[0].layouts.find((p) => p.id === value)?.name;
     case "add":
     case "remove":
     case "replace": {

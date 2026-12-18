@@ -10,6 +10,7 @@ import {
 import { sectionOrdinal } from "../handoff/HandoffParts";
 import { HandoffSlide, usesHandoff } from "../handoff/HandoffSlide";
 import { useTeam } from "../team/api";
+import { activeOriginal, originalFor, OriginalPicker } from "./OriginalPicker";
 import { EditorDialog } from "./EditorDialog";
 
 type Style = { design?: DesignId; theme?: ThemeId; layout?: DesignLayout };
@@ -25,6 +26,7 @@ function storyInfo(slide: Slide) {
 
 export function supportsLayout(slide: Slide, layout?: string) {
   if (!layout || layout === "auto") return true;
+  if (originalFor(layout)) return slide.layout === "hero" && slide.data.quizCorrectIndex === undefined;
   const story = storyInfo(slide);
   if (!story) return false;
   if (layout === "section") return story.count === 0 && !story.image;
@@ -37,6 +39,7 @@ export function StylePicker({
   slide,
   update,
   scope,
+  localStory,
   mixed = false,
   ordinal,
 }: {
@@ -44,16 +47,23 @@ export function StylePicker({
   update: (style: Style) => void;
   scope: "local" | "all" | "one";
   mixed?: boolean;
+  localStory?: string;
   ordinal: number;
 }) {
   const { catalog } = useTeam();
   const packs = catalog.packs.filter((p) => catalog.enabledPackIds.includes(p.id));
-  const presets = catalog.presets.filter((p) => catalog.enabledPackIds.includes(p.packId));
+  const presets = catalog.presets.filter((p) => {
+    const original = originalFor(p.layout);
+    return catalog.enabledPackIds.includes(p.packId) &&
+      (!original || (scope !== "all" && original.packId === p.packId && p.packId === slide.design));
+  });
   const story = storyInfo(slide);
   const supported = usesHandoff({ ...slide, design: "bets" });
   const layout = supportsLayout(slide, slide.designLayout) ? slide.designLayout || "auto" : "auto";
   const current = packs.find((p) => p.id === slide.design);
-  const description = current?.layouts.find(l => l.id === layout)?.description;
+  const title = scope === "local" ? localStory :
+    slide.layout === "hero" && slide.data.quizCorrectIndex === undefined ? slide.data.headline : undefined;
+  const description = activeOriginal(slide)?.description ?? current?.layouts.find(l => l.id === layout)?.description;
   const subtitle = scope === "one" ? "Этот слайд" : "Вся презентация";
   return (
     <div className="le-style">
@@ -63,7 +73,7 @@ export function StylePicker({
           <div className="le-packs">
             {packs.map((pack) => {
               const sample: Slide = supported
-                ? { ...slide, design: pack.id, designLayout: layout }
+                ? restyle(slide, { design: pack.id })
                 : {
                     id: "sample",
                     productId: null,
@@ -96,11 +106,20 @@ export function StylePicker({
           {mixed && <p>Сейчас у слайдов разные стили.</p>}
         </section>
       )}
+      {!slide.design && !mixed && packs.length > 0 && scope !== "all" &&
+        <p className="le-hint">Выберите стиль выше, чтобы открыть его оригинальные макеты.</p>}
+      {current && (scope === "all" ?
+        <p className="le-hint">Для выбора оригинала переключитесь на один слайд.</p>
+        : title !== undefined ?
+          <OriginalPicker key={current.id} design={current.id} title={title} slide={slide}
+            choose={id => update({ design:current.id, layout:id })} />
+          : <p className="le-hint">Для оригинальных макетов нужен текстовый слайд {scope === "local" ? "«Тезисы»" : "«Ключевая идея»"} без викторины.</p>
+      )}
       {current && story && scope !== "all" && (
         <section>
           <h3>Макет слайда</h3>
           <div className="le-layouts">
-            {current.layouts.filter((item) => item.id !== "auto" && supportsLayout(slide, item.id)).map((item) => (
+            {current.layouts.filter((item) => item.id !== "auto" && !originalFor(item.id) && supportsLayout(slide, item.id)).map((item) => (
               <button
                 key={item.id}
                 title={item.description}
@@ -108,7 +127,7 @@ export function StylePicker({
                 onClick={() => update({ design: current.id, layout: item.id as DesignLayout })}
               >
                 <div className="le-sample" aria-hidden="true">
-                  <HandoffSlide slide={{ ...slide, designLayout: item.id as DesignLayout }}
+                  <HandoffSlide slide={restyle(slide, {design:current.id, layout:item.id as DesignLayout})}
                     design={current.id} ordinal={ordinal} staticFrame stepIndex={0} />
                 </div>
                 {item.name}
@@ -181,14 +200,25 @@ export function StylePicker({
   );
 }
 
+export function confirmSlotReset() {
+  return window.confirm("При смене макета изменения в полях оригинала будут удалены. Заголовок и текст обычного слайда сохранятся. Продолжить?");
+}
+
 function restyle(slide: Slide, style: Style): Slide {
   const next = { ...slide, design: style.design };
   if (style.theme) {
     next.themeOverride = style.theme;
     next.accentOverride = undefined;
   }
-  if (style.layout && supportsLayout(slide, style.layout) && storyInfo(slide))
-    next.designLayout = style.layout;
+  const previous = originalFor(slide.designLayout);
+  const chosen = originalFor(style.layout);
+  if (previous && previous.packId !== style.design) next.designLayout = "auto";
+  if (style.layout && supportsLayout(slide, style.layout) && storyInfo(slide) &&
+      (!chosen || chosen.packId === style.design)) next.designLayout = style.layout;
+  if (next.layout === "hero" && next.designLayout !== slide.designLayout && next.data.templateValues) {
+    next.data = { ...next.data };
+    delete next.data.templateValues;
+  }
   return next;
 }
 
@@ -235,7 +265,11 @@ export function StudioStyleButton({
                 disabled={!style}
                 onClick={() => {
                   if (!style) return;
-                  apply(slides.map((s, i) => (all || i === index ? restyle(s, style) : s)));
+                  if (all && originalFor(style.layout)) return;
+                  const next = slides.map((s, i) => (all || i === index ? restyle(s, style) : s));
+                  if (slides.some((s, i) => s.layout === "hero" && s.data.templateValues &&
+                    s.designLayout !== next[i].designLayout) && !confirmSlotReset()) return;
+                  apply(next);
                   close();
                 }}
               >

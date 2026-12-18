@@ -89,7 +89,9 @@
   .ho-frame:not([data-static]) .ho-pop {animation:ho-pop .9s cubic-bezier(.3,1.5,.5,1) .45s backwards}
   .ho-frame:not([data-static]) .ho-float {animation:ho-float 6s ease-in-out infinite}
   .ho-frame:not([data-static]) .ho-bar {animation:ho-grow 1.1s var(--ease) backwards}
-  .ho-frame:not([data-static]) .ho-stroke {stroke-dasharray:1; animation:ho-draw 2.2s var(--ease) backwards}
+  /* A non-scaling stroke must stay continuous at every screen size. Reveal
+     the plot as a whole instead of animating a normalized SVG dash length. */
+  .ho-frame:not([data-static]) .ho-plot > svg {animation:ho-draw 1.5s var(--ease) .5s backwards}
   .ho-frame:not([data-static]) .ho-photo img {transition:transform .4s var(--ease)}
 }
 @keyframes ho-title {from {opacity:0; transform:translateY(.5em); clip-path:inset(0 0 100% 0)} to {clip-path:inset(-15%)}}
@@ -97,4 +99,4 @@
 @keyframes ho-pop {from {opacity:0; transform:translateY(4.6875cqw) scale(.9)}}
 @keyframes ho-float {50% {transform:translateY(-.73cqw)}}
 @keyframes ho-grow {from {scale:1 0}}
-@keyframes ho-draw {from {stroke-dashoffset:1}}
+@keyframes ho-draw {from {clip-path:inset(0 100% 0 0)} to {clip-path:inset(0)}}

@@ -10,6 +10,8 @@ Only the files below are installed. Do not publish the generated directory.
 import argparse
 import base64
 import binascii
+import subprocess
+import sys
 import re
 from pathlib import Path
 
@@ -68,10 +70,17 @@ def main() -> None:
     parser.add_argument("bets", type=Path, help="t-mobile-disrupt/template/design-system")
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT,
                         help="Целевая папка, по умолчанию apps/web/public/brand")
+    parser.add_argument("--assets-only", action="store_true", help="Импортировать только шрифты и иллюстрации")
     args = parser.parse_args()
     try:
         # Check all inputs before writing any files. Leave unrelated files untouched.
         assets = collect(args.course, args.bets)
+        if not args.assets_only:
+            scripts = Path(__file__).resolve().parent
+            subprocess.run([sys.executable, scripts / "import-originals.py", args.course, args.bets,
+                            "--output", args.output], check=True)
+            subprocess.run([sys.executable, scripts / "update-original-bindings.py",
+                            args.output / "originals/catalog.json", "--check"], check=True)
         for name, content in assets.items():
             path = args.output / name
             path.parent.mkdir(parents=True, exist_ok=True)
