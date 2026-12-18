@@ -28,6 +28,7 @@ import {
 interface PptxImportModalProps {
   open: boolean;
   createDeck?: boolean;
+  initialTargetSection?: string;
   products: Product[];
   authHeaders: Record<string, string>;
   onClose: () => void;
@@ -96,6 +97,7 @@ const MODE_CARDS: { id: PptxImportMode; title: string; desc: string }[] = [
 export function PptxImportModal({
   open,
   createDeck = false,
+  initialTargetSection,
   products,
   authHeaders,
   onClose,
@@ -134,12 +136,13 @@ export function PptxImportModal({
 
   useEffect(() => {
     if (!open) return;
+    setTargetSection(createDeck ? "__general__" : initialTargetSection || "__new__");
     setAiConfig(loadStoredAiConfig());
     fetch("/api/studio/capabilities")
       .then((r) => r.json())
       .then((d: CapabilitiesInfo) => setCaps(d))
       .catch(() => {});
-  }, [open]);
+  }, [open, createDeck, initialTargetSection]);
 
   if (!open) return null;
 
@@ -334,6 +337,55 @@ export function PptxImportModal({
     ? previewSlides.filter((p) => selectedIds[p.index]).length
     : 0;
 
+  const targetSectionPicker = !createDeck ? (
+    <div className="p-3.5 rounded-xl bg-white/[0.03] border border-white/10 grid grid-cols-1 md:grid-cols-3 gap-2.5">
+      <div>
+        <label className="text-[11px] text-slate-400">Куда импортировать</label>
+        <select
+          value={targetSection}
+          onChange={(e) => setTargetSection(e.target.value)}
+          className="w-full mt-1 rounded-lg bg-white/5 border border-white/15 px-2.5 py-1.5 text-xs text-white"
+        >
+          <option value="__new__" className="bg-[#0B1121]">+ Новый раздел продукта</option>
+          <option value="__general__" className="bg-[#0B1121]">В общие слайды</option>
+          {products.map((p) => (
+            <option key={p.id} value={p.id} className="bg-[#0B1121]">
+              {p.code} · {p.name}
+            </option>
+          ))}
+        </select>
+      </div>
+      {targetSection === "__new__" && (
+        <>
+          <div>
+            <label className="text-[11px] text-slate-400">Название нового раздела</label>
+            <input
+              type="text"
+              value={newSectionName}
+              onChange={(e) => setNewSectionName(e.target.value)}
+              placeholder="Например: Облачный шлюз"
+              className="w-full mt-1 rounded-lg bg-white/5 border border-white/15 px-2.5 py-1.5 text-xs text-white"
+            />
+          </div>
+          <div>
+            <label className="text-[11px] text-slate-400">Тема раздела</label>
+            <select
+              value={newSectionTheme}
+              onChange={(e) => setNewSectionTheme(e.target.value as ThemeId)}
+              className="w-full mt-1 rounded-lg bg-white/5 border border-white/15 px-2.5 py-1.5 text-xs text-white"
+            >
+              {MOOD_THEME_LIST.map((t) => (
+                <option key={t.id} value={t.id} className="bg-[#0B1121]">
+                  {t.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        </>
+      )}
+    </div>
+  ) : null;
+
   return (
     <EditorDialog title="Импорт PowerPoint и PDF" close={() => {resetAll(); onClose()}} wide busy={loading}>
       <div className="le-studio-tool space-y-4">
@@ -501,55 +553,7 @@ export function PptxImportModal({
               </div>
             )}
 
-            {!createDeck && (
-            <div className="p-3.5 rounded-xl bg-white/[0.03] border border-white/10 grid grid-cols-1 md:grid-cols-3 gap-2.5">
-              <div>
-                <label className="text-[11px] text-slate-400">Куда импортировать</label>
-                <select
-                  value={targetSection}
-                  onChange={(e) => setTargetSection(e.target.value)}
-                  className="w-full mt-1 rounded-lg bg-white/5 border border-white/15 px-2.5 py-1.5 text-xs text-white"
-                >
-                  <option value="__new__" className="bg-[#0B1121]">+ Новый раздел продукта</option>
-                  <option value="__general__" className="bg-[#0B1121]">В общие слайды</option>
-                  {products.map((p) => (
-                    <option key={p.id} value={p.id} className="bg-[#0B1121]">
-                      {p.code} · {p.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              {targetSection === "__new__" && (
-                <>
-                  <div>
-                    <label className="text-[11px] text-slate-400">Название нового раздела</label>
-                    <input
-                      type="text"
-                      value={newSectionName}
-                      onChange={(e) => setNewSectionName(e.target.value)}
-                      placeholder="Например: Облачный шлюз"
-                      className="w-full mt-1 rounded-lg bg-white/5 border border-white/15 px-2.5 py-1.5 text-xs text-white"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-[11px] text-slate-400">Тема раздела</label>
-                    <select
-                      value={newSectionTheme}
-                      onChange={(e) => setNewSectionTheme(e.target.value as ThemeId)}
-                      className="w-full mt-1 rounded-lg bg-white/5 border border-white/15 px-2.5 py-1.5 text-xs text-white"
-                    >
-                      {MOOD_THEME_LIST.map((t) => (
-                        <option key={t.id} value={t.id} className="bg-[#0B1121]">
-                          {t.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </>
-              )}
-            </div>
-
-            )}
+            {targetSectionPicker}
           </div>
         ) : (
           <fieldset disabled={loading} className="space-y-4 min-w-0">
@@ -653,6 +657,8 @@ export function PptxImportModal({
                 );
               })}
             </div>
+
+            {targetSectionPicker}
 
             <div className="flex items-center justify-end gap-3 pt-2 border-t border-white/10">
               <button

@@ -1140,6 +1140,40 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     };
   });
 
+  app.post<{ Params: { deckId: string } }>("/api/studio/decks/:deckId/import-section", async (req, reply) => {
+    const login = getStudioLogin(req);
+    const isDirector = isDirectorHeader(req);
+    if (login.length < 2 && !isDirector) {
+      return reply.code(401).send({ error: "Введите логин" });
+    }
+    const body = (req.body ?? {}) as {
+      productId?: string | null;
+      newProduct?: { name: string; tagline?: string; themeId?: ThemeId; slotDurationSec?: number };
+      sourceDeckId?: string;
+      slides?: Slide[];
+      polls?: Record<string, PollConfig>;
+      quizzes?: Record<string, QuizConfig>;
+    };
+    const res = deckStore.importSectionToDeck(
+      req.params.deckId,
+      login,
+      isDirector,
+      body,
+      process.env.PUBLIC_URL
+    );
+    if (!res.ok) {
+      return reply.code(res.status).send({ error: res.message });
+    }
+    syncActiveDeckIfMatched(req.params.deckId);
+    return {
+      ok: true,
+      ...res.payload,
+      productId: res.productId,
+      importedCount: res.importedCount,
+      newProduct: res.newProduct
+    };
+  });
+
   app.post("/api/studio/ai/models", async (req, reply) => {
     const login = getStudioLogin(req);
     const isDirector = isDirectorHeader(req);

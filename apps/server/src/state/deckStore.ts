@@ -15,7 +15,8 @@ import {
   type Slide,
   type StudioDeckPayload,
   type StudioSavePayload,
-  type StudioStructureOp
+  type StudioStructureOp,
+  type ThemeId
 } from "@annual/shared";
 import type { AppDatabase } from "../db/database.js";
 import type { DesignRegistry } from "../team/designs.js";
@@ -841,10 +842,36 @@ export class DeckStore {
           cfg.products.push(prod);
           targetProductId = prod.id;
         }
-        const stamped = op.slides.map((s) => ({
-          ...s,
-          productId: targetProductId
-        }));
+        const pollIdMap = new Map<string, string>();
+        for (const [oldId, pollCfg] of Object.entries(op.polls ?? {})) {
+          if (!pollCfg || !Array.isArray(pollCfg.options) || pollCfg.options.length < 2) continue;
+          const nextId = cfg.polls[oldId] ? `poll-${crypto.randomUUID().slice(0, 8)}` : oldId;
+          pollIdMap.set(oldId, nextId);
+          cfg.polls[nextId] = { ...pollCfg, id: nextId, productId: targetProductId };
+        }
+        const quizIdMap = new Map<string, string>();
+        for (const [oldId, quizCfg] of Object.entries(op.quizzes ?? {})) {
+          if (!quizCfg || !Array.isArray(quizCfg.options) || quizCfg.options.length < 2) continue;
+          const nextId = cfg.quizzes[oldId] ? `quiz-${crypto.randomUUID().slice(0, 8)}` : oldId;
+          quizIdMap.set(oldId, nextId);
+          cfg.quizzes[nextId] = { ...quizCfg, id: nextId, productId: targetProductId };
+        }
+        const existingIds = new Set(cfg.slides.map((s) => s.id));
+        const stamped = op.slides.map((raw) => {
+          const cloned = JSON.parse(JSON.stringify(raw)) as Slide;
+          const slideId = existingIds.has(cloned.id) ? `slide-imp-${crypto.randomUUID().slice(0, 8)}` : cloned.id;
+          existingIds.add(slideId);
+          cloned.id = slideId;
+          cloned.productId = targetProductId;
+          if (cloned.layout === "interactive") {
+            if (cloned.data.interactiveType === "poll") {
+              cloned.data.interactiveId = pollIdMap.get(cloned.data.interactiveId) ?? cloned.data.interactiveId;
+            } else if (cloned.data.interactiveType === "quiz") {
+              cloned.data.interactiveId = quizIdMap.get(cloned.data.interactiveId) ?? cloned.data.interactiveId;
+            }
+          }
+          return cloned;
+        });
 
         if (targetProductId) {
           let lastProdIdx = -1;
@@ -1078,6 +1105,173 @@ export class DeckStore {
     return {
       ok: true,
       mergedWithRemote,
+      payload: {
+        deck: this.toPublicConfig(updatedRec.config, deckId, publicUrlOverride),
+        meta: this.toSummary(updatedRec, login),
+        version
+      }
+    };
+  }
+
+  importSectionToDeck(
+    deckId: string,
+    login: string,
+    isDirector: boolean,
+    payload: {
+      productId?: string | null;
+      newProduct?: { name: string; tagline?: string; themeId?: ThemeId; slotDurationSec?: number };
+      sourceDeckId?: string;
+      slides?: Slide[];
+      polls?: Record<string, PollConfig>;
+      quizzes?: Record<string, QuizConfig>;
+    },
+    publicUrlOverride?: string
+  ):
+    | {
+        ok: true;
+        payload: StudioDeckPayload;
+        productId: string | null;
+        importedCount: number;
+        newProduct?: Product;
+      }
+    | { ok: false; status: number; message: string } {
+    const rec = this.loadDeckRecord(deckId);
+    if (!rec) {
+      return { ok: false, status: 404, message: "Презентация не найдена" };
+    }
+    if (!this.canAccessRecord(rec, login, isDirector)) {
+      return { ok: false, status: 403, message: "Нет доступа к этой презентации" };
+    }
+
+    let sourceSlides: Slide[] | undefined = payload.slides;
+    let sourcePolls: Record<string, PollConfig> = payload.polls ?? {};
+    let sourceQuizzes: Record<string, QuizConfig> = payload.quizzes ?? {};
+
+    if (payload.sourceDeckId) {
+      const srcRec = this.loadDeckRecord(payload.sourceDeckId);
+      if (!srcRec) {
+        return { ok: false, status: 404, message: "Исходная презентация не найдена" };
+      }
+      if (!this.canAccessRecord(srcRec, login, isDirector)) {
+        return { ok: false, status: 403, message: "Нет доступа к исходной презентации" };
+      }
+      sourceSlides = srcRec.config.slides;
+      sourcePolls = srcRec.config.polls ?? {};
+      sourceQuizzes = srcRec.config.quizzes ?? {};
+    }
+
+    if (
+      !Array.isArray(sourceSlides) ||
+      sourceSlides.length === 0 ||
+      sourceSlides.some((s) => !s || typeof s !== "object" || typeof s.id !== "string" || typeof s.layout !== "string")
+    ) {
+      return { ok: false, status: 400, message: "Нет корректных слайдов для импорта" };
+    }
+
+    const cfg = cloneConfig(rec.config);
+    const previousSlides = [...cfg.slides];
+    let targetProductId: string | null = null;
+    let createdProduct: Product | undefined;
+
+    if (payload.newProduct) {
+      const tid: ThemeId =
+        payload.newProduct.themeId && payload.newProduct.themeId in MOOD_THEMES
+          ? payload.newProduct.themeId
+          : "aurora-gold";
+      const theme = MOOD_THEMES[tid];
+      const nextIdx = cfg.products.length + 1;
+      createdProduct = {
+        id: `prod-${crypto.randomUUID().slice(0, 6)}`,
+        index: nextIdx,
+        code: String(nextIdx).padStart(2, "0"),
+        name: (payload.newProduct.name || "Импортированный раздел").trim().slice(0, 60),
+        tagline: (payload.newProduct.tagline || "Импортированный раздел").trim().slice(0, 120),
+        themeId: tid,
+        slotDurationSec: Math.max(60, Math.min(3600, Number(payload.newProduct.slotDurationSec) || 480)),
+        theme: {
+          accent: theme.accent,
+          accentText: theme.accentText,
+          accentSoft: theme.accentSoft,
+          accentBorder: theme.accentBorder,
+          accentGlow: theme.accentGlow,
+          accentGlowStrong: theme.accentGlowStrong
+        },
+        speakerIds: ["spk-01"]
+      };
+      cfg.products.push(createdProduct);
+      targetProductId = createdProduct.id;
+    } else if (payload.productId) {
+      if (!cfg.products.some((p) => p.id === payload.productId)) {
+        return { ok: false, status: 404, message: "Целевой раздел не найден" };
+      }
+      targetProductId = payload.productId;
+    }
+
+    const pollIdMap = new Map<string, string>();
+    for (const [oldId, pollCfg] of Object.entries(sourcePolls)) {
+      if (!pollCfg || !Array.isArray(pollCfg.options) || pollCfg.options.length < 2) continue;
+      const nextId = cfg.polls[oldId] ? `poll-${crypto.randomUUID().slice(0, 8)}` : oldId;
+      pollIdMap.set(oldId, nextId);
+      cfg.polls[nextId] = { ...JSON.parse(JSON.stringify(pollCfg)), id: nextId, productId: targetProductId };
+    }
+
+    const quizIdMap = new Map<string, string>();
+    for (const [oldId, quizCfg] of Object.entries(sourceQuizzes)) {
+      if (!quizCfg || !Array.isArray(quizCfg.options) || quizCfg.options.length < 2) continue;
+      const nextId = cfg.quizzes[oldId] ? `quiz-${crypto.randomUUID().slice(0, 8)}` : oldId;
+      quizIdMap.set(oldId, nextId);
+      cfg.quizzes[nextId] = { ...JSON.parse(JSON.stringify(quizCfg)), id: nextId, productId: targetProductId };
+    }
+
+    const existingIds = new Set(cfg.slides.map((s) => s.id));
+    const stampedSlides: Slide[] = sourceSlides.slice(0, 120).map((raw) => {
+      const cloned = JSON.parse(JSON.stringify(raw)) as Slide;
+      const slideId = existingIds.has(cloned.id) ? `slide-imp-${crypto.randomUUID().slice(0, 8)}` : cloned.id;
+      existingIds.add(slideId);
+      cloned.id = slideId;
+      cloned.productId = targetProductId;
+      if (cloned.layout === "interactive") {
+        if (cloned.data.interactiveType === "poll") {
+          cloned.data.interactiveId = pollIdMap.get(cloned.data.interactiveId) ?? cloned.data.interactiveId;
+        } else if (cloned.data.interactiveType === "quiz") {
+          cloned.data.interactiveId = quizIdMap.get(cloned.data.interactiveId) ?? cloned.data.interactiveId;
+        }
+      }
+      return cloned;
+    });
+
+    if (targetProductId) {
+      let lastProdIdx = -1;
+      cfg.slides.forEach((s, i) => {
+        if (s.productId === targetProductId) lastProdIdx = i;
+      });
+      if (lastProdIdx >= 0) {
+        cfg.slides.splice(lastProdIdx + 1, 0, ...stampedSlides);
+      } else {
+        const finaleIdx = cfg.slides.findIndex((s) => s.id.startsWith("slide-99-"));
+        const insertIdx = finaleIdx >= 0 ? finaleIdx : cfg.slides.length;
+        cfg.slides.splice(insertIdx, 0, ...stampedSlides);
+      }
+    } else {
+      const finaleIdx = cfg.slides.findIndex((s) => s.id.startsWith("slide-99-"));
+      const insertIdx = finaleIdx >= 0 ? finaleIdx : cfg.slides.length;
+      cfg.slides.splice(insertIdx, 0, ...stampedSlides);
+    }
+
+    const mediaError = this.mediaAttachmentError(cfg, login);
+    if (mediaError) return { ok: false, status: 403, message: mediaError };
+    const designError = this.teamDesigns?.validateChanges(cfg.slides, previousSlides);
+    if (designError) return { ok: false, status: 400, message: designError };
+    const interactiveErr = this.interactiveChangeError(deckId, cfg);
+    if (interactiveErr) return { ok: false, status: 409, message: interactiveErr };
+
+    const version = this.persistDeckRecord(deckId, cfg);
+    const updatedRec = this.loadDeckRecord(deckId) ?? { ...rec, config: cfg, version };
+    return {
+      ok: true,
+      productId: targetProductId,
+      importedCount: stampedSlides.length,
+      newProduct: createdProduct,
       payload: {
         deck: this.toPublicConfig(updatedRec.config, deckId, publicUrlOverride),
         meta: this.toSummary(updatedRec, login),

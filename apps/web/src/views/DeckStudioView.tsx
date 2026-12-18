@@ -48,6 +48,7 @@ import {
   ExternalLink,
   FileUp,
   Folder,
+  FolderInput,
   FolderPlus,
   Globe,
   GripVertical,
@@ -72,6 +73,7 @@ import { AiAssistModal } from "../components/AiAssistModal";
 import { ArchetypePickerModal } from "../components/ArchetypePickerModal";
 import { BroadcastModal } from "../components/BroadcastModal";
 import { PptxImportModal } from "../components/PptxImportModal";
+import { SectionImportModal, type SectionImportPayload } from "../components/SectionImportModal";
 import { ShareDeckModal } from "../components/ShareDeckModal";
 import { SlideEditorPanel } from "../components/SlideEditorPanel";
 import { StageCanvas } from "../design-system/StageCanvas";
@@ -157,6 +159,9 @@ export function DeckStudioView() {
   );
   const [outline, setOutline] = useState(false);
   const [showPptxModal, setShowPptxModal] = useState(false);
+  const [pptxTargetSection, setPptxTargetSection] = useState<string>("__new__");
+  const [showSectionImportModal, setShowSectionImportModal] = useState(false);
+  const [sectionImportTarget, setSectionImportTarget] = useState<string>("__new__");
   const [showAiModal, setShowAiModal] = useState(false);
 
 
@@ -777,14 +782,61 @@ export function DeckStudioView() {
         setDeletedProductIds((d) => new Set(d).add(op.productId));
         return { ...prev, products: renumber(nextProducts), slides: updatedSlides };
       } else if (op.type === "importSlides") {
+        let targetProductId = op.productId;
         if (op.newProduct) {
           products.push(op.newProduct);
           setDirtyProductIds((d) => new Set(d).add(op.newProduct!.id));
+          targetProductId = op.newProduct.id;
         }
-        slides.push(...op.slides);
+        const pollIdMap = new Map<string, string>();
+        for (const [oldId, pollCfg] of Object.entries(op.polls ?? {})) {
+          if (!pollCfg || !Array.isArray(pollCfg.options) || pollCfg.options.length < 2) continue;
+          const nextId = polls[oldId] ? `poll-${Math.random().toString(36).slice(2, 9)}` : oldId;
+          pollIdMap.set(oldId, nextId);
+          polls = { ...polls, [nextId]: { ...pollCfg, id: nextId, productId: targetProductId } };
+          setInteractiveDirty(true);
+        }
+        const quizIdMap = new Map<string, string>();
+        for (const [oldId, quizCfg] of Object.entries(op.quizzes ?? {})) {
+          if (!quizCfg || !Array.isArray(quizCfg.options) || quizCfg.options.length < 2) continue;
+          const nextId = quizzes[oldId] ? `quiz-${Math.random().toString(36).slice(2, 9)}` : oldId;
+          quizIdMap.set(oldId, nextId);
+          quizzes = { ...quizzes, [nextId]: { ...quizCfg, id: nextId, productId: targetProductId } };
+          setInteractiveDirty(true);
+        }
+        const existingIds = new Set(slides.map((s) => s.id));
+        const stamped = op.slides.map((raw) => {
+          const cloned = JSON.parse(JSON.stringify(raw)) as Slide;
+          const slideId = existingIds.has(cloned.id) ? `slide-imp-${Math.random().toString(36).slice(2, 9)}` : cloned.id;
+          existingIds.add(slideId);
+          cloned.id = slideId;
+          cloned.productId = targetProductId;
+          if (cloned.layout === "interactive") {
+            if (cloned.data.interactiveType === "poll") {
+              cloned.data.interactiveId = pollIdMap.get(cloned.data.interactiveId) ?? cloned.data.interactiveId;
+            } else if (cloned.data.interactiveType === "quiz") {
+              cloned.data.interactiveId = quizIdMap.get(cloned.data.interactiveId) ?? cloned.data.interactiveId;
+            }
+          }
+          return cloned;
+        });
+
+        if (targetProductId) {
+          let lastProdIdx = -1;
+          slides.forEach((s, i) => {
+            if (s.productId === targetProductId) lastProdIdx = i;
+          });
+          if (lastProdIdx >= 0) {
+            slides.splice(lastProdIdx + 1, 0, ...stamped);
+          } else {
+            slides.push(...stamped);
+          }
+        } else {
+          slides.push(...stamped);
+        }
         setDirtySlideIds((d) => {
           const n = new Set(d);
-          op.slides.forEach((s) => n.add(s.id));
+          stamped.forEach((s) => n.add(s.id));
           return n;
         });
       }
@@ -1282,10 +1334,24 @@ export function DeckStudioView() {
 
             <button
               type="button"
-              onClick={() => setShowPptxModal(true)}
+              onClick={() => {
+                setPptxTargetSection("__new__");
+                setShowPptxModal(true);
+              }}
               className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-500/15 border border-amber-400/40 text-amber-200 hover:bg-amber-500/25 inline-flex items-center gap-1.5"
             >
               <FileUp className="w-3.5 h-3.5" /> Импорт PPTX/PDF
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setSectionImportTarget("__new__");
+                setShowSectionImportModal(true);
+              }}
+              className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-500/15 border border-emerald-400/40 text-emerald-200 hover:bg-emerald-500/25 inline-flex items-center gap-1.5"
+            >
+              <FolderInput className="w-3.5 h-3.5" /> В раздел из Studio/JSON
             </button>
           </div>
           <details className="le-studio-opts aurora-card">
@@ -1536,6 +1602,17 @@ export function DeckStudioView() {
                 >
                   <Palette className="w-3.5 h-3.5" /> Оформление всего раздела
                 </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSectionImportTarget(selectedProduct.id);
+                    setShowSectionImportModal(true);
+                  }}
+                  className="w-full px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-emerald-500/15 border border-emerald-400/35 text-emerald-200 hover:bg-emerald-500/25 inline-flex items-center justify-center gap-1.5 transition"
+                >
+                  <FolderInput className="w-3.5 h-3.5" /> Импорт презентации в раздел
+                </button>
               </div>
             )}
           </div>
@@ -1596,14 +1673,28 @@ export function DeckStudioView() {
                       {generalItems.length}
                     </span>
                   </button>
-                  <button
-                    type="button"
-                    title="Добавить общий слайд"
-                    onClick={() => openPickerFor(null)}
-                    className="p-1 rounded-md text-amber-300 hover:bg-white/10"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                  </button>
+                  <div className="flex items-center gap-0.5 shrink-0">
+                    <button
+                      type="button"
+                      title="Импортировать презентацию в общие слайды"
+                      aria-label="Импортировать презентацию в общие слайды"
+                      onClick={() => {
+                        setSectionImportTarget("__general__");
+                        setShowSectionImportModal(true);
+                      }}
+                      className="p-1 rounded-md text-emerald-300 hover:bg-white/10"
+                    >
+                      <FolderInput className="w-3 h-3" />
+                    </button>
+                    <button
+                      type="button"
+                      title="Добавить общий слайд"
+                      onClick={() => openPickerFor(null)}
+                      className="p-1 rounded-md text-amber-300 hover:bg-white/10"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
 
                 {!collapsedGroups.__general__ && (
@@ -1803,6 +1894,18 @@ export function DeckStudioView() {
                       </button>
 
                       <div className="flex items-center gap-0.5 shrink-0">
+                        <button
+                          type="button"
+                          title={`Импортировать презентацию в раздел ${product.name}`}
+                          aria-label={`Импортировать презентацию в раздел ${product.name}`}
+                          onClick={() => {
+                            setSectionImportTarget(product.id);
+                            setShowSectionImportModal(true);
+                          }}
+                          className="p-1 rounded text-emerald-300 hover:bg-white/10"
+                        >
+                          <FolderInput className="w-3 h-3" />
+                        </button>
                         <button
                           type="button"
                           title={`Оформление раздела ${product.name}`}
@@ -2139,10 +2242,58 @@ export function DeckStudioView() {
 
       <PptxImportModal
         open={showPptxModal}
+        initialTargetSection={pptxTargetSection}
         products={draft.products}
         authHeaders={authHeaders}
         onClose={() => setShowPptxModal(false)}
-        onImport={({ productId, newProduct, slides }) => {
+        onImport={async ({ title, productId, newProduct, slides }) => {
+          if (!hasUnsavedChanges) {
+            const res = await fetch(`/api/studio/decks/${encodeURIComponent(deckId)}/import-section`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json", ...authHeaders },
+              body: JSON.stringify({
+                productId,
+                newProduct: newProduct
+                  ? {
+                      name: newProduct.name,
+                      tagline: newProduct.tagline,
+                      themeId: newProduct.themeId,
+                      slotDurationSec: newProduct.slotDurationSec
+                    }
+                  : undefined,
+                slides
+              })
+            });
+            const json = (await res.json()) as StudioDeckPayload & {
+              ok?: boolean;
+              productId?: string | null;
+              importedCount?: number;
+              error?: string;
+            };
+            if (!res.ok || !json.ok || !json.deck) {
+              throw new Error(json.error || "Не удалось импортировать слайды");
+            }
+            const prevIds = new Set(draft.slides.map((s) => s.id));
+            const firstAdded = json.deck.slides.find((s) => !prevIds.has(s.id));
+            setDraft(json.deck);
+            setDeckMeta(json.meta);
+            setLoadedVersion(json.version || loadedVersion + 1);
+            setRemoteVersion(json.version || loadedVersion + 1);
+            clearDirtyState();
+            resetHistory(json.deck);
+            setErrorMsg(null);
+            setSaveConflict(false);
+            if (json.productId) {
+              setFocusedProductId(json.productId);
+              setCollapsedGroups((prev) => ({ ...prev, [json.productId!]: false }));
+            } else {
+              setCollapsedGroups((prev) => ({ ...prev, __general__: false }));
+            }
+            if (firstAdded) setSelectedSlideId(firstAdded.id);
+            flashStatus(`Импортировано ${json.importedCount ?? slides.length} сл. («${title}»)`);
+            return;
+          }
+
           if (slides[0]) selectFromOutline(slides[0]);
           if (newProduct) {
             setFocusedProductId(newProduct.id);
@@ -2158,6 +2309,118 @@ export function DeckStudioView() {
             slides
           });
           flashStatus(`Импортировано ${slides.length} сл.!`);
+        }}
+      />
+
+      <SectionImportModal
+        open={showSectionImportModal}
+        deckId={deckId}
+        products={draft.products}
+        initialTargetSection={sectionImportTarget}
+        authHeaders={authHeaders}
+        onClose={() => setShowSectionImportModal(false)}
+        onOpenPptx={(target) => {
+          setPptxTargetSection(target);
+          setShowPptxModal(true);
+        }}
+        onImport={async (payload: SectionImportPayload) => {
+          if (hasUnsavedChanges && payload.sourceDeckId) {
+            const ok = window.confirm(
+              "Чтобы импортировать слайды из другой презентации Studio, сначала сохраним текущие правки. Сохранить сейчас?"
+            );
+            if (!ok || !(await saveStudioChanges())) {
+              throw new Error("Сохраните текущие правки перед импортом из другой презентации Studio");
+            }
+          }
+
+          if (!hasUnsavedChanges || payload.sourceDeckId) {
+            const res = await fetch(`/api/studio/decks/${encodeURIComponent(deckId)}/import-section`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json", ...authHeaders },
+              body: JSON.stringify({
+                productId: payload.productId,
+                newProduct: payload.newProduct,
+                sourceDeckId: payload.sourceDeckId,
+                slides: payload.slides,
+                polls: payload.polls,
+                quizzes: payload.quizzes
+              })
+            });
+            const json = (await res.json()) as StudioDeckPayload & {
+              ok?: boolean;
+              productId?: string | null;
+              importedCount?: number;
+              error?: string;
+            };
+            if (!res.ok || !json.ok || !json.deck) {
+              throw new Error(json.error || "Не удалось импортировать презентацию в раздел");
+            }
+            const prevIds = new Set(draft.slides.map((s) => s.id));
+            const firstAdded = json.deck.slides.find((s) => !prevIds.has(s.id));
+            setDraft(json.deck);
+            setDeckMeta(json.meta);
+            setLoadedVersion(json.version || loadedVersion + 1);
+            setRemoteVersion(json.version || loadedVersion + 1);
+            clearDirtyState();
+            resetHistory(json.deck);
+            setErrorMsg(null);
+            setSaveConflict(false);
+            if (json.productId) {
+              setFocusedProductId(json.productId);
+              setCollapsedGroups((prev) => ({ ...prev, [json.productId!]: false }));
+            } else {
+              setCollapsedGroups((prev) => ({ ...prev, __general__: false }));
+            }
+            if (firstAdded) setSelectedSlideId(firstAdded.id);
+            flashStatus(`Импортировано ${json.importedCount ?? 0} сл. в раздел`);
+            return;
+          }
+
+          let newProd: Product | undefined;
+          if (payload.newProduct) {
+            const nextIdx = draft.products.length + 1;
+            const tid: ThemeId =
+              payload.newProduct.themeId && payload.newProduct.themeId in MOOD_THEMES
+                ? payload.newProduct.themeId
+                : "aurora-gold";
+            const t = MOOD_THEMES[tid];
+            newProd = {
+              id: `prod-${Math.random().toString(36).slice(2, 7)}`,
+              index: nextIdx,
+              code: String(nextIdx).padStart(2, "0"),
+              name: payload.newProduct.name,
+              tagline: payload.newProduct.tagline || "Импортированный раздел",
+              themeId: tid,
+              slotDurationSec: payload.newProduct.slotDurationSec || 480,
+              theme: {
+                accent: t.accent,
+                accentText: t.accentText,
+                accentSoft: t.accentSoft,
+                accentBorder: t.accentBorder,
+                accentGlow: t.accentGlow,
+                accentGlowStrong: t.accentGlowStrong
+              },
+              speakerIds: ["spk-01"]
+            };
+          }
+          const slides = payload.slides ?? [];
+          if (slides[0]) selectFromOutline(slides[0]);
+          if (newProd) {
+            setFocusedProductId(newProd.id);
+            setCollapsedGroups((prev) => ({ ...prev, [newProd.id]: false }));
+          } else if (payload.productId) {
+            setFocusedProductId(payload.productId);
+            setCollapsedGroups((prev) => ({ ...prev, [payload.productId!]: false }));
+          }
+          emitStructureOp({
+            type: "importSlides",
+            productId: payload.productId,
+            newProduct: newProd,
+            slides,
+            polls: payload.polls,
+            quizzes: payload.quizzes
+          });
+          flashStatus(`Импортировано ${slides.length} сл. в раздел`);
         }}
       />
 

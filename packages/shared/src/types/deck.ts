@@ -445,7 +445,14 @@ export type StudioStructureOp =
   | { type: "addProduct"; product: Product; initialSlide: Slide }
   | { type: "moveProduct"; productId: string; direction: -1 | 1 }
   | { type: "deleteProduct"; productId: string }
-  | { type: "importSlides"; productId: string | null; newProduct?: Product; slides: Slide[] };
+  | {
+      type: "importSlides";
+      productId: string | null;
+      newProduct?: Product;
+      slides: Slide[];
+      polls?: Record<string, PollConfig>;
+      quizzes?: Record<string, QuizConfig>;
+    };
 
 export type PptxImportMode = "transform" | "canvas" | "exact";
 
