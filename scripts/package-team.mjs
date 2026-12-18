@@ -37,7 +37,9 @@ try {
   await save(skill, "cuestage-skill.zip");
   const mcp = new JSZip();
   const bundled = await bundle({
-    entryPoints: [path.join(root, "apps/mcp/src/index.ts")],
+    entryPoints: { server: path.join(root, "apps/mcp/src/index.ts"), check: path.join(root, "scripts/check-agent.mjs") },
+    outdir: work,
+    outExtension: { ".js": ".mjs" },
     bundle: true,
     platform: "node",
     target: "node22",
@@ -48,7 +50,15 @@ try {
     },
     legalComments: "eof",
   });
-  mcp.file("server.mjs", bundled.outputFiles[0].contents);
+  const agent = new JSZip();
+  await collect(path.join(root, "skills/cuestage"), agent.folder("cuestage"));
+  agent.file("install.py", await readFile(path.join(root, "scripts/install-agent.py")));
+  agent.file("launch.mjs", await readFile(path.join(root, "scripts/agent-launcher.mjs")));
+  for (const file of bundled.outputFiles) {
+    agent.file(path.basename(file.path), file.contents);
+    if (path.basename(file.path) === "server.mjs") mcp.file("server.mjs", file.contents);
+  }
+  await save(agent, "cuestage-agent.zip");
   mcp.file(
     "README.txt",
     [

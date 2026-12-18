@@ -139,7 +139,7 @@ export async function startPresentationServer(options: ServerOptions = {}) {
   designs.registerRoutes(app);
 
   if (teamMode) {
-    for (const archive of ["skill", "brand", "mcp"]) {
+    for (const archive of ["skill", "brand", "mcp", "agent"]) {
       const name = `cuestage-${archive}.zip`;
       const filePath = path.join(TEAM_ARCHIVE_DIR, name);
       app.get(`/api/team/${archive}.zip`, async (req, reply) => {
