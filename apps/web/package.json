@@ -11,6 +11,7 @@
     "@annual/shared": "*",
     "framer-motion": "^12.4.7",
     "jspdf": "^4.2.1",
+    "jszip": "^3.10.2",
     "lucide-react": "^0.475.0",
     "pptxgenjs": "^4.0.1",
     "qrcode.react": "^4.2.0",

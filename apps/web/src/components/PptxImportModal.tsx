@@ -11,12 +11,16 @@ import {
   type ThemeId
 } from "@annual/shared";
 import {
+  AlertTriangle,
+  CheckCircle2,
   CheckSquare,
   FileUp,
   Layers,
   Loader2,
   Sparkles,
   Square,
+  Type,
+  Upload,
   Wand2
 } from "lucide-react";
 import {
@@ -25,6 +29,7 @@ import {
   type AiStoredConfig
 } from "./AiModelPicker";
 import { useTeam } from "../team/api";
+import { extractPptxFontFamilies } from "../utils/pptxFontScanner";
 
 interface PptxImportModalProps {
   open: boolean;
@@ -107,6 +112,7 @@ export function PptxImportModal({
   const { catalog } = useTeam();
   const enabledPacks = catalog.packs.filter((p) => catalog.enabledPackIds.includes(p.id));
   const inputRef = useRef<HTMLInputElement>(null);
+  const fontInputRef = useRef<HTMLInputElement>(null);
   const [caps, setCaps] = useState<CapabilitiesInfo>({ exactAvailable: true, pdfAvailable: true });
   const [defaultMode, setDefaultMode] = useState<PptxImportMode>("transform");
   const [generateExactToo, setGenerateExactToo] = useState(true);
@@ -134,6 +140,19 @@ export function PptxImportModal({
   const [dragOver, setDragOver] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const [checkingFonts, setCheckingFonts] = useState(false);
+  const [uploadingFonts, setUploadingFonts] = useState(false);
+  const [fontDragOver, setFontDragOver] = useState(false);
+  const [fontUploadError, setFontUploadError] = useState<string | null>(null);
+  const [fontUploadSuccess, setFontUploadSuccess] = useState<string | null>(null);
+  const [pendingFontCheck, setPendingFontCheck] = useState<{
+    file: File;
+    allFonts: string[];
+    available: string[];
+    missing: string[];
+  } | null>(null);
+  const [previewMissingFonts, setPreviewMissingFonts] = useState<string[]>([]);
+
   const [previewSlides, setPreviewSlides] = useState<PptxPreviewSlide[] | null>(null);
   const [selectedIds, setSelectedIds] = useState<Record<number, boolean>>({});
   const [perSlideMode, setPerSlideMode] = useState<Record<number, PptxImportMode>>({});
@@ -157,11 +176,64 @@ export function PptxImportModal({
     setAiAppliedInfo(null);
     setAiWarning(null);
     setError(null);
+    setPendingFontCheck(null);
+    setFontUploadError(null);
+    setFontUploadSuccess(null);
+    setPreviewMissingFonts([]);
   };
 
-  const handleFile = async (file: File) => {
-    if (loading) return;
+  const handleUploadFonts = async (fileList: FileList | File[]) => {
+    const files = Array.from(fileList);
+    if (files.length === 0 || uploadingFonts || !pendingFontCheck) return;
+    setFontUploadError(null);
+    setFontUploadSuccess(null);
+    setUploadingFonts(true);
+    try {
+      const formData = new FormData();
+      formData.append("checkFonts", JSON.stringify(pendingFontCheck.allFonts));
+      for (const f of files) {
+        formData.append("file", f, f.name);
+      }
+      const res = await fetch("/api/studio/fonts/upload", {
+        method: "POST",
+        headers: authHeaders,
+        body: formData
+      });
+      const json = (await res.json()) as {
+        ok?: boolean;
+        installedFamilies?: string[];
+        rejected?: string[];
+        available?: string[];
+        missing?: string[];
+        error?: string;
+      };
+      if (!res.ok || !json.ok) {
+        throw new Error(json.error || `Ошибка загрузки шрифтов (${res.status})`);
+      }
+      const nextAvailable = json.available ?? pendingFontCheck.available;
+      const nextMissing = json.missing ?? pendingFontCheck.missing;
+      setPendingFontCheck((prev) =>
+        prev ? { ...prev, available: nextAvailable, missing: nextMissing } : null
+      );
+      const installedText =
+        json.installedFamilies && json.installedFamilies.length > 0
+          ? `Установлены шрифты: ${json.installedFamilies.join(", ")}`
+          : "Шрифты загружены";
+      const rejectedText =
+        json.rejected && json.rejected.length > 0 ? ` (пропущено: ${json.rejected.join("; ")})` : "";
+      setFontUploadSuccess(`${installedText}${rejectedText}`);
+    } catch (err) {
+      setFontUploadError(err instanceof Error ? err.message : "Не удалось загрузить шрифты");
+    } finally {
+      setUploadingFonts(false);
+    }
+  };
+
+  const handleFile = async (file: File, opts?: { skipFontCheck?: boolean }) => {
+    if (loading || checkingFonts) return;
     setError(null);
+    setFontUploadError(null);
+    setFontUploadSuccess(null);
     const lower = file.name.toLowerCase();
     if (!lower.endsWith(".pptx") && !lower.endsWith(".pdf")) {
       setError("Поддерживаются презентации .pptx и .pdf");
@@ -172,19 +244,57 @@ export function PptxImportModal({
       return;
     }
 
+    const useAi = showAi && Boolean(aiConfig.apiKey.trim());
+    const wantExact =
+      defaultMode === "exact" ||
+      generateExactToo ||
+      lower.endsWith(".pdf") ||
+      (useAi && aiUseVision);
+
+    if (lower.endsWith(".pptx") && wantExact && caps.exactAvailable && !opts?.skipFontCheck) {
+      setCheckingFonts(true);
+      try {
+        const fonts = await extractPptxFontFamilies(file);
+        if (fonts.length > 0) {
+          const res = await fetch("/api/studio/fonts/check", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", ...authHeaders },
+            body: JSON.stringify({ fonts })
+          });
+          if (res.ok) {
+            const checked = (await res.json()) as {
+              ok?: boolean;
+              available?: string[];
+              missing?: string[];
+            };
+            if (checked.ok && Array.isArray(checked.missing) && checked.missing.length > 0) {
+              setPendingFontCheck({
+                file,
+                allFonts: fonts,
+                available: checked.available ?? [],
+                missing: checked.missing
+              });
+              setDeckTitle(file.name.replace(/\.(pptx|pdf)$/i, "").slice(0, 100));
+              setCheckingFonts(false);
+              return;
+            }
+          }
+        }
+      } catch {
+        // Proceed smoothly if pre-check network fails
+      } finally {
+        setCheckingFonts(false);
+      }
+    }
+
+    setPendingFontCheck(null);
     setDeckTitle(file.name.replace(/\.(pptx|pdf)$/i, "").slice(0, 100));
     setLoading(true);
     setUploadProgress(0);
     setAiWarning(null);
     setAiAppliedInfo(null);
+    setPreviewMissingFonts([]);
     try {
-      const useAi = showAi && Boolean(aiConfig.apiKey.trim());
-      const wantExact =
-        defaultMode === "exact" ||
-        generateExactToo ||
-        lower.endsWith(".pdf") ||
-        (useAi && aiUseVision);
-
       const formData = new FormData();
       formData.append("generateExact", String(wantExact));
       if (useAi) {
@@ -211,6 +321,7 @@ export function PptxImportModal({
         capabilities?: CapabilitiesInfo;
         slides?: PptxPreviewSlide[];
         aiWarning?: string;
+        missingFonts?: string[];
         error?: string;
       };
 
@@ -225,6 +336,7 @@ export function PptxImportModal({
       }
 
       if (json.aiWarning) setAiWarning(json.aiWarning);
+      setPreviewMissingFonts(Array.isArray(json.missingFonts) ? json.missingFonts : []);
       if (json.aiApplied) {
         setAiAppliedInfo({
           count: json.aiTransformedCount ?? json.slides.length,
@@ -392,9 +504,164 @@ export function PptxImportModal({
   ) : null;
 
   return (
-    <EditorDialog title="Импорт PowerPoint и PDF" close={() => {resetAll(); onClose()}} wide busy={loading}>
+    <EditorDialog title="Импорт PowerPoint и PDF" close={() => {resetAll(); onClose()}} wide busy={loading || uploadingFonts}>
       <div className="le-studio-tool space-y-4">
         {!previewSlides ? (
+          pendingFontCheck ? (
+            <div className="space-y-4">
+              <div
+                className={`rounded-2xl border p-4 space-y-2 ${
+                  pendingFontCheck.missing.length > 0
+                    ? "bg-amber-500/12 border-amber-400/40"
+                    : "bg-emerald-500/12 border-emerald-400/40"
+                }`}
+              >
+                <div className="flex items-start gap-2.5">
+                  {pendingFontCheck.missing.length > 0 ? (
+                    <AlertTriangle className="w-5 h-5 text-amber-300 shrink-0 mt-0.5" />
+                  ) : (
+                    <CheckCircle2 className="w-5 h-5 text-emerald-300 shrink-0 mt-0.5" />
+                  )}
+                  <div className="space-y-1 min-w-0">
+                    <div className="text-sm font-bold text-white">
+                      {pendingFontCheck.missing.length > 0
+                        ? `Не хватает шрифтов на сервере для точного рендера (${pendingFontCheck.missing.length})`
+                        : "Все шрифты презентации установлены — можно приступать к импорту"}
+                    </div>
+                    <p className="text-xs text-slate-300 leading-relaxed">
+                      {pendingFontCheck.missing.length > 0
+                        ? `Файл «${pendingFontCheck.file.name}» использует шрифты, которых сейчас нет на сервере. Без них изображения слайдов отрендерятся со шрифтом-заменителем и вёрстка может съехать. Загрузите недостающие шрифты — они сохранятся на сервере навсегда для всей команды.`
+                        : `Все найденные в «${pendingFontCheck.file.name}» шрифты доступны на сервере. Слайды отрендерятся 1-в-1.`}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {pendingFontCheck.allFonts.map((font) => {
+                    const isMissing = pendingFontCheck.missing.includes(font);
+                    return (
+                      <span
+                        key={font}
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium border ${
+                          isMissing
+                            ? "bg-amber-500/20 border-amber-400/45 text-amber-200"
+                            : "bg-emerald-500/15 border-emerald-400/35 text-emerald-200"
+                        }`}
+                      >
+                        <Type className="w-3 h-3" />
+                        <span>{font}</span>
+                        <span className="opacity-75">{isMissing ? "· Отсутствует" : "✓ Есть"}</span>
+                      </span>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setFontDragOver(true);
+                }}
+                onDragLeave={() => setFontDragOver(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setFontDragOver(false);
+                  if (e.dataTransfer.files?.length) void handleUploadFonts(e.dataTransfer.files);
+                }}
+                onClick={() => fontInputRef.current?.click()}
+                className={`rounded-2xl border-2 border-dashed p-5 text-center cursor-pointer transition ${
+                  fontDragOver
+                    ? "border-amber-400 bg-amber-500/15"
+                    : "border-white/15 bg-white/[0.03] hover:border-white/30"
+                }`}
+              >
+                <input
+                  ref={fontInputRef}
+                  type="file"
+                  multiple
+                  accept=".ttf,.otf,.ttc,.zip"
+                  className="hidden"
+                  onChange={(e) => {
+                    if (e.target.files?.length) void handleUploadFonts(e.target.files);
+                    e.target.value = "";
+                  }}
+                />
+                {uploadingFonts ? (
+                  <div className="flex items-center justify-center gap-2 text-xs font-semibold text-amber-300">
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>Устанавливаем шрифты на сервер…</span>
+                  </div>
+                ) : (
+                  <div className="space-y-1.5">
+                    <Upload className="w-6 h-6 text-amber-300 mx-auto" />
+                    <div className="text-xs font-semibold text-white">
+                      Перетащите файлы шрифтов сюда или нажмите для выбора
+                    </div>
+                    <div className="text-[11px] text-slate-400">
+                      Поддерживаются .ttf, .otf, .ttc и .zip-архивы (можно выбрать сразу все начертания, до 25 МБ)
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {fontUploadSuccess && (
+                <div className="p-3 rounded-xl bg-emerald-500/15 border border-emerald-400/40 text-xs text-emerald-200">
+                  {fontUploadSuccess}
+                </div>
+              )}
+              {fontUploadError && (
+                <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-400/40 text-xs text-rose-200">
+                  {fontUploadError}
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/10">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPendingFontCheck(null);
+                    setFontUploadError(null);
+                    setFontUploadSuccess(null);
+                  }}
+                  className="px-4 py-2 rounded-xl text-xs font-semibold bg-white/8 text-slate-200 hover:bg-white/15"
+                >
+                  Отмена
+                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  {pendingFontCheck.missing.length > 0 ? (
+                    <>
+                      <button
+                        type="button"
+                        disabled={loading || uploadingFonts}
+                        onClick={() => void handleFile(pendingFontCheck.file, { skipFontCheck: true })}
+                        className="px-4 py-2 rounded-xl text-xs font-semibold bg-white/8 text-slate-300 hover:bg-white/15 disabled:opacity-40"
+                      >
+                        Продолжить без этих шрифтов
+                      </button>
+                      <button
+                        type="button"
+                        disabled={uploadingFonts}
+                        onClick={() => fontInputRef.current?.click()}
+                        className="px-4 py-2 rounded-xl text-xs font-bold aurora-accent-gradient text-slate-950 inline-flex items-center gap-1.5"
+                      >
+                        <Upload className="w-3.5 h-3.5" />
+                        <span>Выбрать файлы шрифтов</span>
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={loading || uploadingFonts}
+                      onClick={() => void handleFile(pendingFontCheck.file, { skipFontCheck: true })}
+                      className="px-5 py-2 rounded-xl text-xs font-bold aurora-accent-gradient text-slate-950"
+                    >
+                      Приступить к импорту
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          ) : (
           <div className="space-y-4">
             {/* File Dropzone */}
             <div
@@ -421,13 +688,15 @@ export function PptxImportModal({
                   e.target.value = "";
                 }}
               />
-              {loading ? (
+              {loading || checkingFonts ? (
                 <div className="flex flex-col items-center gap-2 text-amber-300">
                   <Loader2 className="w-8 h-8 animate-spin" />
                   <div className="text-sm font-semibold">
-                    {uploadProgress !== null && uploadProgress < 100
-                      ? `Загрузка файла на сервер: ${uploadProgress}%`
-                      : "Переносим слайды и заметки…"}
+                    {checkingFonts
+                      ? "Проверяем шрифты презентации…"
+                      : uploadProgress !== null && uploadProgress < 100
+                        ? `Загрузка файла на сервер: ${uploadProgress}%`
+                        : "Переносим слайды и заметки…"}
                   </div>
                   {uploadProgress !== null && uploadProgress < 100 && (
                     <div className="w-full max-w-xs h-2 rounded-full bg-white/10 overflow-hidden">
@@ -582,6 +851,7 @@ export function PptxImportModal({
 
             {targetSectionPicker}
           </div>
+          )
         ) : (
           <fieldset disabled={loading} className="space-y-4 min-w-0">
             {createDeck && <label className="block text-sm">
@@ -724,6 +994,12 @@ export function PptxImportModal({
             {aiAppliedInfo.notes && (
               <div className="text-[11px] text-emerald-100/90">{aiAppliedInfo.notes}</div>
             )}
+          </div>
+        )}
+
+        {previewMissingFonts.length > 0 && (
+          <div className="p-3 rounded-xl bg-amber-500/12 border border-amber-400/35 text-xs text-amber-200">
+            При рендере изображений отсутствовали шрифты ({previewMissingFonts.join(", ")}) — возможна замена начертания. Загрузите их при следующем импорте.
           </div>
         )}
 

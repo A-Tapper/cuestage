@@ -24,6 +24,11 @@ import {
   type ThemeId
 } from "@annual/shared";
 import { requestAiJson, sanitizeCueStageSlide, type AiVisionImage } from "../ai/aiClient.js";
+import {
+  checkFontsAvailability,
+  extractPptxFontsFromXmlTexts,
+  getFontConfigEnv
+} from "./fontRegistry.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -273,7 +278,8 @@ async function renderPptxExactToPngUploads(
   input: DeckBinaryInput,
   uploadsDir: string,
   sofficeCmd: string,
-  onUpload?: (filename: string) => void
+  onUpload?: (filename: string) => void,
+  fontsDir?: string
 ): Promise<string[]> {
   return runSerialized(async () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "annual-pptx-exact-"));
@@ -300,7 +306,7 @@ async function renderPptxExactToPngUploads(
         {
           timeout: 180_000,
           maxBuffer: 10 * 1024 * 1024,
-          env: { ...process.env, HOME: tmpDir }
+          env: { ...process.env, HOME: tmpDir, ...(fontsDir ? getFontConfigEnv(fontsDir) : {}) }
         }
       );
       const pdfBaseName = path.basename(pptxPath, path.extname(pptxPath));
@@ -1410,6 +1416,7 @@ export async function parseUploadedPresentation(opts: {
   buffer?: Buffer;
   filePath?: string;
   uploadsDir: string;
+  fontsDir?: string;
   onUpload?: (filename: string) => void;
   generateExact?: boolean;
   aiApiKey?: string;
@@ -1433,6 +1440,7 @@ export async function parseUploadedPresentation(opts: {
   capabilities: Awaited<ReturnType<typeof detectExactCapabilities>>;
   slides: PptxPreviewSlide[];
   aiWarning?: string;
+  missingFonts?: string[];
 }> {
   if (!opts.filePath && (!opts.buffer || opts.buffer.length === 0)) {
     throw new Error("Пустой файл презентации");
@@ -1560,6 +1568,7 @@ export async function parseUploadedPresentation(opts: {
     : await openZipFromBuffer(opts.buffer!);
 
   const artifacts: RawSlideArtifact[] = [];
+  const fontXmlTexts: string[] = [];
   try {
     const presXmlText = await archive.readText("ppt/presentation.xml");
     if (!presXmlText) {
@@ -1576,6 +1585,19 @@ export async function parseUploadedPresentation(opts: {
 
     const themeXmlText = await archive.readText("ppt/theme/theme1.xml");
     const schemeColors = parseThemeColors(themeXmlText);
+
+    const extraFontXmlPaths = archive
+      .listPaths()
+      .filter(
+        (p) =>
+          /^ppt\/theme\/theme\d*\.xml$/.test(p) ||
+          /^ppt\/slideLayouts\/slideLayout\d+\.xml$/.test(p) ||
+          /^ppt\/slideMasters\/slideMaster\d+\.xml$/.test(p)
+      );
+    for (const xp of extraFontXmlPaths) {
+      const xt = await archive.readText(xp);
+      if (xt) fontXmlTexts.push(xt);
+    }
 
     // Order slide files using presentation.xml rIds -> ppt/_rels/presentation.xml.rels
     const presRelsText = await archive.readText("ppt/_rels/presentation.xml.rels");
@@ -1637,6 +1659,7 @@ export async function parseUploadedPresentation(opts: {
       const slidePath = slidePaths[idx];
       const slideXmlStr = await archive.readText(slidePath);
       if (!slideXmlStr) continue;
+      fontXmlTexts.push(slideXmlStr);
 
       const slideXml = xmlParser.parse(slideXmlStr) as Record<string, any>;
       const relsPath = path.posix.join(
@@ -1922,10 +1945,27 @@ export async function parseUploadedPresentation(opts: {
     }
   }
 
+  let missingFonts: string[] | undefined;
+  if (opts.generateExact && opts.fontsDir && fontXmlTexts.length > 0) {
+    const detected = extractPptxFontsFromXmlTexts(fontXmlTexts);
+    if (detected.length > 0) {
+      const fontRes = await checkFontsAvailability(opts.fontsDir, detected);
+      if (fontRes.missing.length > 0) {
+        missingFonts = fontRes.missing;
+      }
+    }
+  }
+
   let exactUrls: string[] = [];
   if (opts.generateExact && caps.exactAvailable) {
     try {
-      exactUrls = await renderPptxExactToPngUploads(binaryInput, opts.uploadsDir, caps.sofficeCmd, opts.onUpload);
+      exactUrls = await renderPptxExactToPngUploads(
+        binaryInput,
+        opts.uploadsDir,
+        caps.sofficeCmd,
+        opts.onUpload,
+        opts.fontsDir
+      );
     } catch {
       exactUrls = [];
     }
@@ -2000,6 +2040,7 @@ export async function parseUploadedPresentation(opts: {
     preservedMediaCount: aiResult.preservedMediaCount,
     capabilities: caps,
     slides: aiResult.transformedSlides ?? previews,
-    aiWarning: aiResult.aiWarning
+    aiWarning: aiResult.aiWarning,
+    missingFonts
   };
 }

@@ -44,6 +44,12 @@ import {
 } from "./ai/aiClient.js";
 import { createDatabase } from "./db/database.js";
 import { detectExactCapabilities, parseUploadedPresentation } from "./import/pptxImporter.js";
+import {
+  checkFontsAvailability,
+  ensureFontConfigFile,
+  listCustomFonts,
+  saveUploadedFonts
+} from "./import/fontRegistry.js";
 import { InteractiveEngine } from "./interactive/engine.js";
 import { attachSocketGateway } from "./realtime/socketGateway.js";
 import { BroadcastManager } from "./state/broadcastManager.js";
@@ -86,6 +92,7 @@ export interface ServerOptions {
   host?: string;
   dbPath?: string;
   uploadsDir?: string;
+  fontsDir?: string;
   directorPin?: string;
   teamMode?: boolean;
   bootstrapToken?: string;
@@ -102,9 +109,11 @@ export async function startPresentationServer(options: ServerOptions = {}) {
   const host = options.host ?? process.env.HOST ?? "0.0.0.0";
   const dbPath = options.dbPath ?? process.env.DB_PATH ?? DEFAULT_DB_PATH;
   const uploadsDir = options.uploadsDir ?? process.env.UPLOADS_DIR ?? DEFAULT_UPLOADS_DIR;
+  const fontsDir = options.fontsDir ?? process.env.FONTS_DIR ?? path.join(path.dirname(uploadsDir), "fonts");
   const directorPin = options.directorPin ?? process.env.DIRECTOR_PIN ?? PRESENTATION_CONFIG.directorPin;
 
   fs.mkdirSync(uploadsDir, { recursive: true });
+  ensureFontConfigFile(fontsDir);
 
   const db = createDatabase(dbPath);
   const teamMode = options.teamMode ?? process.env.CUESTAGE_TEAM === "1";
@@ -1381,6 +1390,7 @@ export async function startPresentationServer(options: ServerOptions = {}) {
           filename,
           filePath: tmpFilePath,
           uploadsDir,
+          fontsDir,
           onUpload: name => uploads?.register(name, login),
           generateExact: fields.generateExact === "true" || fields.generateExact === "1",
           aiApiKey: fields.aiApiKey || undefined,
@@ -1436,6 +1446,7 @@ export async function startPresentationServer(options: ServerOptions = {}) {
         filename: body.filename || "presentation.pptx",
         buffer,
         uploadsDir,
+        fontsDir,
         onUpload: name => uploads?.register(name, login),
         generateExact: Boolean(body.generateExact),
         aiApiKey: body.aiApiKey,
@@ -1454,6 +1465,115 @@ export async function startPresentationServer(options: ServerOptions = {}) {
         error: err instanceof Error ? err.message : "Не удалось разобрать презентацию"
       });
     }
+  });
+
+  // Font management for accurate LibreOffice PPTX-to-PNG rendering
+  app.get("/api/studio/fonts", async (req, reply) => {
+    const login = getStudioLogin(req);
+    const isDirector = isDirectorHeader(req);
+    if (login.length < 2 && !isDirector) {
+      return reply.code(401).send({ error: "Введите логин" });
+    }
+    return {
+      ok: true,
+      customFonts: listCustomFonts(fontsDir)
+    };
+  });
+
+  app.post("/api/studio/fonts/check", async (req, reply) => {
+    const login = getStudioLogin(req);
+    const isDirector = isDirectorHeader(req);
+    if (login.length < 2 && !isDirector) {
+      return reply.code(401).send({ error: "Введите логин для проверки шрифтов" });
+    }
+    const body = (req.body ?? {}) as { fonts?: unknown };
+    const fonts = Array.isArray(body.fonts)
+      ? body.fonts.map((f) => String(f || "").trim()).filter(Boolean).slice(0, 80)
+      : [];
+    const checked = await checkFontsAvailability(fontsDir, fonts);
+    return { ok: true, ...checked };
+  });
+
+  app.post("/api/studio/fonts/upload", async (req, reply) => {
+    const login = getStudioLogin(req);
+    const isDirector = isDirectorHeader(req);
+    if (login.length < 2 && !isDirector) {
+      return reply.code(401).send({ error: "Введите логин для загрузки шрифтов" });
+    }
+    if (!req.isMultipart()) {
+      return reply.code(400).send({ error: "Отправьте файлы шрифтов через multipart/form-data" });
+    }
+
+    const files: Array<{ filename: string; buffer: Buffer }> = [];
+    let checkFontsRaw = "";
+    let totalBytes = 0;
+
+    try {
+      for await (const part of req.parts({ limits: { files: 30, fileSize: 25 * 1024 * 1024, fields: 10 } })) {
+        if (part.type === "file") {
+          const chunks: Buffer[] = [];
+          for await (const chunk of part.file) {
+            const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+            totalBytes += buf.length;
+            if (totalBytes > 25 * 1024 * 1024) {
+              part.file.resume();
+              return reply.code(400).send({ error: "Общий размер загружаемых шрифтов — до 25 МБ" });
+            }
+            chunks.push(buf);
+          }
+          if (part.file.truncated) {
+            return reply.code(400).send({ error: "Размер файла шрифта превышает 25 МБ" });
+          }
+          files.push({
+            filename: part.filename || "font.ttf",
+            buffer: Buffer.concat(chunks)
+          });
+        } else if (part.fieldname === "checkFonts") {
+          checkFontsRaw = typeof part.value === "string" ? part.value : String(part.value ?? "");
+        }
+      }
+    } catch (err) {
+      if ((err as { code?: string })?.code === "FST_REQ_FILE_TOO_LARGE" || (err as { code?: string })?.code === "FST_FILES_LIMIT") {
+        return reply.code(400).send({ error: "Превышен лимит на загрузку файлов шрифтов (до 30 файлов, 25 МБ)" });
+      }
+      throw err;
+    }
+
+    if (files.length === 0) {
+      return reply.code(400).send({ error: "Выберите хотя бы один файл шрифта (.ttf, .otf, .ttc, .zip)" });
+    }
+
+    const saved = await saveUploadedFonts(fontsDir, files);
+    if (saved.uploaded.length === 0) {
+      return reply.code(400).send({
+        error: saved.rejected[0] || "Не удалось установить ни одного корректного шрифта"
+      });
+    }
+
+    let available: string[] | undefined;
+    let missing: string[] | undefined;
+    if (checkFontsRaw.trim()) {
+      try {
+        const parsed = JSON.parse(checkFontsRaw) as unknown;
+        if (Array.isArray(parsed)) {
+          const checkList = parsed.map((f) => String(f || "").trim()).filter(Boolean).slice(0, 80);
+          const recheck = await checkFontsAvailability(fontsDir, checkList);
+          available = recheck.available;
+          missing = recheck.missing;
+        }
+      } catch {
+        // ignore invalid checkFonts JSON
+      }
+    }
+
+    return {
+      ok: true,
+      uploaded: saved.uploaded,
+      installedFamilies: saved.installedFamilies,
+      rejected: saved.rejected,
+      customFonts: listCustomFonts(fontsDir),
+      ...(available !== undefined ? { available, missing } : {})
+    };
   });
 
   // Per-deck broadcast curtain update
