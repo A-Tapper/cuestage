@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Check, Palette } from "lucide-react";
 import {
   MOOD_THEME_LIST,
   type DesignId,
   type DesignLayout,
+  type Product,
   type Slide,
   type ThemeId,
 } from "@annual/shared";
@@ -40,22 +41,25 @@ export function StylePicker({
   update,
   scope,
   localStory,
+  sectionLabel,
   mixed = false,
   ordinal,
 }: {
   slide: Slide;
   update: (style: Style) => void;
-  scope: "local" | "all" | "one";
+  scope: "local" | "all" | "section" | "one";
   mixed?: boolean;
   localStory?: string;
+  sectionLabel?: string;
   ordinal: number;
 }) {
   const { catalog } = useTeam();
+  const isMulti = scope === "all" || scope === "section";
   const packs = catalog.packs.filter((p) => catalog.enabledPackIds.includes(p.id));
   const presets = catalog.presets.filter((p) => {
     const original = originalFor(p.layout);
     return catalog.enabledPackIds.includes(p.packId) &&
-      (!original || (scope !== "all" && original.packId === p.packId && p.packId === slide.design));
+      (!original || (!isMulti && original.packId === p.packId && p.packId === slide.design));
   });
   const story = scope === "local" && localStory === undefined ? undefined : storyInfo(slide);
   const supported = usesHandoff({ ...slide, design: "bets" });
@@ -64,7 +68,7 @@ export function StylePicker({
   const title = scope === "local" ? localStory :
     slide.layout === "hero" && slide.data.quizCorrectIndex === undefined ? slide.data.headline : undefined;
   const description = activeOriginal(slide)?.description ?? current?.layouts.find(l => l.id === layout)?.description;
-  const subtitle = scope === "one" ? "Этот слайд" : "Вся презентация";
+  const subtitle = scope === "one" ? "Этот слайд" : scope === "section" ? (sectionLabel || "Весь раздел") : "Вся презентация";
   return (
     <div className="le-style">
       {packs.length > 0 && (
@@ -106,16 +110,16 @@ export function StylePicker({
           {mixed && <p>Сейчас у слайдов разные стили.</p>}
         </section>
       )}
-      {!slide.design && !mixed && packs.length > 0 && scope !== "all" &&
+      {!slide.design && !mixed && packs.length > 0 && !isMulti &&
         <p className="le-hint">Выберите стиль выше, чтобы открыть его оригинальные макеты.</p>}
-      {current && (scope === "all" ?
+      {current && (isMulti ?
         <p className="le-hint">Для выбора оригинала переключитесь на один слайд.</p>
         : title !== undefined ?
           <OriginalPicker key={current.id} design={current.id} title={title} slide={slide}
             choose={id => update({ design:current.id, layout:id })} />
           : <p className="le-hint">Для оригинальных макетов нужен текстовый слайд {scope === "local" ? "«Тезисы»" : "«Ключевая идея»"} без викторины.</p>
       )}
-      {current && story && scope !== "all" && (
+      {current && story && !isMulti && (
         <section>
           <h3>Макет слайда</h3>
           <div className="le-layouts">
@@ -155,7 +159,7 @@ export function StylePicker({
             {presets.map((p) => (
               <button
                 key={p.id}
-                disabled={scope !== "all" && (!supportsLayout(slide, p.layout) || (scope === "local" && !story && p.layout !== "auto"))}
+                disabled={!isMulti && (!supportsLayout(slide, p.layout) || (scope === "local" && !story && p.layout !== "auto"))}
                 aria-pressed={!mixed && slide.design === p.packId && layout === p.layout}
                 onClick={() => update({ design: p.packId, layout: p.layout })}
               >
@@ -170,9 +174,11 @@ export function StylePicker({
           <p>
             {scope === "local"
               ? "Стиль изменится на всех слайдах, макет — только на этом."
-              : scope === "all"
-                ? "Макет изменится только на совместимых слайдах."
-                : "Доступны макеты для содержимого этого слайда."}
+              : scope === "section"
+                ? "Макет изменится только на совместимых слайдах раздела."
+                : scope === "all"
+                  ? "Макет изменится только на совместимых слайдах."
+                  : "Доступны макеты для содержимого этого слайда."}
           </p>
         </section>
       )}
@@ -225,28 +231,93 @@ function restyle(slide: Slide, style: Style): Slide {
 export function StudioStyleButton({
   slides,
   index,
+  products = [],
+  externalOpen,
+  onConsumeExternalOpen,
   apply,
+  onApplyProductTheme,
 }: {
   slides: Slide[];
   index: number;
-  apply: (slides: Slide[]) => void;
+  products?: Product[];
+  externalOpen?: { scope: "one" | "section" | "all"; productId?: string | null; nonce: number } | null;
+  onConsumeExternalOpen?: () => void;
+  apply: (
+    slides: Slide[],
+    summary?: { scope: "one" | "section" | "all"; count: number; sectionLabel?: string }
+  ) => void;
+  onApplyProductTheme?: (productId: string, themeId: ThemeId) => void;
 }) {
   const [open, setOpen] = useState(false);
-  const [all, setAll] = useState(false);
+  const [target, setTarget] = useState<"one" | "section" | "all">("one");
+  const [sectionProductId, setSectionProductId] = useState<string | null | undefined>(undefined);
   const [style, setStyle] = useState<Style>();
   const slide = slides[index];
+
+  useEffect(() => {
+    if (!externalOpen) return;
+    setTarget(externalOpen.scope);
+    setSectionProductId(externalOpen.productId);
+    setStyle(undefined);
+    setOpen(true);
+    onConsumeExternalOpen?.();
+  }, [externalOpen?.nonce]);
+
+  const targetProductId = sectionProductId !== undefined ? sectionProductId : (slide?.productId ?? null);
+  const targetProduct = targetProductId ? products.find((p) => p.id === targetProductId) : undefined;
+  const sectionSlides = slides.filter((s) => s.productId === targetProductId);
+  const sectionShortLabel = targetProduct ? `Раздел ${targetProduct.code}` : "Общие слайды";
+  const sectionFullLabel = targetProduct
+    ? `Раздел ${targetProduct.code} · ${targetProduct.name} (${sectionSlides.length})`
+    : `Общие слайды (${sectionSlides.length})`;
+
+  const previewSlide =
+    target === "section"
+      ? (sectionSlides.find((s) => s.id === slide?.id) ?? sectionSlides[0] ?? slide)
+      : slide;
+  const previewIndex = previewSlide ? Math.max(0, slides.findIndex((s) => s.id === previewSlide.id)) : index;
+  const scopeSlides = target === "all" ? slides : target === "section" ? sectionSlides : (slide ? [slide] : []);
+
   const mixed =
-    all &&
+    target !== "one" &&
     !style &&
-    slides.some((s) => s.design !== slide?.design || (!s.design && s.themeOverride !== slide?.themeOverride));
+    scopeSlides.length > 1 &&
+    scopeSlides.some(
+      (s) => s.design !== previewSlide?.design || (!s.design && s.themeOverride !== previewSlide?.themeOverride)
+    );
+
   const close = () => {
     setOpen(false);
     setStyle(undefined);
-    setAll(false);
+    setTarget("one");
+    setSectionProductId(undefined);
   };
+
+  const canApplyProductThemeOnly = Boolean(target === "section" && targetProductId && style?.theme && !style?.design);
+  const applyDisabled = !style || (target === "section" && sectionSlides.length === 0 && !canApplyProductThemeOnly);
+  const switchOptions: Array<{ value: "one" | "section" | "all"; label: string }> = products.length > 0
+    ? [
+        { value: "one", label: `Слайд ${index + 1}` },
+        { value: "section", label: sectionShortLabel },
+        { value: "all", label: "Все слайды" },
+      ]
+    : [
+        { value: "one", label: `Слайд ${index + 1}` },
+        { value: "all", label: "Все слайды" },
+      ];
+
   return (
     <>
-      <button className="le-studio-button" disabled={!slide} onClick={() => setOpen(true)}>
+      <button
+        className="le-studio-button"
+        disabled={!slide}
+        onClick={() => {
+          setTarget("one");
+          setSectionProductId(undefined);
+          setStyle(undefined);
+          setOpen(true);
+        }}
+      >
         <Palette size={16} />
         Стиль
       </button>
@@ -262,40 +333,69 @@ export function StudioStyleButton({
               </button>
               <button
                 className="le-button le-play"
-                disabled={!style}
+                disabled={applyDisabled}
                 onClick={() => {
                   if (!style) return;
-                  if (all && originalFor(style.layout)) return;
-                  const next = slides.map((s, i) => (all || i === index ? restyle(s, style) : s));
-                  if (slides.some((s, i) => s.layout === "hero" && s.data.templateValues &&
-                    s.designLayout !== next[i].designLayout) && !confirmSlotReset()) return;
-                  apply(next);
+                  if ((target === "all" || target === "section") && originalFor(style.layout)) return;
+                  const matches = (s: Slide, i: number) =>
+                    target === "all" || (target === "section" ? s.productId === targetProductId : i === index);
+                  const next = slides.map((s, i) => (matches(s, i) ? restyle(s, style) : s));
+                  if (
+                    slides.some(
+                      (s, i) =>
+                        s.layout === "hero" &&
+                        s.data.templateValues &&
+                        s.designLayout !== next[i].designLayout
+                    ) &&
+                    !confirmSlotReset()
+                  )
+                    return;
+                  apply(next, {
+                    scope: target,
+                    count: scopeSlides.length,
+                    sectionLabel: sectionShortLabel,
+                  });
+                  if (target === "section" && targetProductId && style.theme && !style.design) {
+                    onApplyProductTheme?.(targetProductId, style.theme);
+                  }
                   close();
                 }}
               >
-                {all ? "Применить ко всем" : "Применить к слайду"}
+                {target === "all"
+                  ? "Применить ко всем"
+                  : target === "section"
+                    ? targetProduct
+                      ? "Применить к разделу"
+                      : "Применить к общим"
+                    : "Применить к слайду"}
               </button>
             </>
           }
         >
           <div className="le-switch">
-            {[false, true].map((value) => (
+            {switchOptions.map((opt) => (
               <button
-                key={String(value)}
-                aria-pressed={all === value}
+                key={opt.value}
+                aria-pressed={target === opt.value}
                 onClick={() => {
-                  setAll(value);
+                  setTarget(opt.value);
                   setStyle(undefined);
                 }}
               >
-                {value ? "Все слайды" : "Слайд " + (index + 1)}
+                {opt.label}
               </button>
             ))}
           </div>
+          {target === "section" && sectionSlides.length === 0 && (
+            <p className="le-hint">
+              В этом разделе пока нет слайдов — классическая тема сохранится для новых слайдов раздела.
+            </p>
+          )}
           <StylePicker
-            slide={style ? restyle(slide, style) : slide}
-            ordinal={sectionOrdinal(slides, index)}
-            scope={all ? "all" : "one"}
+            slide={style && previewSlide ? restyle(previewSlide, style) : (previewSlide || slide)}
+            ordinal={sectionOrdinal(slides, previewIndex)}
+            scope={target}
+            sectionLabel={sectionFullLabel}
             mixed={mixed}
             update={(next) =>
               setStyle(next.design && next.design === style?.design ? { ...style, ...next } : next)

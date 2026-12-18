@@ -54,6 +54,7 @@ import {
   Lock,
   LogOut,
   Monitor,
+  Palette,
   Plus,
   Radio,
   Redo2,
@@ -172,6 +173,7 @@ export function DeckStudioView() {
   const savingRef = useRef(false);
   const [broadcastModalTarget, setBroadcastModalTarget] = useState<{ id: string; title: string } | null>(null);
   const [editorBroadcastInfo, setEditorBroadcastInfo] = useState<BroadcastInfo | null>(null);
+  const [styleOpenReq, setStyleOpenReq] = useState<{ scope: "one" | "section" | "all"; productId?: string | null; nonce: number } | null>(null);
 
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -929,7 +931,14 @@ export function DeckStudioView() {
         ? pickerTargetProductId
         : selectedSlide ? selectedSlide.productId : draft.products[0]?.id ?? null;
     const { slide, newPoll, newQuiz } = createDefaultSlide(targetProductId, layout, kind);
-    if(selectedSlide?.design && team.catalog.enabledPackIds.includes(selectedSlide.design)) slide.design=selectedSlide.design;
+    const sectionDesign = draft.slides.find(
+      (s) => s.productId === targetProductId && s.design && team.catalog.enabledPackIds.includes(s.design)
+    )?.design;
+    const fallbackDesign =
+      selectedSlide?.design && team.catalog.enabledPackIds.includes(selectedSlide.design)
+        ? selectedSlide.design
+        : undefined;
+    if (sectionDesign ?? fallbackDesign) slide.design = sectionDesign ?? fallbackDesign;
     const afterSlideId = pickerTargetProductId === undefined ? selectedSlide?.id ?? null : null;
 
     if (targetProductId) {
@@ -1096,11 +1105,43 @@ export function DeckStudioView() {
           <StudioStyleButton
             slides={draft.slides}
             index={selectedSlideIdx}
-            apply={(slides) => {
+            products={draft.products}
+            externalOpen={styleOpenReq}
+            onConsumeExternalOpen={() => setStyleOpenReq(null)}
+            apply={(slides, summary) => {
               pushHistory();
               const changed = slides.filter((s, i) => s !== draft.slides[i]).map((s) => s.id);
-              setDraft({ ...draft, slides });
+              setDraft((prev) => (prev ? { ...prev, slides } : prev));
               setDirtySlideIds((prev) => new Set([...prev, ...changed]));
+              if (summary?.scope === "section") {
+                flashStatus(`Оформление применено: ${summary.sectionLabel} (${summary.count} сл.)`);
+              } else if (summary?.scope === "all") {
+                flashStatus(`Оформление применено ко всем слайдам (${summary.count})`);
+              }
+            }}
+            onApplyProductTheme={(productId, themeId) => {
+              const target = draft.products.find((p) => p.id === productId);
+              if (!target) return;
+              const m = MOOD_THEMES[themeId];
+              const updated: Product = {
+                ...target,
+                themeId,
+                accentOverride: undefined,
+                theme: {
+                  accent: m.accent,
+                  accentText: m.accentText,
+                  accentSoft: m.accentSoft,
+                  accentBorder: m.accentBorder,
+                  accentGlow: m.accentGlow,
+                  accentGlowStrong: m.accentGlowStrong
+                }
+              };
+              setDraft((prev) =>
+                prev
+                  ? { ...prev, products: prev.products.map((p) => (p.id === updated.id ? updated : p)) }
+                  : prev
+              );
+              queueProductPatch(updated);
             }}
           />
           <ExportButton studio getDeck={() => draft} />
@@ -1485,6 +1526,16 @@ export function DeckStudioView() {
                     </button>
                   )}
                 </div>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    setStyleOpenReq({ scope: "section", productId: selectedProduct.id, nonce: Date.now() })
+                  }
+                  className="w-full px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-violet-500/15 border border-violet-400/35 text-violet-200 hover:bg-violet-500/25 inline-flex items-center justify-center gap-1.5 transition"
+                >
+                  <Palette className="w-3.5 h-3.5" /> Оформление всего раздела
+                </button>
               </div>
             )}
           </div>
@@ -1752,6 +1803,17 @@ export function DeckStudioView() {
                       </button>
 
                       <div className="flex items-center gap-0.5 shrink-0">
+                        <button
+                          type="button"
+                          title={`Оформление раздела ${product.name}`}
+                          aria-label={`Оформление раздела ${product.name}`}
+                          onClick={() =>
+                            setStyleOpenReq({ scope: "section", productId: product.id, nonce: Date.now() })
+                          }
+                          className="p-1 rounded text-violet-300 hover:bg-white/10"
+                        >
+                          <Palette className="w-3 h-3" />
+                        </button>
                         <button
                           type="button"
                           title={`Добавить слайд в ${product.name}`}
