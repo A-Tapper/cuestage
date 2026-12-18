@@ -13,6 +13,9 @@ export function loadClientConfigFromEnv(): CueStageClientConfig {
   const directorPin = (process.env.CUESTAGE_DIRECTOR_PIN || "").trim() || undefined;
   const token = process.env.CUESTAGE_TOKEN?.trim() || undefined;
   if (token) {
+    if (!process.env.CUESTAGE_URL?.trim()) {
+      throw new Error("Для персонального ключа укажите адрес Studio в CUESTAGE_URL");
+    }
     const url = new URL(baseUrl);
     const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
     if (url.username || url.password || url.search || url.hash ||

@@ -19,7 +19,7 @@ Get-Content $envFile | ForEach-Object {
 $deployHost = $cfg["DEPLOY_HOST"]
 $deployUser = if ($cfg["DEPLOY_USER"]) { $cfg["DEPLOY_USER"] } else { "root" }
 $deployPass = $cfg["DEPLOY_PASS"]
-$directorPin = if ($cfg["DIRECTOR_PIN"]) { $cfg["DIRECTOR_PIN"] } else { "2026" }
+$directorPin = $cfg["DIRECTOR_PIN"]
 $deployDomain = $cfg["DEPLOY_DOMAIN"]
 $hostKey = $cfg["DEPLOY_HOSTKEY"]
 $defaultLlmRouterUrl = $cfg["DEFAULT_LLM_ROUTER_URL"]
@@ -29,15 +29,10 @@ if (-not $deployHost -or -not $deployPass) {
 }
 
 if (-not $hostKey) {
-  $prevPref = $ErrorActionPreference
-  $ErrorActionPreference = "Continue"
-  $probe = & plink.exe -batch -ssh -v "$deployUser@$deployHost" exit 2>&1 | Out-String
-  $ErrorActionPreference = $prevPref
-  if ($probe -match "(SHA256:[A-Za-z0-9+/=]+)") {
-    $hostKey = $matches[1]
-  } else {
-    throw "Failed to detect SSH hostkey for $deployHost"
-  }
+  throw "Set DEPLOY_HOSTKEY to the independently verified SSH fingerprint"
+}
+if (-not $directorPin -or $directorPin -eq "2026") {
+  throw "Set a private DIRECTOR_PIN before deploying"
 }
 
 $publicUrl = if ($deployDomain) { "https://$deployDomain" } else { "http://$deployHost" }
@@ -54,6 +49,8 @@ try {
 $tmpRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("annual-deploy-" + [System.Guid]::NewGuid().ToString("N").Substring(0, 8))
 $stageDir = Join-Path $tmpRoot "bundle"
 $tarPath = Join-Path $tmpRoot "annual-deploy.tar.gz"
+$passwordFile = Join-Path $tmpRoot "password.txt"
+$remoteTar = "/tmp/annual-" + [System.Guid]::NewGuid().ToString("N") + ".tar.gz"
 
 try {
   New-Item -ItemType Directory -Path (Join-Path $stageDir "packages\shared") -Force | Out-Null
@@ -82,7 +79,9 @@ try {
   if ($LASTEXITCODE -ne 0) { throw "tar failed" }
 
   Write-Host "[3/4] Uploading bundle to ${deployHost}..."
-  & pscp.exe -batch -hostkey $hostKey -pw $deployPass $tarPath "${deployUser}@${deployHost}:/tmp/annual-deploy.tar.gz"
+  # Keep credentials out of process arguments and the uploaded bundle.
+  [System.IO.File]::WriteAllText($passwordFile, $deployPass, (New-Object System.Text.UTF8Encoding($false)))
+  & pscp.exe -batch -hostkey $hostKey -pwfile $passwordFile $tarPath "${deployUser}@${deployHost}:$remoteTar"
   if ($LASTEXITCODE -ne 0) { throw "pscp upload failed" }
 
   Write-Host "[4/4] Installing server deps and restarting service..."
@@ -103,11 +102,11 @@ try {
 set -e
 export PATH=/usr/local/bin:`$PATH
 mkdir -p /opt/annual-presentation /var/lib/annual-presentation/uploads
+install -m 600 /dev/null /etc/annual-presentation.env
 echo '$b64Env' | base64 -d > /etc/annual-presentation.env
-chmod 600 /etc/annual-presentation.env
 rm -rf /opt/annual-presentation/apps /opt/annual-presentation/packages
-tar -xzf /tmp/annual-deploy.tar.gz -C /opt/annual-presentation
-rm -f /tmp/annual-deploy.tar.gz
+tar -xzf $remoteTar -C /opt/annual-presentation
+rm -f $remoteTar
 cd /opt/annual-presentation
 /usr/local/bin/npm install --omit=dev --no-audit --no-fund
 systemctl restart annual-presentation
@@ -115,7 +114,7 @@ sleep 2
 systemctl is-active annual-presentation
 "@.Replace("`r`n", "`n")
 
-  & plink.exe -batch -ssh -hostkey $hostKey -pw $deployPass "${deployUser}@${deployHost}" $remoteScript
+  $remoteScript | & plink.exe -batch -ssh -hostkey $hostKey -pwfile $passwordFile "${deployUser}@${deployHost}" "tr -d '\r' | bash -se"
   if ($LASTEXITCODE -ne 0) { throw "Remote deploy command failed" }
 
   Write-Host "DEPLOY_OK url=$publicUrl"

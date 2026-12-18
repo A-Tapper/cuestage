@@ -26,14 +26,14 @@ export function compareProjects(current: Project, incoming: Project): Change[] {
   const changes: Change[] = [];
   for (const field of ["title", "theme", "design"] as const) {
     if (!same(current[field], incoming[field]))
-      changes.push({ field, key: "project:" + field, before: current[field], after: incoming[field] });
+      changes.push({ field, key: "@project:" + field, before: current[field], after: incoming[field] });
   }
   const left = new Map(current.slides.map((s) => [s.id, s]));
   const right = new Map(incoming.slides.map((s) => [s.id, s]));
   const shared = (s: Page) => left.has(s.id) && right.has(s.id);
   const order = (p: Project) => p.slides.filter(shared).map((s) => s.id);
   if (!same(order(current), order(incoming))) {
-    changes.push({ field: "order", key: "project:order", before: order(current), after: order(incoming) });
+    changes.push({ field: "order", key: "@project:order", before: order(current), after: order(incoming) });
   }
   for (const slideId of new Set([...left.keys(), ...right.keys()])) {
     const before = left.get(slideId),
@@ -87,7 +87,7 @@ export function applyReview(current: Project, incoming: Project, selected: Set<s
       draft.slides[idx] = { ...draft.slides[idx], ...update } as Page;
     }
   }
-  if (selected.has("project:order")) {
+  if (selected.has("@project:order")) {
     const sorted = draft.slides
       .filter((s) => ids.includes(s.id))
       .sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id));

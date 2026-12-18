@@ -83,8 +83,12 @@ CUESTAGE_EXPORT_BROWSER='/Applications/Comet.app/Contents/MacOS/Comet' npm run v
 node scripts/verify-ai-router.mjs
 node scripts/verify-mcp.mjs
 node scripts/verify-multibroadcast.mjs
+node scripts/verify-room-data.mjs
+python3 scripts/verify-editor-local.py
 node scripts/verify-collab-pptx.mjs
 ```
+
+Проверка `verify-room-data` меняет порядок вариантов после голосования и проверяет откат при ошибке удаления. Проверка `verify-editor-local` открывает один черновик в двух вкладках, выборочно принимает правки и проверяет загрузку изображений. В [отчёте Ponytail](ponytail-audit.md) собраны подробности и ограничения проверки.
 
 Для `verify:agent` нужны команды `codex` и `claude`. Проверка использует временные профили и не вызывает модели. Браузерный тест требует установленный Python Playwright. Чтобы добавить импорт двухстраничных PPTX и PDF и сохранить снимки на тестовых данных, запустите его с флагами
 

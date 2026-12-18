@@ -42,7 +42,8 @@ import { InteractiveEngine } from "./interactive/engine.js";
 import { attachSocketGateway } from "./realtime/socketGateway.js";
 import { BroadcastManager } from "./state/broadcastManager.js";
 import { DeckStore, normalizeLogin } from "./state/deckStore.js";
-import { TeamAccess, digest } from "./team/access.js";
+import { TeamAccess, digest, readSessionCookie } from "./team/access.js";
+import { TeamUploads } from "./team/uploads.js";
 import { DesignRegistry } from "./team/designs.js";
 import { registerTeamAccess, teamRequestOrigin } from "./team/routes.js";
 
@@ -103,7 +104,8 @@ export async function startPresentationServer(options: ServerOptions = {}) {
   const teamMode = options.teamMode ?? process.env.CUESTAGE_TEAM === "1";
   const teamAccess = teamMode ? new TeamAccess(db, options.bootstrapToken ?? process.env.CUESTAGE_BOOTSTRAP_TOKEN) : undefined;
   const designs = new DesignRegistry(db, teamMode);
-  const deckStore = new DeckStore(db, teamMode ? designs : undefined);
+  const uploads = teamMode ? new TeamUploads(db) : undefined;
+  const deckStore = new DeckStore(db, teamMode ? designs : undefined, uploads);
   const broadcastManager = new BroadcastManager(db, deckStore);
 
   const app = Fastify({ logger: false, bodyLimit: 65 * 1024 * 1024 });
@@ -233,6 +235,10 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     return normalizeLogin(typeof header === "string" ? header : "");
   };
 
+  const needsAgentConfirmation = (req: FastifyRequest) =>
+    teamMode && Boolean(req.headers.authorization) &&
+    (req.body as { confirm?: boolean } | null)?.confirm !== true;
+
   const teamCanAccessDeck = (req: FastifyRequest, deckId: string): boolean =>
     Boolean(getStudioLogin(req) && deckStore.canAccessDeck(deckId, getStudioLogin(req), isDirectorHeader(req)));
 
@@ -294,6 +300,7 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     const storedName = `${crypto.randomUUID()}.${ext}`;
     const targetPath = path.join(uploadsDir, storedName);
     await fs.promises.writeFile(targetPath, buffer);
+    uploads?.register(storedName, userLogin);
 
     return {
       url: `/uploads/${storedName}`,
@@ -308,6 +315,17 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     if (!safeName || safeName !== req.params.filename) {
       return reply.code(400).send({ error: "Invalid filename" });
     }
+    if (uploads) {
+      reply.header("Cache-Control", "private, no-store");
+      const user = req.headers.authorization
+        ? teamAccess?.authenticateBearer(req.headers)
+        : teamAccess?.authenticateSession(readSessionCookie(req.headers));
+      const login = user?.onboarding.complete ? user.login : "";
+      if (!uploads.canRead(safeName, login, deckId =>
+        Boolean(login && deckStore.canAccessDeck(deckId, login)) ||
+        broadcastManager.getRoomIfLoaded(deckId)?.isLive === true
+      )) return reply.code(404).send({ error: "Not found" });
+    }
     const filePath = path.join(uploadsDir, safeName);
     if (!fs.existsSync(filePath)) {
       return reply.code(404).send({ error: "Not found" });
@@ -318,7 +336,7 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     const stat = fs.statSync(filePath);
     const range = req.headers.range;
 
-    reply.header("Cache-Control", "public, max-age=31536000, immutable");
+    if (!uploads) reply.header("Cache-Control", "public, max-age=31536000, immutable");
     reply.header("Accept-Ranges", "bytes");
 
     if (range) {
@@ -364,12 +382,8 @@ export async function startPresentationServer(options: ServerOptions = {}) {
 
   app.get<{ Params: { deckId: string } }>("/api/decks/:deckId/public", async (req, reply) => {
     const { deckId } = req.params;
-    const anonymous = teamMode && !teamCanAccessDeck(req, deckId);
-    const pub = anonymous
-      ? broadcastManager.getRoomIfLoaded(deckId)?.isLive
-        ? deckStore.getAudienceConfigById(deckId, process.env.PUBLIC_URL)
-        : null
-      : deckStore.getPublicConfigById(deckId, process.env.PUBLIC_URL);
+    const visible = !teamMode || broadcastManager.getRoomIfLoaded(deckId)?.isLive || teamCanAccessDeck(req, deckId);
+    const pub = visible && deckStore.getAudienceConfigById(deckId, process.env.PUBLIC_URL);
     if (!pub) {
       return reply.code(404).send({ error: "Презентация не найдена" });
     }
@@ -457,8 +471,7 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     if (!deckStore.canAccessDeck(req.params.deckId, login, isDirector)) {
       return reply.code(403).send({ error: "Нет доступа к презентации" });
     }
-    if (teamMode && req.headers.authorization &&
-        (req.body as { confirm?: boolean } | null)?.confirm !== true) {
+    if (needsAgentConfirmation(req)) {
       return reply.code(400).send({ error: "Подтвердите запуск эфира" });
     }
     const room = broadcastManager.startBroadcast(req.params.deckId);
@@ -478,6 +491,9 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     }
     if (!deckStore.canAccessDeck(req.params.deckId, login, isDirector)) {
       return reply.code(403).send({ error: "Нет доступа к презентации" });
+    }
+    if (needsAgentConfirmation(req)) {
+      return reply.code(400).send({ error: "Подтвердите завершение эфира" });
     }
     const room = broadcastManager.stopBroadcast(req.params.deckId);
     if (!room) {
@@ -513,6 +529,9 @@ export async function startPresentationServer(options: ServerOptions = {}) {
       cloneFromId?: string;
       isPublic?: boolean;
     };
+    if (body.isPublic && needsAgentConfirmation(req)) {
+      return reply.code(400).send({ error: "Подтвердите доступ всей команды" });
+    }
     if (body.cloneFromId && !deckStore.canAccessDeck(body.cloneFromId, login, isDirectorHeader(req))) {
       return reply.code(403).send({ error: "Нет доступа к исходной презентации" });
     }
@@ -533,6 +552,9 @@ export async function startPresentationServer(options: ServerOptions = {}) {
       return reply.code(401).send({ error: "Введите логин" });
     }
     const body = (req.body ?? {}) as { sharedWith?: string[]; isPublic?: boolean };
+    if (needsAgentConfirmation(req)) {
+      return reply.code(400).send({ error: "Подтвердите изменение доступа" });
+    }
     const res = deckStore.updateDeckSharing(req.params.deckId, login, body, isDirector);
     if (!res.ok) {
       return reply.code(res.status).send({ error: res.message });
@@ -551,10 +573,8 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     if (!res.ok) {
       return reply.code(res.status).send({ error: res.message });
     }
-    if (teamMode) {
-      broadcastManager.removeBroadcast(req.params.deckId);
-      revokeDeckSockets(req.params.deckId);
-    }
+    broadcastManager.removeBroadcast(req.params.deckId);
+    revokeDeckSockets(req.params.deckId);
     return { ok: true };
   });
 
@@ -571,6 +591,9 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     };
     if (!body.config || typeof body.config !== "object" || Array.isArray(body.config)) {
       return reply.code(400).send({ error: "Некорректный JSON-файл презентации" });
+    }
+    if (body.isPublic && needsAgentConfirmation(req)) {
+      return reply.code(400).send({ error: "Подтвердите доступ всей команды" });
     }
     const config = body.config;
     const requestId = body.requestId;
@@ -598,6 +621,8 @@ export async function startPresentationServer(options: ServerOptions = {}) {
             config.slides.some((slide) => !slide || typeof slide !== "object" || typeof slide.id !== "string")) {
           return reply.code(400).send({ error: "Добавьте хотя бы один слайд с идентификатором" });
         }
+        const mediaError = deckStore.mediaAttachmentError(config, login);
+        if (mediaError) return reply.code(403).send({ error: mediaError });
         const designError = designs.validateChanges(config.slides);
         if (designError) return reply.code(400).send({ error: designError });
       }
@@ -710,7 +735,7 @@ export async function startPresentationServer(options: ServerOptions = {}) {
       type: "addProduct",
       product,
       initialSlide
-    });
+    }, login);
     if (!res.ok) {
       return reply.code(400).send({ error: res.message });
     }
@@ -762,7 +787,7 @@ export async function startPresentationServer(options: ServerOptions = {}) {
       productId: targetProductId,
       newProduct,
       slides: sanitizedSlides
-    });
+    }, login);
     if (!res.ok) {
       return reply.code(400).send({ error: res.message });
     }
@@ -843,7 +868,7 @@ export async function startPresentationServer(options: ServerOptions = {}) {
       candidate.designLayout = body.designLayout === null || body.design === null
         ? undefined : body.designLayout ?? current.designLayout;
 
-      const res = deckStore.patchSlide(req.params.deckId, req.params.slideId, candidate);
+      const res = deckStore.patchSlide(req.params.deckId, req.params.slideId, candidate, login);
       if (!res.ok) {
         return reply.code(400).send({ error: res.message });
       }
@@ -866,7 +891,7 @@ export async function startPresentationServer(options: ServerOptions = {}) {
       const res = deckStore.applyStructureOp(req.params.deckId, {
         type: "deleteSlide",
         slideId: req.params.slideId
-      });
+      }, login);
       if (!res.ok) {
         return reply.code(400).send({ error: res.message });
       }
@@ -1009,6 +1034,7 @@ export async function startPresentationServer(options: ServerOptions = {}) {
           filename,
           filePath: tmpFilePath,
           uploadsDir,
+          onUpload: name => uploads?.register(name, login),
           generateExact: fields.generateExact === "true" || fields.generateExact === "1",
           aiApiKey: fields.aiApiKey || undefined,
           aiProvider: (fields.aiProvider as AiProviderType | undefined) || undefined,
@@ -1060,6 +1086,7 @@ export async function startPresentationServer(options: ServerOptions = {}) {
         filename: body.filename || "presentation.pptx",
         buffer,
         uploadsDir,
+        onUpload: name => uploads?.register(name, login),
         generateExact: Boolean(body.generateExact),
         aiApiKey: body.aiApiKey,
         aiProvider: body.aiProvider,

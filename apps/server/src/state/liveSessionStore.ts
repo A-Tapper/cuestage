@@ -29,7 +29,7 @@ export class LiveSessionStore {
   private manualSpeakerId: string | null = null;
 
   private speakerSockets = new Map<string, { speakerId: string; name: string; connectedAt: number }>();
-  private audienceSockets = new Set<string>();
+  private audienceSockets = new Map<string, string>();
   private readonly kvKey: string;
 
   constructor(
@@ -220,8 +220,8 @@ export class LiveSessionStore {
     this.speakerSockets.set(socketId, { speakerId, name, connectedAt: Date.now() });
   }
 
-  registerAudienceSocket(socketId: string): void {
-    this.audienceSockets.add(socketId);
+  registerAudienceSocket(socketId: string, audienceId: string): void {
+    this.audienceSockets.set(socketId, audienceId);
   }
 
   unregisterSocket(socketId: string): boolean {
@@ -245,7 +245,7 @@ export class LiveSessionStore {
   }
 
   getAudienceCount(): number {
-    return this.audienceSockets.size;
+    return new Set(this.audienceSockets.values()).size;
   }
 
   getSnapshot(): PresentationSnapshot {
@@ -259,7 +259,7 @@ export class LiveSessionStore {
       manualSpeakerId: this.manualSpeakerId,
       activeSpeakerIds: this.getActiveSpeakerIds(),
       connectedSpeakers: this.getConnectedSpeakers(),
-      audienceCount: this.audienceSockets.size,
+      audienceCount: this.getAudienceCount(),
       interactive: this.interactive.getSnapshot(this.getCurrentSlide()),
       updatedAt: Date.now()
     };

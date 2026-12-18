@@ -229,7 +229,8 @@ async function openZipFromBuffer(buffer: Buffer): Promise<PptxArchive> {
 async function renderPdfToPngUploads(
   input: DeckBinaryInput,
   uploadsDir: string,
-  pdftoppmCmd = "pdftoppm"
+  pdftoppmCmd = "pdftoppm",
+  onUpload?: (filename: string) => void
 ): Promise<string[]> {
   return runSerialized(async () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "annual-pdf-"));
@@ -255,6 +256,7 @@ async function renderPdfToPngUploads(
       for (const f of files) {
         const storedName = `${crypto.randomUUID()}.png`;
         fs.copyFileSync(path.join(tmpDir, f), path.join(uploadsDir, storedName));
+        onUpload?.(storedName);
         urls.push(`/uploads/${storedName}`);
       }
       return urls;
@@ -267,7 +269,8 @@ async function renderPdfToPngUploads(
 async function renderPptxExactToPngUploads(
   input: DeckBinaryInput,
   uploadsDir: string,
-  sofficeCmd: string
+  sofficeCmd: string,
+  onUpload?: (filename: string) => void
 ): Promise<string[]> {
   return runSerialized(async () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "annual-pptx-exact-"));
@@ -321,6 +324,7 @@ async function renderPptxExactToPngUploads(
       for (const f of files) {
         const storedName = `${crypto.randomUUID()}.png`;
         fs.copyFileSync(path.join(tmpDir, f), path.join(uploadsDir, storedName));
+        onUpload?.(storedName);
         urls.push(`/uploads/${storedName}`);
       }
       return urls;
@@ -1356,6 +1360,7 @@ export async function parseUploadedPresentation(opts: {
   buffer?: Buffer;
   filePath?: string;
   uploadsDir: string;
+  onUpload?: (filename: string) => void;
   generateExact?: boolean;
   aiApiKey?: string;
   aiProvider?: AiProviderType;
@@ -1389,7 +1394,7 @@ export async function parseUploadedPresentation(opts: {
     if (!caps.pdfAvailable) {
       throw new Error("На сервере не найден pdftoppm для конвертации PDF в слайды");
     }
-    const pageUrls = await renderPdfToPngUploads(binaryInput, opts.uploadsDir);
+    const pageUrls = await renderPdfToPngUploads(binaryInput, opts.uploadsDir, "pdftoppm", opts.onUpload);
     if (pageUrls.length === 0) {
       throw new Error("Не удалось извлечь страницы из PDF");
     }
@@ -1563,6 +1568,7 @@ export async function parseUploadedPresentation(opts: {
       const storedName = `${crypto.randomUUID()}.${allowedExt}`;
       const ok = await archive.extractToFile(zipPath, path.join(opts.uploadsDir, storedName));
       if (!ok) return undefined;
+      opts.onUpload?.(storedName);
       const saved = {
         url: `/uploads/${storedName}`,
         kind: (isVideo ? "video" : allowedExt === "gif" ? "gif" : "image") as "image" | "gif" | "video"
@@ -1863,7 +1869,7 @@ export async function parseUploadedPresentation(opts: {
   let exactUrls: string[] = [];
   if (opts.generateExact && caps.exactAvailable) {
     try {
-      exactUrls = await renderPptxExactToPngUploads(binaryInput, opts.uploadsDir, caps.sofficeCmd);
+      exactUrls = await renderPptxExactToPngUploads(binaryInput, opts.uploadsDir, caps.sofficeCmd, opts.onUpload);
     } catch {
       exactUrls = [];
     }

@@ -1,3 +1,4 @@
+import { checkProjectImages } from "./images";
 import { useRef, useState } from "react";
 import { FileUp, FolderOpen } from "lucide-react";
 import { Link } from "react-router-dom";
@@ -19,10 +20,7 @@ export async function readLocalProject(file: File) {
     throw new Error(
       "Нужен проект CueStage Local в формате .cue.json. Для JSON из Studio используйте импорт в Studio.",
     );
-  const size = parsed.data.slides.reduce((sum, s) => sum + ("image" in s && s.image ? s.image.length : 0), 0);
-  if (size > 90 * 1024 ** 2)
-    throw new Error("В проекте слишком много изображений. Уменьшите размер перед импортом.");
-  return parsed.data;
+  return checkProjectImages(parsed.data);
 }
 
 export function ProjectImport({

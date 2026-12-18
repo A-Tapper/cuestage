@@ -100,7 +100,7 @@ node scripts/stress-test.mjs
 node scripts/verify-mcp.mjs
 ```
 
-Для автоматического деплоя на Ubuntu/Debian VPS через SSH (`plink`/`pscp`) предусмотрен [scripts/deploy.ps1](scripts/deploy.ps1), использующий переменные `DEPLOY_*` из локального `.env`.
+Для автоматического деплоя на Ubuntu/Debian VPS через SSH (`plink`/`pscp`) предусмотрен [scripts/deploy.ps1](scripts/deploy.ps1), использующий переменные `DEPLOY_*` из локального `.env`. Этот скрипт устанавливает классический режим CueStage. Укажите собственный `DIRECTOR_PIN` и независимо сверенный `DEPLOY_HOSTKEY`. Нужна версия PuTTY с [поддержкой `-pwfile`](https://the.earth.li/~sgtatham/putty/latest/htmldoc/Chapter3.html#using-cmdline-pw). Для локального командного режима см. [инструкцию](docs/product/LOCAL-DEMO.md).
 
 ---
 

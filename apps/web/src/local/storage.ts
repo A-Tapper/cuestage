@@ -5,6 +5,7 @@ export type Summary = {
   id: string;
   title: string;
   updatedAt: number;
+  revision?: string;
   slidesCount: number;
   design?: DesignId;
 };
@@ -42,31 +43,66 @@ export async function listDrafts(login: string): Promise<Summary[]> {
     tx.oncomplete = () => resolve((req.result as Summary[]).sort((a, b) => b.updatedAt - a.updatedAt));
   });
 }
-export async function draft(save?: Project, login = "", id = "current") {
-  const db = await open();
-  return new Promise<Project | undefined>((resolve, reject) => {
-    const tx = db.transaction(["drafts", "summaries"], save ? "readwrite" : "readonly");
-    const store = tx.objectStore("drafts");
-    const route = key(login, id);
-    const req = save ? store.put(save, route) : store.get(route);
-    if (save) {
-      const summary: Summary = {
-        id,
-        title: save.title,
-        slidesCount: save.slides.length,
-        design: save.design,
-        updatedAt: Date.now(),
+// One cursor per open editor. Queue its own writes so only another editor
+// (or a deletion) can cause a revision mismatch inside the transaction.
+export function draftSession(login: string, initialId: string) {
+  let id = initialId;
+  let revision: string | number | undefined;
+  let pending = Promise.resolve();
+  async function read() {
+    const db = await open();
+    return new Promise<Project | undefined>((resolve, reject) => {
+      const tx = db.transaction(["drafts", "summaries"], "readonly");
+      const req = tx.objectStore("drafts").get(key(login, id));
+      const summary = tx.objectStore("summaries").get([namespace(login), id]);
+      tx.onabort = () => reject(tx.error);
+      tx.oncomplete = () => {
+        revision = summary.result?.revision ?? summary.result?.updatedAt;
+        if (!req.result) return resolve(undefined);
+        const result = projectSchema.safeParse(req.result);
+        if (result.success) resolve(result.data);
+        else reject(new Error("Не удалось открыть локальный проект"));
       };
-      tx.objectStore("summaries").put(summary, [namespace(login), id]);
-    }
-    tx.onabort = () => reject(tx.error);
-    tx.oncomplete = () => {
-      if (save || !req.result) return resolve(undefined);
-      const result = projectSchema.safeParse(req.result);
-      if (result.success) resolve(result.data);
-      else reject(new Error("Не удалось открыть локальный проект"));
-    };
-  });
+    });
+  }
+  async function write(project: Project) {
+    const db = await open();
+    const next = crypto.randomUUID();
+    return new Promise<string>((resolve, reject) => {
+      const tx = db.transaction(["drafts", "summaries"], "readwrite");
+      const summaries = tx.objectStore("summaries");
+      const current = summaries.get([namespace(login), id]);
+      let target = id;
+      current.onsuccess = () => {
+        if ((current.result?.revision ?? current.result?.updatedAt) !== revision)
+          target = crypto.randomUUID();
+        const summary: Summary = {
+          id: target, title: project.title, slidesCount: project.slides.length,
+          design: project.design, updatedAt: Date.now(), revision: next,
+        };
+        tx.objectStore("drafts").put(project, key(login, target));
+        summaries.put(summary, [namespace(login), target]);
+      };
+      tx.onabort = () => reject(tx.error);
+      tx.oncomplete = () => {
+        id = target;
+        revision = next;
+        resolve(id);
+      };
+    });
+  }
+  function save(project: Project) {
+    const result = pending.then(() => write(project));
+    pending = result.then(() => {}, () => {});
+    return result;
+  }
+  return { read, save };
+}
+
+export async function draft(save?: Project, login = "", id = "current") {
+  const session = draftSession(login, id);
+  if (!save) return session.read();
+  await session.save(save);
 }
 
 export async function removeDraft(login: string, id: string) {

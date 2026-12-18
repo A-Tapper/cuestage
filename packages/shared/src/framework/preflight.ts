@@ -12,6 +12,22 @@ const blank = (s?: string) => !s?.trim();
 const normalize = (s: string) => s.trim().replace(/\s+/gu, " ").toLocaleLowerCase("ru");
 const repeated = (strings: string[]) => new Set(strings.map(normalize)).size !== strings.length;
 
+// Inspect just the header here. The browser fully decodes imported images.
+function brokenImage(url?: string): boolean {
+  const match = url && /^data:image\/(png|jpeg|webp);base64,/.exec(url);
+  if (!url || !match) return false;
+  const offset = match[0].length;
+  if (url.length - offset < 28) return true;
+  try {
+    const header = atob(url.slice(offset, offset + 16));
+    if (match[1] === "png") return !header.startsWith("\x89PNG\r\n\x1a\n");
+    if (match[1] === "jpeg") return !header.startsWith("\xff\xd8\xff");
+    return !header.startsWith("RIFF") || header.slice(8) !== "WEBP";
+  } catch {
+    return true;
+  }
+}
+
 // Checks the structured deck only. Verifying factual claims and pixel overflow are separate tasks.
 export function checkPresentation(deck: PublicPresentationConfig): PresentationIssue[] {
   const issues: PresentationIssue[] = [];
@@ -27,6 +43,9 @@ export function checkPresentation(deck: PublicPresentationConfig): PresentationI
     ids.add(slide.id);
     try {
       const data = slide.data;
+      if ((slide.layout === "hero" || slide.layout === "media") && brokenImage(slide.data.imageUrl)) {
+        error("image-format", "Изображение повреждено или не соответствует формату. Замените его.");
+      }
       if ("headline" in data && !["canvas", "sandbox", "media"].includes(slide.layout)) {
         if (blank(data.headline)) issue("title", "Добавьте заголовок с основной мыслью.");
         else if (data.headline?.trim() === "Новый слайд") issue("placeholder", "Замените «Новый слайд» своим заголовком.");
