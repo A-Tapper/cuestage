@@ -135,7 +135,14 @@ export function ImageUploader({
             : "border-white/20 bg-white/[0.03] hover:bg-white/[0.06]"
         }`}
       >
-        {imageUrl && !isVideoUrl ? (
+        {imageUrl && isVideoUrl ? (
+          <video
+            src={imageUrl}
+            muted
+            playsInline
+            className="w-20 h-12 rounded-lg object-cover border border-white/15 shrink-0 bg-black"
+          />
+        ) : imageUrl ? (
           <img
             src={imageUrl}
             alt="Превью"

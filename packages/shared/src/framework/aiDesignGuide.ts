@@ -1,4 +1,5 @@
 import { SLIDE_ARCHETYPES } from "./archetypes.js";
+import { DESIGN_PACKS, ORIGINAL_BINDINGS, type OriginalLayout } from "./designPacks.js";
 import { MOOD_THEME_LIST } from "./themes.js";
 import type { SlideLayout } from "../types/deck.js";
 
@@ -21,7 +22,29 @@ export const CUESTAGE_NATIVE_LAYOUTS: SlideLayout[] = [
   "sandbox"
 ];
 
-export const CUESTAGE_AI_DESIGN_GUIDE = `# CueStage — Руководство по дизайну и трансформации презентаций
+export interface AiDesignPackMeta {
+  id: string;
+  name: string;
+  description: string;
+  layouts: ReadonlyArray<{ id: string; name: string; description: string; kinds?: readonly string[] }>;
+  originals?: ReadonlyArray<OriginalLayout>;
+}
+
+export interface AiDesignPresetMeta {
+  name: string;
+  packId: string;
+  layout: string;
+  description?: string;
+  shared?: boolean;
+}
+
+export interface AiDesignCatalogInput {
+  packs?: ReadonlyArray<AiDesignPackMeta>;
+  presets?: ReadonlyArray<AiDesignPresetMeta>;
+  preferredDesign?: string;
+}
+
+const AI_GUIDE_CORE = `# CueStage — Руководство по дизайну и трансформации презентаций
 
 Ты — арт-директор и архитектор презентаций в системе **CueStage** (онлайн-сцена, Zoom-трансляции и живые выступления).
 Твоя задача: прочитать исходную презентацию целиком (тексты, таблицы, графики, изображения слайдов) и **пересобрать её заново в нативном стиле CueStage**, а не копировать «полотна текста» из PowerPoint/PDF.
@@ -71,7 +94,7 @@ export const CUESTAGE_AI_DESIGN_GUIDE = `# CueStage — Руководство �
 ## 5. Точные схемы \`data\` для 16 нативных шаблонов CueStage
 - \`anchor\`: \`{ "eyebrow"?: string, "bigValue": string, "headline": string, "subtext"?: string }\`
 - \`chapter\`: \`{ "milestone": string, "statusLabel"?: string, "imageUrl"?: string }\`
-- \`hero\`: \`{ "badge": string, "headline": string, "lead": string, "highlights": string[], "imageUrl"?: string }\`
+- \`hero\`: \`{ "badge": string, "headline": string, "lead": string, "highlights": string[], "imageUrl"?: string, "templateValues"?: Record<string, string> }\`
 - \`bento\`: \`{ "headline": string, "subtitle"?: string, "items": [{ "tag"?: string, "title": string, "value"?: string, "detail": string }] }\`
 - \`kpi\`: \`{ "headline": string, "metrics": [{ "value": string, "label": string, "delta": string }], "summaryText"?: string, "quarters"?: [{ "label": string, "value": number }] }\`
 - \`media\`: \`{ "headline": string, "caption"?: string, "tag"?: string, "imageUrl": string }\`
@@ -84,15 +107,148 @@ export const CUESTAGE_AI_DESIGN_GUIDE = `# CueStage — Руководство �
 - \`chart\`: \`{ "headline": string, "subtitle"?: string, "chartType": "bar"|"line"|"donut", "unit"?: string, "primaryLabel"?: string, "secondaryLabel"?: string, "points": [{ "label": string, "value": number, "secondaryValue"?: number }], "callout"?: string }\`
 - \`columns\`: \`{ "headline": string, "subtitle"?: string, "columns": [{ "badge"?: string, "title": string, "metric"?: string, "points": string[] }] }\`
 - \`summary\`: \`{ "badge"?: string, "headline": string, "subtitle": string, "goals": [{ "quarter": string, "title": string, "detail": string }], "closingNote": string }\`
-- \`sandbox\`: \`{ "headline"?: string, "mode": "video" | "image", "mediaUrl": string, "caption"?: string }\`
+- \`sandbox\`: \`{ "headline"?: string, "mode": "video" | "image", "mediaUrl": string, "caption"?: string }\``;
 
-## 6. Доступные темы настроения (\`recommendedThemeId\`)
-- Тёмные (рекомендуются для эфира): \`aurora-gold\`, \`obsidian-amber\`, \`graphite-electric\`, \`midnight-rose\`, \`deep-forest\`, \`royal-violet\`, \`carbon-crimson\`, \`ocean-teal\`
-- Светлые (для чистых отчётов/документов): \`daylight-emerald\`, \`sand-ink\`, \`ice-cobalt\`, \`blush-plum\``;
+export function buildDynamicThemesSection(): string {
+  const darkThemes = MOOD_THEME_LIST.filter((t) => t.polarity === "dark")
+    .map((t) => `\`${t.id}\` (${t.name})`)
+    .join(", ");
+  const lightThemes = MOOD_THEME_LIST.filter((t) => t.polarity === "light")
+    .map((t) => `\`${t.id}\` (${t.name})`)
+    .join(", ");
+
+  return `## 6. Доступные темы настроения (\`recommendedThemeId\`)
+- Тёмные (рекомендуются для эфира): ${darkThemes}
+- Светлые (для чистых отчётов/документов): ${lightThemes}`;
+}
+
+function getSemanticLayouts(pack: AiDesignPackMeta) {
+  const originalIds = new Set((pack.originals ?? []).map((o) => o.id));
+  return pack.layouts.filter((l) => !originalIds.has(l.id));
+}
+
+function formatOriginalCompactLine(orig: OriginalLayout): string {
+  const keys = (ORIGINAL_BINDINGS[orig.id]?.keys ?? []).filter((k) => k !== "title");
+  const keysStr = keys.length > 0 ? ` [поля templateValues: ${keys.join(", ")}]` : "";
+  const seriesHint = keys.some((k) => k.startsWith("series")) && orig.maxItems > 0
+    ? ` (каждый series*: ровно ${orig.maxItems} чисел через пробел, разделитель — точка)`
+    : "";
+  return `  - \`${orig.id}\` (${orig.name}, kind: ${orig.kind})${keysStr}${seriesHint}: ${orig.description}`;
+}
+
+function formatGroupedOriginals(originals: ReadonlyArray<OriginalLayout>, detailed: boolean): string {
+  if (originals.length === 0) return "";
+  const byGroup = new Map<string, OriginalLayout[]>();
+  for (const orig of originals) {
+    const grp = orig.group || "Прочее";
+    let list = byGroup.get(grp);
+    if (!list) {
+      list = [];
+      byGroup.set(grp, list);
+    }
+    list.push(orig);
+  }
+
+  const lines: string[] = [];
+  for (const [group, items] of byGroup.entries()) {
+    if (detailed) {
+      lines.push(`- **${group}**:`);
+      for (const orig of items) {
+        lines.push(formatOriginalCompactLine(orig));
+      }
+    } else {
+      const compactItems = items
+        .map((orig) => `\`${orig.id}\` (${orig.name})`)
+        .join(", ");
+      lines.push(`- **${group}**: ${compactItems}`);
+    }
+  }
+  return lines.join("\n");
+}
+
+export function buildDynamicDesignCatalogSection(catalog?: AiDesignCatalogInput): string {
+  const packs = catalog?.packs ?? DESIGN_PACKS;
+  const presets = catalog?.presets ?? [];
+  const preferred = (catalog?.preferredDesign || "auto").trim() || "auto";
+
+  if (preferred === "classic" || packs.length === 0) {
+    return `## 7. Фирменные стили оформления (Design Packs)
+Пользователь выбрал **классический режим CueStage**: НЕ добавляй поля \`design\` и \`designLayout\` в слайды. Используй 16 нативных шаблонов CueStage и подбери подходящую тему \`recommendedThemeId\`.`;
+  }
+
+  const matchedPack = preferred !== "auto" ? packs.find((p) => p.id === preferred) : undefined;
+
+  const packLines = (matchedPack ? [matchedPack] : packs).map((pack) => {
+    const semantic = getSemanticLayouts(pack)
+      .map((l) => `\`${l.id}\` (${l.name} — ${l.description})`)
+      .join("; ");
+    return `- \`${pack.id}\` — **${pack.name}**: ${pack.description}\n  Семантические макеты (\`designLayout\`): ${semantic}`;
+  });
+
+  const relevantPresets = matchedPack
+    ? presets.filter((p) => p.packId === matchedPack.id)
+    : presets;
+
+  const presetsBlock = relevantPresets.length > 0
+    ? `\n### Командные и личные пресеты (${relevantPresets.length})\n` +
+      relevantPresets
+        .map((p) => {
+          const keys = (ORIGINAL_BINDINGS[p.layout]?.keys ?? []).filter((k) => k !== "title");
+          const keysInfo = keys.length > 0 ? ` [templateValues: ${keys.join(", ")}]` : "";
+          const scope = p.shared ? "командный" : "личный";
+          const desc = p.description ? `: ${p.description}` : "";
+          return `- «${p.name}» (${scope}) → \`design: "${p.packId}"\`, \`designLayout: "${p.layout}"\`${keysInfo}${desc}`;
+        })
+        .join("\n")
+    : "";
+
+  let originalsBlock = "";
+  if (matchedPack) {
+    const origList = matchedPack.originals ?? [];
+    if (origList.length > 0) {
+      originalsBlock = `\n### Каталог фирменных макетов пакета «${matchedPack.name}» (${origList.length})\n` +
+        formatGroupedOriginals(origList, true);
+    }
+  } else {
+    const packOriginalSections = packs
+      .filter((p) => (p.originals?.length ?? 0) > 0)
+      .map((p) => `**Пакет \`${p.id}\` (${p.name})**:\n${formatGroupedOriginals(p.originals ?? [], false)}`)
+      .join("\n\n");
+    if (packOriginalSections) {
+      originalsBlock = `\n### Каталог оригинальных макетов по пакетам (доступны при \`layout: "hero"\`)\n${packOriginalSections}`;
+    }
+  }
+
+  const modeDirective = matchedPack
+    ? `Пользователь зафиксировал фирменный стиль \`"${matchedPack.id}"\` (**${matchedPack.name}**).
+Обязательно устанавливай \`"design": "${matchedPack.id}"\` на каждом слайде (кроме \`"sandbox"\`, где \`design\` ставить не нужно), а в корне ответа укажи \`"recommendedDesign": "${matchedPack.id}"\`.`
+    : `Ты можешь выбрать **один** подходящий фирменный стиль из доступных пакетов (\`"design": "<packId>"\` + \`"recommendedDesign": "<packId>"\` в корне ответа) либо оставить классический стиль CueStage (без \`design\`), если контент строго нейтральный. Не смешивай разные пакеты \`design\` в одной презентации; для слайдов \`"sandbox"\` (видео/iframe) \`design\` не указывай.`;
+
+  return `## 7. Фирменные стили оформления и макеты (Design Packs & Presets)
+CueStage поддерживает фирменные дизайн-пакеты поверх нативных слайдов. ${modeDirective}
+
+### Доступные пакеты оформления
+${packLines.join("\n")}${presetsBlock}${originalsBlock}
+
+### Правила использования \`design\`, \`designLayout\` и \`templateValues\`
+1. **Семантический режим (рекомендуется по умолчанию):** задай слайду \`"design": "<packId>"\` и семантический \`"designLayout"\` (\`"auto"\`, \`"cover"\`, \`"poster"\`, \`"section"\`, \`"statement"\`, \`"tiles"\`, \`"list"\`) вместе с подходящим нативным \`layout\` (\`kpi\`, \`chart\`, \`bento\`, \`comparison\`, \`timeline\`, \`media\`, \`quote\`, \`summary\`, \`anchor\`, \`chapter\`, \`hero\` и т.д.).
+2. **Оригинальные макеты каталога (например, \`B01\`, \`J05\`, \`T12\` и др.):** используй только с \`"layout": "hero"\`, \`"design": "<packId>"\` того же пакета и корректными полями \`data.templateValues\` (объект строк).
+3. **Ограничения \`templateValues\`:**
+   - Никогда не передавай ключ \`"title"\` в \`templateValues\` (главный заголовок берётся из \`data.headline\`).
+   - Используй только ключи из списка полей макета; все значения — обычные строки.
+   - Для ключей \`img*\` передавай ТОЛЬКО реальные URL формата \`/uploads/...\` с расширением \`.png\`, \`.jpg\`, \`.jpeg\` или \`.webp\` из \`mediaAssets\` (GIF или внешние URL не подходят — тогда просто пропусти \`img*\`).
+   - Для макетов с \`series*\` указывай все ряды как числа через пробел с точкой; если сомневаешься в точных слотах — используй семантический \`designLayout\` (\`"auto"\`, \`"cover"\`, \`"tiles"\`, \`"statement"\`, \`"list"\`).`;
+}
+
+export function buildCueStageAiDesignGuide(catalog?: AiDesignCatalogInput): string {
+  return `${AI_GUIDE_CORE}\n\n${buildDynamicThemesSection()}\n\n${buildDynamicDesignCatalogSection(catalog)}`;
+}
+
+export const CUESTAGE_AI_DESIGN_GUIDE = buildCueStageAiDesignGuide();
 
 export function buildTransformDeckSystemPrompt(
   customInstruction?: string,
-  opts?: { allowRestructure?: boolean }
+  opts?: { allowRestructure?: boolean; designCatalog?: AiDesignCatalogInput }
 ): string {
   const allowRestructure = opts?.allowRestructure !== false;
   const extra = (customInstruction || "").trim()
@@ -105,18 +261,23 @@ export function buildTransformDeckSystemPrompt(
 Все ключевые смыслы и содержательные медиа (видео, GIF, важные картинки) из входного пакета должны попасть в результат.`
     : `Сохраняй соответствие 1-в-1: верни по одному слайду на каждый входной \`index\` и укажи \`"sourceIndices": [index]\`.`;
 
-  return `${CUESTAGE_AI_DESIGN_GUIDE}${extra}
+  const guide = buildCueStageAiDesignGuide(opts?.designCatalog);
+
+  return `${guide}${extra}
 
 ## Формат ответа (СТРОГО валидный JSON без markdown)
 Верни ТОЛЬКО JSON-объект вида:
 {
   "suggestedProductName": "Короткое название раздела/темы (2-5 слов)",
   "recommendedThemeId": "aurora-gold",
-  "deckStyleNotes": "1-2 предложения о том, как слайды переработаны в стиль CueStage (включая объединение/дробление и перенос медиа)",
+  "recommendedDesign": "опционально ID выбранного дизайн-пакета (например brand, juicy, bets) или не указывай для классического стиля",
+  "deckStyleNotes": "1-2 предложения о том, как слайды переработаны в стиль CueStage (включая объединение/дробление, выбранный стиль и перенос медиа)",
   "slides": [
     {
       "sourceIndices": [0],
       "layout": "anchor",
+      "design": "опционально ID пакета (кроме sandbox)",
+      "designLayout": "опционально auto | cover | poster | section | statement | tiles | list | ID макета каталога",
       "speakerNotes": "Текст выступления спикера для суфлёра (2-4 предложения)",
       "data": { ...поля выбранного layout... }
     }
@@ -125,7 +286,7 @@ export function buildTransformDeckSystemPrompt(
 ${mappingRule}`;
 }
 
-export function buildDesignGuideMarkdown(): string {
+export function buildDesignGuideMarkdown(catalog?: AiDesignCatalogInput): string {
   const themesSection = MOOD_THEME_LIST.map(
     (t) => `- \`${t.id}\` — **${t.name}** (${t.polarity === "dark" ? "тёмная" : "светлая"}, акцент \`${t.accent}\`)`
   ).join("\n");
@@ -134,7 +295,7 @@ export function buildDesignGuideMarkdown(): string {
     (a) => `- \`${a.layout}\` (${a.category}) — **${a.label}**: ${a.description}`
   ).join("\n");
 
-  return `${CUESTAGE_AI_DESIGN_GUIDE}
+  return `${buildCueStageAiDesignGuide(catalog)}
 
 ## Справочник тем (MOOD_THEMES)
 ${themesSection}

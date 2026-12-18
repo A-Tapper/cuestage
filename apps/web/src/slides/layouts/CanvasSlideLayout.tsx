@@ -84,7 +84,7 @@ export function CanvasSlideLayout({
           src={backgroundImageUrl}
           alt={slide.data.headline || "Фон слайда"}
           draggable={false}
-          className={`absolute inset-0 ${getImageFitClass(imageFit ?? "contain")} pointer-events-none`}
+          className={`absolute inset-0 w-full h-full ${getImageFitClass(imageFit ?? "contain")} pointer-events-none`}
         />
       )}
 

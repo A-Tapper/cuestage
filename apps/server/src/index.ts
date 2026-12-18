@@ -403,17 +403,21 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     return { ...caps, defaultAiRouterUrl };
   });
 
-  app.get("/api/studio/design-guide", async () => {
+  app.get("/api/studio/design-guide", async (req) => {
+    const login = getStudioLogin(req);
+    const cat = designs.catalog(login, false);
     return {
       ok: true,
-      guide: buildDesignGuideMarkdown(),
+      guide: buildDesignGuideMarkdown(cat),
       themes: MOOD_THEME_LIST.map((t) => ({
         id: t.id,
         name: t.name,
         polarity: t.polarity,
         accent: t.accent
       })),
-      archetypes: SLIDE_ARCHETYPES
+      archetypes: SLIDE_ARCHETYPES,
+      designPacks: cat.packs,
+      presets: cat.presets
     };
   });
 
@@ -1218,11 +1222,13 @@ export async function startPresentationServer(options: ServerOptions = {}) {
       currentSlide?: Slide;
       deckTitle?: string;
       productName?: string;
+      preferredDesign?: string;
     };
     if (body.action !== "improve-slide" && body.action !== "generate-slides") {
       return reply.code(400).send({ error: "Неизвестное действие ИИ" });
     }
     try {
+      const cat = designs.catalog(login, false);
       const result = await assistSlidesWithAi({
         provider: body.provider || "llm-router",
         apiKey: body.apiKey || "",
@@ -1232,7 +1238,9 @@ export async function startPresentationServer(options: ServerOptions = {}) {
         prompt: body.prompt || "",
         currentSlide: body.currentSlide,
         deckTitle: body.deckTitle,
-        productName: body.productName
+        productName: body.productName,
+        designCatalog: cat,
+        preferredDesign: body.preferredDesign
       });
       return { ok: true, ...result };
     } catch (err) {
@@ -1297,7 +1305,9 @@ export async function startPresentationServer(options: ServerOptions = {}) {
           aiCustomPrompt: fields.aiCustomPrompt || undefined,
           aiUseVision: fields.aiUseVision !== undefined ? fields.aiUseVision !== "false" : undefined,
           aiRestructureSlides:
-            fields.aiRestructureSlides !== undefined ? fields.aiRestructureSlides !== "false" : undefined
+            fields.aiRestructureSlides !== undefined ? fields.aiRestructureSlides !== "false" : undefined,
+          aiDesign: fields.aiDesign || undefined,
+          designCatalog: designs.catalog(login, false)
         });
         return { ok: true, ...preview };
       } catch (err) {
@@ -1325,6 +1335,7 @@ export async function startPresentationServer(options: ServerOptions = {}) {
       aiCustomPrompt?: string;
       aiUseVision?: boolean;
       aiRestructureSlides?: boolean;
+      aiDesign?: string;
     };
     const rawBase64 = (body.dataBase64 || "").replace(/^data:[^;]+;base64,/, "").trim();
     if (!rawBase64) {
@@ -1348,7 +1359,9 @@ export async function startPresentationServer(options: ServerOptions = {}) {
         aiModel: body.aiModel,
         aiCustomPrompt: body.aiCustomPrompt,
         aiUseVision: body.aiUseVision,
-        aiRestructureSlides: body.aiRestructureSlides
+        aiRestructureSlides: body.aiRestructureSlides,
+        aiDesign: body.aiDesign,
+        designCatalog: designs.catalog(login, false)
       });
       return { ok: true, ...preview };
     } catch (err) {

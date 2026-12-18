@@ -9,12 +9,15 @@ import JSZip from "jszip";
 import yauzl from "yauzl";
 import { XMLParser } from "fast-xml-parser";
 import {
+  DESIGN_IDS,
   MOOD_THEMES,
   buildTransformDeckSystemPrompt,
+  type AiDesignCatalogInput,
   type AiProviderType,
   type CanvasElement,
   type CanvasSlideData,
   type ChartPoint,
+  type DesignId,
   type PptxImportMode,
   type PptxPreviewSlide,
   type Slide,
@@ -696,6 +699,18 @@ function extractSlideMediaUrls(slide: Slide): string[] {
       }
     }
   }
+  if (
+    slide.layout === "hero" &&
+    d.templateValues &&
+    typeof d.templateValues === "object" &&
+    !Array.isArray(d.templateValues)
+  ) {
+    for (const [k, v] of Object.entries(d.templateValues as Record<string, unknown>)) {
+      if (k.startsWith("img") && typeof v === "string" && v) {
+        urls.push(v);
+      }
+    }
+  }
   return urls;
 }
 
@@ -973,6 +988,7 @@ function buildHeuristicTransformSlide(art: RawSlideArtifact): {
 interface AiDeckTransformResult {
   suggestedProductName?: string;
   recommendedThemeId?: ThemeId;
+  recommendedDesign?: DesignId;
   deckStyleNotes?: string;
   aiApplied: boolean;
   aiTransformedCount: number;
@@ -1009,15 +1025,32 @@ async function transformDeckWithAi(
     useVision?: boolean;
     allowRestructure?: boolean;
     sourceFileName?: string;
+    preferredDesign?: string;
+    designCatalog?: AiDesignCatalogInput;
   }
 ): Promise<AiDeckTransformResult> {
   const maxSlides = Math.min(artifacts.length, 40);
   const useVision = aiOpts.useVision !== false;
   const allowRestructure = aiOpts.allowRestructure !== false;
-  const systemPrompt = buildTransformDeckSystemPrompt(aiOpts.customPrompt, { allowRestructure });
+  const dynamicCatalog: AiDesignCatalogInput = {
+    ...aiOpts.designCatalog,
+    preferredDesign: aiOpts.preferredDesign ?? aiOpts.designCatalog?.preferredDesign
+  };
+  const enabledPackIds = dynamicCatalog.packs?.map((p) => p.id) ?? [...DESIGN_IDS];
+  const systemPrompt = buildTransformDeckSystemPrompt(aiOpts.customPrompt, {
+    allowRestructure,
+    designCatalog: dynamicCatalog
+  });
 
   let suggestedProductName: string | undefined;
   let recommendedThemeId: ThemeId | undefined;
+  let recommendedDesign: DesignId | undefined =
+    dynamicCatalog.preferredDesign &&
+    dynamicCatalog.preferredDesign !== "auto" &&
+    dynamicCatalog.preferredDesign !== "classic" &&
+    enabledPackIds.includes(dynamicCatalog.preferredDesign)
+      ? DESIGN_IDS.find((id) => id === dynamicCatalog.preferredDesign)
+      : undefined;
   let deckStyleNotes: string | undefined;
   const outputPreviews: PptxPreviewSlide[] = [];
   const usedMediaUrlsAll = new Set<string>();
@@ -1121,6 +1154,7 @@ ${JSON.stringify(dossier)}`;
         | {
             suggestedProductName?: unknown;
             recommendedThemeId?: unknown;
+            recommendedDesign?: unknown;
             deckStyleNotes?: unknown;
             slides?: unknown[];
           }
@@ -1140,6 +1174,14 @@ ${JSON.stringify(dossier)}`;
         ) {
           recommendedThemeId = parsed.recommendedThemeId as ThemeId;
         }
+        if (
+          !recommendedDesign &&
+          dynamicCatalog.preferredDesign !== "classic" &&
+          typeof parsed.recommendedDesign === "string" &&
+          enabledPackIds.includes(parsed.recommendedDesign)
+        ) {
+          recommendedDesign = DESIGN_IDS.find((id) => id === parsed.recommendedDesign);
+        }
         if (!deckStyleNotes && typeof parsed.deckStyleNotes === "string" && parsed.deckStyleNotes.trim()) {
           deckStyleNotes = parsed.deckStyleNotes.trim().slice(0, 260);
         }
@@ -1152,6 +1194,7 @@ ${JSON.stringify(dossier)}`;
         return {
           suggestedProductName,
           recommendedThemeId,
+          recommendedDesign,
           deckStyleNotes,
           aiApplied: outputPreviews.length > 0,
           aiTransformedCount: outputPreviews.length,
@@ -1238,7 +1281,10 @@ ${JSON.stringify(dossier)}`;
           allowedImageUrls: batchImageUrls,
           fallbackImageUrls: fallbackImgs.length > 0 ? fallbackImgs : matchedArts.flatMap((a) => a.images),
           allowedVideoUrls: batchVideoUrls,
-          fallbackVideoUrls: fallbackVids
+          fallbackVideoUrls: fallbackVids,
+          enabledPackIds,
+          preferredDesign: dynamicCatalog.preferredDesign || recommendedDesign,
+          lenientTemplates: true
         });
 
         if (!sanitized.speakerNotes) {
@@ -1331,6 +1377,7 @@ ${JSON.stringify(dossier)}`;
     return {
       suggestedProductName,
       recommendedThemeId,
+      recommendedDesign,
       deckStyleNotes,
       aiApplied: outputPreviews.length > 0,
       aiTransformedCount: outputPreviews.length,
@@ -1342,6 +1389,7 @@ ${JSON.stringify(dossier)}`;
     return {
       suggestedProductName,
       recommendedThemeId,
+      recommendedDesign,
       deckStyleNotes,
       aiApplied: outputPreviews.length > 0,
       aiTransformedCount: outputPreviews.length,
@@ -1369,9 +1417,12 @@ export async function parseUploadedPresentation(opts: {
   aiCustomPrompt?: string;
   aiUseVision?: boolean;
   aiRestructureSlides?: boolean;
+  aiDesign?: string;
+  designCatalog?: AiDesignCatalogInput;
 }): Promise<{
   suggestedProductName: string;
   recommendedThemeId?: ThemeId;
+  recommendedDesign?: DesignId;
   deckStyleNotes?: string;
   aiApplied: boolean;
   aiTransformedCount: number;
@@ -1476,7 +1527,9 @@ export async function parseUploadedPresentation(opts: {
           customPrompt: opts.aiCustomPrompt,
           useVision: opts.aiUseVision,
           allowRestructure: opts.aiRestructureSlides,
-          sourceFileName: opts.filename
+          sourceFileName: opts.filename,
+          preferredDesign: opts.aiDesign,
+          designCatalog: opts.designCatalog
         });
       }
     }
@@ -1484,6 +1537,7 @@ export async function parseUploadedPresentation(opts: {
     return {
       suggestedProductName: aiResult.suggestedProductName || baseName,
       recommendedThemeId: aiResult.recommendedThemeId,
+      recommendedDesign: aiResult.recommendedDesign,
       deckStyleNotes: aiResult.deckStyleNotes,
       aiApplied: aiResult.aiApplied,
       aiTransformedCount: aiResult.aiTransformedCount,
@@ -1926,7 +1980,9 @@ export async function parseUploadedPresentation(opts: {
         customPrompt: opts.aiCustomPrompt,
         useVision: opts.aiUseVision,
         allowRestructure: opts.aiRestructureSlides,
-        sourceFileName: opts.filename
+        sourceFileName: opts.filename,
+        preferredDesign: opts.aiDesign,
+        designCatalog: opts.designCatalog
       });
     }
   }
@@ -1934,6 +1990,7 @@ export async function parseUploadedPresentation(opts: {
   return {
     suggestedProductName: aiResult.suggestedProductName || baseName,
     recommendedThemeId: aiResult.recommendedThemeId,
+    recommendedDesign: aiResult.recommendedDesign,
     deckStyleNotes: aiResult.deckStyleNotes,
     aiApplied: aiResult.aiApplied,
     aiTransformedCount: aiResult.aiTransformedCount,

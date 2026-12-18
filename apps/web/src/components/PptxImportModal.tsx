@@ -24,6 +24,7 @@ import {
   loadStoredAiConfig,
   type AiStoredConfig
 } from "./AiModelPicker";
+import { useTeam } from "../team/api";
 
 interface PptxImportModalProps {
   open: boolean;
@@ -103,6 +104,8 @@ export function PptxImportModal({
   onClose,
   onImport
 }: PptxImportModalProps) {
+  const { catalog } = useTeam();
+  const enabledPacks = catalog.packs.filter((p) => catalog.enabledPackIds.includes(p.id));
   const inputRef = useRef<HTMLInputElement>(null);
   const [caps, setCaps] = useState<CapabilitiesInfo>({ exactAvailable: true, pdfAvailable: true });
   const [defaultMode, setDefaultMode] = useState<PptxImportMode>("transform");
@@ -110,6 +113,7 @@ export function PptxImportModal({
   const [showAi, setShowAi] = useState(false);
   const [aiConfig, setAiConfig] = useState<AiStoredConfig>(() => loadStoredAiConfig());
   const [aiCustomPrompt, setAiCustomPrompt] = useState("");
+  const [aiDesign, setAiDesign] = useState<string>("auto");
   const [aiUseVision, setAiUseVision] = useState(true);
   const [aiRestructureSlides, setAiRestructureSlides] = useState(true);
   const [aiAppliedInfo, setAiAppliedInfo] = useState<{
@@ -189,6 +193,7 @@ export function PptxImportModal({
         if (aiConfig.baseUrl.trim()) formData.append("aiBaseUrl", aiConfig.baseUrl.trim());
         if (aiConfig.model.trim()) formData.append("aiModel", aiConfig.model.trim());
         if (aiCustomPrompt.trim()) formData.append("aiCustomPrompt", aiCustomPrompt.trim());
+        if (aiDesign) formData.append("aiDesign", aiDesign);
         formData.append("aiUseVision", String(aiUseVision));
         formData.append("aiRestructureSlides", String(aiRestructureSlides));
       }
@@ -519,6 +524,28 @@ export function PptxImportModal({
                 <div className="p-3 rounded-xl bg-white/[0.03] border border-white/10 space-y-2">
                   <div>
                     <label className="text-[11px] text-slate-400">
+                      Стиль оформления (для ИИ)
+                    </label>
+                    <select
+                      value={aiDesign}
+                      onChange={(e) => setAiDesign(e.target.value)}
+                      className="w-full mt-1 rounded-lg bg-white/5 border border-white/15 px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-amber-400"
+                    >
+                      <option value="auto" className="bg-[#0B1121]">
+                        Автоподбор (классика или фирменный стиль)
+                      </option>
+                      <option value="classic" className="bg-[#0B1121]">
+                        Классический CueStage (тёмные и светлые темы)
+                      </option>
+                      {enabledPacks.map((p) => (
+                        <option key={p.id} value={p.id} className="bg-[#0B1121]">
+                          {p.name} — {p.description}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-[11px] text-slate-400">
                       Что изменить на слайдах
                     </label>
                     <textarea
@@ -619,8 +646,15 @@ export function PptxImportModal({
                         <Square className="w-4 h-4 text-slate-500 shrink-0 mt-0.5" />
                       )}
                       <div className="min-w-0">
-                        <div className="text-xs font-bold text-white truncate">
-                          {p.index + 1}. {p.sourceTitle}
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className="text-xs font-bold text-white truncate">
+                            {p.index + 1}. {p.sourceTitle}
+                          </span>
+                          {p.transformSlide.design && (
+                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-violet-500/20 text-violet-200 border border-violet-400/30 shrink-0">
+                              {catalog.packs.find((pk) => pk.id === p.transformSlide.design)?.name ?? p.transformSlide.design}
+                            </span>
+                          )}
                         </div>
                         <div className="text-[11px] text-slate-400 truncate">
                           {p.speakerNotes

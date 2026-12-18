@@ -1,9 +1,14 @@
 import crypto from "node:crypto";
 import {
-  CUESTAGE_AI_DESIGN_GUIDE,
+  buildCueStageAiDesignGuide,
   DESIGN_IDS,
   DESIGN_LAYOUTS,
+  DESIGN_PACKS,
   getOriginalLayout,
+  ORIGINAL_BINDINGS,
+  originalFigureError,
+  originalValuesError,
+  type AiDesignCatalogInput,
   type AiModelInfo,
   type AiProviderType,
   type AnchorData,
@@ -462,21 +467,135 @@ function pickSafeImageUrl(
   return opts?.fallbackImageUrls?.[0];
 }
 
+function sanitizeTemplateValues(
+  rawValues: unknown,
+  design: string,
+  layout: string,
+  opts?: { allowedImageUrls?: Set<string> }
+): { values?: Record<string, string>; valid: boolean } {
+  const orig = getOriginalLayout(layout);
+  if (!orig || orig.packId !== design) return { valid: false };
+  const allowedKeys = ORIGINAL_BINDINGS[layout]?.keys ?? [];
+  if (!rawValues || typeof rawValues !== "object" || Array.isArray(rawValues)) {
+    const issue = originalValuesError(design, layout, true, undefined);
+    const figIssue = originalFigureError(layout, {});
+    return { valid: !issue && !figIssue };
+  }
+  const cleaned: Record<string, string> = {};
+  for (const [key, val] of Object.entries(rawValues as Record<string, unknown>)) {
+    if (!allowedKeys.includes(key) || key === "title") continue;
+    let str =
+      typeof val === "string"
+        ? val.trim()
+        : typeof val === "number" || typeof val === "boolean"
+          ? String(val)
+          : "";
+    if (key.startsWith("img")) {
+      if (!str) continue;
+      const isUpload = /^\/uploads\/[a-zA-Z0-9_-]+\.(png|jpe?g|webp)$/.test(str);
+      const isAllowedUpload = isUpload && (!opts?.allowedImageUrls || opts.allowedImageUrls.has(str));
+      const isInline =
+        !opts?.allowedImageUrls &&
+        str.length <= 12_000_000 &&
+        /^data:image\/(png|jpeg|webp);base64,[a-zA-Z0-9+/=]+$/.test(str);
+      if (!isAllowedUpload && !isInline) continue;
+      cleaned[key] = str;
+    } else {
+      if (!str || str.startsWith("data:")) continue;
+      if (str.length > 4000) str = str.slice(0, 4000);
+      cleaned[key] = str;
+    }
+  }
+  const finalValues = Object.keys(cleaned).length > 0 ? cleaned : undefined;
+  const valErr = originalValuesError(design, layout, true, finalValues);
+  if (valErr) return { valid: false };
+  const figErr = originalFigureError(layout, finalValues ?? {});
+  if (figErr) return { valid: false };
+  return { values: finalValues, valid: true };
+}
+
 export function sanitizeCueStageSlide(
   raw: Record<string, unknown>,
   index: number,
-  opts?: Parameters<typeof sanitizeNativeSlide>[2]
+  opts?: Parameters<typeof sanitizeNativeSlide>[2] & {
+    enabledPackIds?: readonly string[];
+    preferredDesign?: string;
+    lenientTemplates?: boolean;
+  }
 ): Slide {
   const slide = sanitizeNativeSlide(raw, index, opts);
-  const design = DESIGN_IDS.find((id) => id === raw.design);
-  const layout = DESIGN_LAYOUTS.find((id) => id === raw.designLayout);
-  if (design) slide.design = design;
-  if (design && layout) slide.designLayout = layout;
-  // Validation of shape, fields and pack access happens in DesignRegistry before saving.
-  if (slide.layout === "hero" && getOriginalLayout(layout)) {
-    const data = raw.data && typeof raw.data === "object" ? raw.data as Record<string, unknown> : raw;
-    if (data.templateValues !== undefined) slide.data.templateValues = data.templateValues as Record<string,string>;
+  if (!opts?.lenientTemplates) {
+    const design = DESIGN_IDS.find((id) => id === raw.design);
+    const layout = DESIGN_LAYOUTS.find((id) => id === raw.designLayout);
+    if (design) slide.design = design;
+    if (design && layout) slide.designLayout = layout;
+    // Validation of shape, fields and pack access happens in DesignRegistry before saving.
+    if (slide.layout === "hero" && getOriginalLayout(layout)) {
+      const data = raw.data && typeof raw.data === "object" ? (raw.data as Record<string, unknown>) : raw;
+      if (data.templateValues !== undefined) {
+        slide.data.templateValues = data.templateValues as Record<string, string>;
+      }
+    }
+    return slide;
   }
+
+  if (slide.layout === "sandbox" || slide.layout === "canvas" || slide.layout === "interactive") {
+    return slide;
+  }
+  if (opts?.preferredDesign === "classic") {
+    return slide;
+  }
+
+  const allowedPacks = opts?.enabledPackIds
+    ? DESIGN_IDS.filter((id) => opts.enabledPackIds!.includes(id))
+    : [...DESIGN_IDS];
+  const rawDesign = allowedPacks.find((id) => id === raw.design);
+  const preferredPack = allowedPacks.find((id) => id === opts?.preferredDesign);
+  const design = rawDesign ?? preferredPack;
+
+  if (!design) return slide;
+  const pack = DESIGN_PACKS.find((p) => p.id === design);
+  if (!pack) return slide;
+
+  slide.design = design;
+
+  const candidateLayout = typeof raw.designLayout === "string" ? raw.designLayout.trim() : "";
+  const validPackLayout =
+    candidateLayout &&
+    (pack.layouts.some((l) => l.id === candidateLayout) || getOriginalLayout(candidateLayout)?.packId === design)
+      ? candidateLayout
+      : undefined;
+
+  if (!validPackLayout) {
+    return slide;
+  }
+
+  const orig = getOriginalLayout(validPackLayout);
+  if (orig) {
+    if (slide.layout !== "hero" || slide.data.quizCorrectIndex !== undefined) {
+      slide.designLayout = "auto";
+      return slide;
+    }
+    const rawData =
+      raw.data && typeof raw.data === "object" && !Array.isArray(raw.data)
+        ? (raw.data as Record<string, unknown>)
+        : raw;
+    const sanitizedTv = sanitizeTemplateValues(rawData.templateValues, design, orig.id, {
+      allowedImageUrls: opts?.allowedImageUrls
+    });
+    if (!sanitizedTv.valid) {
+      delete slide.data.templateValues;
+      slide.designLayout = "auto";
+      return slide;
+    }
+    slide.designLayout = orig.id;
+    if (sanitizedTv.values) {
+      slide.data.templateValues = sanitizedTv.values;
+    }
+  } else {
+    slide.designLayout = validPackLayout;
+  }
+
   return slide;
 }
 
@@ -852,6 +971,32 @@ function mergeImprovedSlideData(currentSlide: Slide, nextData: Record<string, un
     }
   }
 
+  // Preserve & validate templateValues if present on hero slide with original layout
+  if (
+    currentSlide.layout === "hero" &&
+    currentSlide.design &&
+    currentSlide.designLayout &&
+    getOriginalLayout(currentSlide.designLayout)
+  ) {
+    const prevTv =
+      prev.templateValues && typeof prev.templateValues === "object" && !Array.isArray(prev.templateValues)
+        ? (prev.templateValues as Record<string, string>)
+        : {};
+    const nextTvRaw =
+      merged.templateValues && typeof merged.templateValues === "object" && !Array.isArray(merged.templateValues)
+        ? (merged.templateValues as Record<string, unknown>)
+        : undefined;
+    if (nextTvRaw) {
+      const candidate: Record<string, unknown> = { ...prevTv };
+      for (const [k, v] of Object.entries(nextTvRaw)) {
+        if (k.startsWith("img") || k === "title") continue;
+        if (typeof v === "string" || typeof v === "number") candidate[k] = String(v);
+      }
+      const checked = sanitizeTemplateValues(candidate, currentSlide.design, currentSlide.designLayout);
+      merged.templateValues = checked.valid ? checked.values : prev.templateValues;
+    }
+  }
+
   return merged as unknown as Slide["data"];
 }
 
@@ -865,6 +1010,8 @@ export async function assistSlidesWithAi(opts: {
   currentSlide?: Slide;
   deckTitle?: string;
   productName?: string;
+  designCatalog?: AiDesignCatalogInput;
+  preferredDesign?: string;
 }): Promise<{ slide?: Slide; slides?: Slide[]; summary?: string }> {
   const userInstruction = (opts.prompt || "").trim();
   if (!userInstruction) {
@@ -877,11 +1024,11 @@ export async function assistSlidesWithAi(opts: {
     }
 
     const systemPrompt = `Ты — опытный редактор и дизайнер бизнес-презентаций.
-Тебе дан один существующий слайд в JSON (layout: "${opts.currentSlide.layout}") и инструкция пользователя.
+Тебе дан один существующий слайд в JSON (layout: "${opts.currentSlide.layout}"${opts.currentSlide.design ? `, design: "${opts.currentSlide.design}"` : ""}${opts.currentSlide.designLayout ? `, designLayout: "${opts.currentSlide.designLayout}"` : ""}) и инструкция пользователя.
 Твоя задача: улучшить формулировки, сделать текст более ёмким, структурным и выразительным на русском языке, а также улучшить заметки для суфлёра (speakerNotes).
 СТРОГИЕ ПРАВИЛА:
-1. Не меняй layout и структуру полей объекта data — сохрани все обязательные ключи текущего layout.
-2. Если в слайде есть imageUrl, backgroundImageUrl, avatarUrl, mediaUrl или items[].url — сохрани эти URL без изменений.
+1. Не меняй layout и структуру полей объекта data — сохрани все обязательные ключи текущего layout (и ключи templateValues, если они есть).
+2. Если в слайде есть imageUrl, backgroundImageUrl, avatarUrl, mediaUrl, items[].url или templateValues.img* — сохрани эти URL без изменений.
 3. Верни ТОЛЬКО валидный JSON-объект без markdown:
 {
   "data": { ...обновлённые поля data... },
@@ -894,6 +1041,8 @@ export async function assistSlidesWithAi(opts: {
 Текущий слайд:
 ${JSON.stringify({
   layout: opts.currentSlide.layout,
+  design: opts.currentSlide.design,
+  designLayout: opts.currentSlide.designLayout,
   speakerNotes: opts.currentSlide.speakerNotes,
   data: opts.currentSlide.data
 })}
@@ -941,7 +1090,11 @@ ${JSON.stringify({
   }
 
   // action === "generate-slides"
-  const systemPrompt = `${CUESTAGE_AI_DESIGN_GUIDE}
+  const dynamicCatalog: AiDesignCatalogInput = {
+    ...opts.designCatalog,
+    preferredDesign: opts.preferredDesign ?? opts.designCatalog?.preferredDesign
+  };
+  const systemPrompt = `${buildCueStageAiDesignGuide(dynamicCatalog)}
 
 По тексту, плану или тезисам пользователя создай от 1 до 6 нативных слайдов на русском языке.
 Для каждого слайда обязательно напиши живой текст выступления для ведущего в поле "speakerNotes" (2-4 предложения).
@@ -949,7 +1102,13 @@ ${JSON.stringify({
 {
   "summary": "краткое описание созданного набора слайдов",
   "slides": [
-    { "layout": "...", "speakerNotes": "...", "data": { ... } }
+    {
+      "layout": "...",
+      "design": "опционально ID пакета оформления (если уместно или выбран стиль)",
+      "designLayout": "опционально auto | cover | poster | section | statement | tiles | list | ID макета каталога",
+      "speakerNotes": "...",
+      "data": { ... }
+    }
   ]
 }`;
 
@@ -985,10 +1144,17 @@ ${userInstruction}`;
     throw new AiRequestError(502, "ИИ не вернул ни одного слайда в корректном формате");
   }
 
+  const enabledPackIds = dynamicCatalog.packs?.map((p) => p.id);
   const slides = rawList
     .slice(0, 6)
     .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === "object"))
-    .map((item, idx) => sanitizeCueStageSlide(item, idx));
+    .map((item, idx) =>
+      sanitizeCueStageSlide(item, idx, {
+        enabledPackIds,
+        preferredDesign: dynamicCatalog.preferredDesign,
+        lenientTemplates: true
+      })
+    );
 
   const summary =
     parsed && typeof parsed === "object" && typeof (parsed as { summary?: unknown }).summary === "string"

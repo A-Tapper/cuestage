@@ -50,12 +50,25 @@ export function MediaSlideLayout({ slide, product, stepIndex }: Props) {
         {slide.data.imageUrl ? (
           <div className="relative w-full h-full rounded-3xl overflow-hidden st-card p-1.5">
             <div className="w-full h-full rounded-[18px] overflow-hidden relative flex items-center justify-center">
-              <img
-                src={slide.data.imageUrl}
-                alt={slide.data.headline}
-                style={transformStyle}
-                className={`w-full h-full ${fitClass}`}
-              />
+              {/\.(mp4|webm)(\?.*)?$/i.test(slide.data.imageUrl) ? (
+                <video
+                  key={slide.data.imageUrl}
+                  src={slide.data.imageUrl}
+                  autoPlay
+                  loop
+                  muted
+                  playsInline
+                  style={{ ...transformStyle, objectFit: slide.data.imageFit ?? "contain" }}
+                  className={`absolute inset-0 w-full h-full bg-black ${fitClass}`}
+                />
+              ) : (
+                <img
+                  src={slide.data.imageUrl}
+                  alt={slide.data.headline}
+                  style={{ ...transformStyle, objectFit: slide.data.imageFit ?? "contain" }}
+                  className={`absolute inset-0 w-full h-full ${fitClass}`}
+                />
+              )}
 
               {activeFocus && (
                 <div className="absolute bottom-4 left-4 right-4 flex justify-center pointer-events-none">

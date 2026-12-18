@@ -134,7 +134,7 @@ export function SlideRenderer({
         animate={{ opacity: 1, y: 0 }}
         exit={{ opacity: 0, y: -8 }}
         transition={{ duration: animate ? 0.28 : 0, ease: [0.16, 1, 0.3, 1] }}
-        className="flex-1 flex flex-col h-full"
+        className="flex-1 flex flex-col h-full min-h-0 overflow-hidden"
       >
         {renderLayout(slide, deck, snapshot, stepIndex, {
           interactive: canvasInteractive,

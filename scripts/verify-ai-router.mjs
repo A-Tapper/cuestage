@@ -13,6 +13,7 @@ let upstreamModelsHits = 0;
 let upstreamChatHits = 0;
 let sawVisionPayload = false;
 const seenChatModels = [];
+const seenSystemPrompts = [];
 
 function startMockRouter() {
   const server = http.createServer((req, res) => {
@@ -63,6 +64,7 @@ function startMockRouter() {
         seenChatModels.push(body.model);
 
         const sysText = String(body.messages?.[0]?.content || "");
+        seenSystemPrompts.push(sysText);
         const rawUserContent = body.messages?.[1]?.content;
         const userText = Array.isArray(rawUserContent)
           ? rawUserContent.map((p) => (p?.type === "text" ? p.text : "")).join("\n")
@@ -153,6 +155,61 @@ function startMockRouter() {
                     headline: "Главный тезис",
                     lead: "Кратко",
                     highlights: ["Пункт 1"]
+                  }
+                }
+              ]
+            };
+          } else if (fullPromptText.includes("BRAND_PACK_TEST")) {
+            assert.ok(sysText.includes("brand"), "brand prompt must include pack id");
+            assert.ok(sysText.includes("B12"), "brand prompt must include B12 original layout");
+            assert.ok(sysText.includes("n2, t3"), "brand prompt must include B12 templateValues keys");
+            assert.equal(sysText.includes("`J01`"), false, "brand-scoped prompt must exclude other pack originals");
+            replyJson = {
+              suggestedProductName: "Т-Мобайл отчёт",
+              recommendedThemeId: "aurora-gold",
+              recommendedDesign: "brand",
+              deckStyleNotes: "Применён фирменный стиль brand.",
+              slides: [
+                {
+                  sourceIndices: [0],
+                  layout: "hero",
+                  design: "brand",
+                  designLayout: "B12",
+                  speakerNotes: "Главный показатель года.",
+                  data: {
+                    badge: "ИТОГ",
+                    headline: "Выручка выросла",
+                    lead: "Рекордный год",
+                    highlights: [],
+                    templateValues: { n2: "+48%", t3: "к прошлому году" }
+                  }
+                },
+                {
+                  sourceIndices: [1],
+                  layout: "hero",
+                  design: "brand",
+                  designLayout: "J01",
+                  speakerNotes: "Слайду с ошибочным макетом чужого пакета.",
+                  data: {
+                    badge: "ДЕТАЛИ",
+                    headline: "Неверный чужой макет",
+                    lead: "Должен безопасно сброситься",
+                    highlights: ["Пункт А"],
+                    templateValues: { title: "forbidden", badKey: "bad" }
+                  }
+                },
+                {
+                  sourceIndices: [2],
+                  layout: "hero",
+                  design: "brand",
+                  designLayout: "B40",
+                  speakerNotes: "Кольцо с некорректной суммой долей.",
+                  data: {
+                    badge: "ДОЛИ",
+                    headline: "Битые доли B40",
+                    lead: "Должно откатиться к auto",
+                    highlights: ["Пункт Б"],
+                    templateValues: { n7: "999", n8: "bad" }
                   }
                 }
               ]
@@ -683,6 +740,111 @@ try {
   );
   assert.ok(gifSlide, "Grouped GIF must be preserved in media slide");
   assert.ok(vidSlide, "Embedded MP4 video must be preserved in sandbox video slide");
+
+  // 10. Dynamic Design Packs, Semantic Layouts, Originals & Live Team Presets in AI Prompts
+  const defaultImportSysPrompt = seenSystemPrompts[2] || "";
+  assert.ok(defaultImportSysPrompt.includes("`juicy`") && defaultImportSysPrompt.includes("`brand`") && defaultImportSysPrompt.includes("`bets`"),
+    "Default PPTX transform prompt must expose all brand design packs");
+  assert.ok(defaultImportSysPrompt.includes("`cover`") && defaultImportSysPrompt.includes("`tiles`") && defaultImportSysPrompt.includes("`B12`"),
+    "Default PPTX transform prompt must include semantic and original layouts");
+
+  // Dynamically inject a user preset into DB and verify instant pickup without server restart
+  appSrv.db.setKv("team:presets:verify_user", [
+    {
+      id: "preset-dyn-1",
+      name: "Динамический Квартальный Стиль",
+      packId: "brand",
+      layout: "B12",
+      packVersion: "1.2.0",
+      shared: false,
+      description: "Специальный пресет для проверки автоподхвата"
+    }
+  ]);
+
+  const rGuide = await fetch(`${apiBase}/api/studio/design-guide`, { headers: { "x-user-login": "verify_user" } });
+  assert.equal(rGuide.status, 200);
+  const guideJson = await rGuide.json();
+  assert.ok(guideJson.guide.includes("Динамический Квартальный Стиль"), "GET /api/studio/design-guide must pick up live DB presets automatically");
+  assert.ok(Array.isArray(guideJson.designPacks) && guideJson.designPacks.length === 3, "design-guide must expose live designPacks");
+
+  // Generate slides with preferredDesign="classic" -> strips brand design even if returned, and prompt uses classic directive + live preset absent
+  const rGenClassic = await fetch(`${apiBase}/api/studio/ai/assist`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({
+      provider: "llm-router",
+      apiKey: VALID_KEY,
+      baseUrl: mockBaseUrl,
+      model: "minimax/m3.1-flash",
+      action: "generate-slides",
+      preferredDesign: "classic",
+      prompt: "Создай 2 слайда в классическом стиле"
+    })
+  });
+  assert.equal(rGenClassic.status, 200);
+  assert.ok((seenSystemPrompts.at(-1) || "").includes("классический режим CueStage"));
+
+  // Generate slides with preferredDesign="auto" -> picks up dynamic preset automatically
+  const rGenAuto = await fetch(`${apiBase}/api/studio/ai/assist`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({
+      provider: "llm-router",
+      apiKey: VALID_KEY,
+      baseUrl: mockBaseUrl,
+      model: "minimax/m3.1-flash",
+      action: "generate-slides",
+      preferredDesign: "auto",
+      prompt: "Создай 2 слайда"
+    })
+  });
+  assert.equal(rGenAuto.status, 200);
+  assert.ok((seenSystemPrompts.at(-1) || "").includes("Динамический Квартальный Стиль"),
+    "generate-slides prompt must dynamically include newly added DB presets");
+
+  // PPTX import with aiDesign="brand" + sanitization checks (valid B12 kept, cross-pack J01 & invalid B40 downgraded safely)
+  const brandBuf = await makeCustomPptx(["Выручка", "Чужой макет", "Битые доли"]);
+  const brandForm = new FormData();
+  brandForm.append("generateExact", "false");
+  brandForm.append("aiProvider", "llm-router");
+  brandForm.append("aiBaseUrl", mockBaseUrl);
+  brandForm.append("aiModel", "codex/gpt-6.2-sol");
+  brandForm.append("aiApiKey", VALID_KEY);
+  brandForm.append("aiDesign", "brand");
+  brandForm.append("aiCustomPrompt", "BRAND_PACK_TEST");
+  brandForm.append("file", new Blob([brandBuf]), "brand.pptx");
+  const rBrand = await fetch(`${apiBase}/api/studio/import-pptx/preview`, {
+    method: "POST",
+    headers: { "x-user-login": "verify_user" },
+    body: brandForm
+  });
+  assert.equal(rBrand.status, 200);
+  const brandJson = await rBrand.json();
+  assert.equal(brandJson.recommendedDesign, "brand");
+  assert.equal(brandJson.slides[0].transformSlide.design, "brand");
+  assert.equal(brandJson.slides[0].transformSlide.designLayout, "B12");
+  assert.deepEqual(brandJson.slides[0].transformSlide.data.templateValues, { n2: "+48%", t3: "к прошлому году" });
+  // Cross-pack layout J01 and bad-share B40 must not leave invalid designLayout or templateValues
+  assert.equal(brandJson.slides[1].transformSlide.design, "brand");
+  assert.equal(brandJson.slides[1].transformSlide.designLayout, undefined);
+  assert.equal(brandJson.slides[1].transformSlide.data.templateValues, undefined);
+  assert.equal(brandJson.slides[2].transformSlide.design, "brand");
+  assert.equal(brandJson.slides[2].transformSlide.designLayout, "auto");
+  assert.equal(brandJson.slides[2].transformSlide.data.templateValues, undefined);
+
+  // Verify buildCueStageAiDesignGuide automatically includes arbitrary future pack definitions
+  const { buildCueStageAiDesignGuide } = await import("../packages/shared/dist/index.js");
+  const futureGuide = buildCueStageAiDesignGuide({
+    packs: [{
+      id: "future-pack",
+      name: "Будущий стиль X",
+      description: "Автоматически подхваченный новый пакет",
+      layouts: [{ id: "auto", name: "Авто", description: "Автомакет" }, { id: "cover", name: "Обложка", description: "Новая обложка" }],
+      originals: []
+    }],
+    presets: []
+  });
+  assert.ok(futureGuide.includes("future-pack") && futureGuide.includes("Будущий стиль X"));
 
   console.log("AI_ROUTER_VERIFY_OK", {
     upstreamModelsHits,

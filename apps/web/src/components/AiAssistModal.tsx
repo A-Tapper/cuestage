@@ -14,6 +14,7 @@ import {
   loadStoredAiConfig,
   type AiStoredConfig
 } from "./AiModelPicker";
+import { useTeam } from "../team/api";
 
 interface AiAssistModalProps {
   open: boolean;
@@ -54,12 +55,15 @@ export function AiAssistModal({
   onApplySlide,
   onInsertSlides
 }: AiAssistModalProps) {
+  const { catalog } = useTeam();
+  const enabledPacks = catalog.packs.filter((p) => catalog.enabledPackIds.includes(p.id));
   const [aiConfig, setAiConfig] = useState<AiStoredConfig>(() => loadStoredAiConfig());
   const [tab, setTab] = useState<"improve" | "generate">(() =>
     currentSlide ? "improve" : "generate"
   );
   const [improvePrompt, setImprovePrompt] = useState(IMPROVE_CHIPS[0]);
   const [generatePrompt, setGeneratePrompt] = useState("");
+  const [preferredDesign, setPreferredDesign] = useState<string>("auto");
   const [targetProductId, setTargetProductId] = useState<string>(activeProductId || "__general__");
 
   const [loading, setLoading] = useState(false);
@@ -150,6 +154,7 @@ export function AiAssistModal({
           model: aiConfig.model,
           action: "generate-slides",
           prompt: generatePrompt.trim(),
+          preferredDesign,
           deckTitle,
           productName:
             targetProductId === "__general__"
@@ -275,7 +280,7 @@ export function AiAssistModal({
 
         {tab === "generate" && (
           <div className="space-y-3">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
               <div>
                 <label className="text-[11px] text-slate-400">Куда добавить слайды</label>
                 <select
@@ -289,6 +294,26 @@ export function AiAssistModal({
                   {products.map((p) => (
                     <option key={p.id} value={p.id} className="bg-[#0B1121]">
                       {p.code} · {p.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="text-[11px] text-slate-400">Стиль оформления</label>
+                <select
+                  value={preferredDesign}
+                  onChange={(e) => setPreferredDesign(e.target.value)}
+                  className="w-full mt-1 rounded-lg bg-white/5 border border-white/15 px-2.5 py-2 text-xs text-white"
+                >
+                  <option value="auto" className="bg-[#0B1121]">
+                    Автоподбор (классика / пакет)
+                  </option>
+                  <option value="classic" className="bg-[#0B1121]">
+                    Классический CueStage
+                  </option>
+                  {enabledPacks.map((p) => (
+                    <option key={p.id} value={p.id} className="bg-[#0B1121]">
+                      {p.name}
                     </option>
                   ))}
                 </select>
@@ -360,6 +385,11 @@ export function AiAssistModal({
                             <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 uppercase font-bold">
                               {s.layout}
                             </span>
+                            {s.design && (
+                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-violet-500/20 text-violet-200 border border-violet-400/30 font-semibold">
+                                {catalog.packs.find((p) => p.id === s.design)?.name ?? s.design}
+                              </span>
+                            )}
                             <span className="text-xs font-bold text-white truncate">
                               {idx + 1}. {previewSlideHeadline(s)}
                             </span>
