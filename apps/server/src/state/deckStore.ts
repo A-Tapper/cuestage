@@ -1,3 +1,4 @@
+import type { TeamUploads } from "../team/uploads.js";
 import crypto from "node:crypto";
 import {
   MOOD_THEMES,
@@ -125,7 +126,8 @@ export class DeckStore {
 
   constructor(
     private readonly db: AppDatabase,
-    private readonly teamDesigns?: DesignRegistry
+    private readonly teamDesigns?: DesignRegistry,
+    private readonly teamUploads?: TeamUploads
   ) {
     const existingRows = this.db.db
       .prepare("SELECT id, title, config_json, is_active, updated_at FROM decks ORDER BY updated_at DESC")
@@ -188,6 +190,33 @@ export class DeckStore {
       )
       .get(deckId) as RawDeckRow | undefined;
     return row ? this.parseRow(row) : null;
+  }
+
+  private interactiveChangeError(deckId: string, next: PresentationConfig): string | undefined {
+    const previous = this.loadDeckRecord(deckId)?.config;
+    if (!previous) return;
+    const usedPoll = this.db.db.prepare("SELECT 1 FROM poll_votes WHERE poll_id = ? LIMIT 1");
+    const usedQuiz = this.db.db.prepare("SELECT 1 FROM quiz_answers WHERE quiz_id = ? LIMIT 1");
+    for (const [id, poll] of Object.entries(previous.polls)) {
+      const updated = next.polls[id];
+      if ((!updated || poll.question !== updated.question || Boolean(poll.multiSelect) !== Boolean(updated.multiSelect) ||
+          JSON.stringify(poll.options) !== JSON.stringify(updated.options)) &&
+          usedPoll.get(`${deckId}::${id}`)) {
+        return "В опросе уже есть голоса. Сбросьте результаты или создайте новый опрос.";
+      }
+    }
+    for (const [id, quiz] of Object.entries(previous.quizzes)) {
+      const updated = next.quizzes[id];
+      if ((!updated || quiz.question !== updated.question || JSON.stringify(quiz.options) !== JSON.stringify(updated.options) ||
+          quiz.correctIndex !== updated.correctIndex || quiz.durationSec !== updated.durationSec) &&
+          usedQuiz.get(`${deckId}::${id}`)) {
+        return "В викторине уже есть ответы. Сбросьте результаты или создайте новую викторину.";
+      }
+    }
+  }
+
+  mediaAttachmentError(config: Partial<PresentationConfig>, login: string): string | undefined {
+    return this.teamUploads?.attachmentError(config, login, id => Boolean(login) && this.canAccessDeck(id, login));
   }
 
   private persistDeckRecord(deckId: string, config: PresentationConfig): number {
@@ -310,15 +339,18 @@ export class DeckStore {
 
   getAudienceConfigById(deckId: string, publicUrlOverride?: string): PublicPresentationConfig | null {
     const config = this.getPublicConfigById(deckId, publicUrlOverride);
-    if (!config) return null;
+    return config && this.forAudience(config);
+  }
+
+  forAudience(config: PublicPresentationConfig): PublicPresentationConfig {
     return {
-      id: deckId,
+      id: config.id,
       title: config.title,
       subtitle: config.subtitle,
       year: config.year,
       bgStyle: config.bgStyle,
       zoomCleanMode: config.zoomCleanMode,
-      publicUrl: publicUrlOverride,
+      publicUrl: config.publicUrl,
       curtain: config.curtain,
       stageKey: "",
       products: config.products,
@@ -483,11 +515,30 @@ export class DeckStore {
     if (Number(countRow?.cnt ?? 0) <= 1) {
       return { ok: false, message: "Должна остаться хотя бы одна презентация" };
     }
-    const res = this.db.db.prepare("DELETE FROM decks WHERE id = ?").run(deckId);
-    if (Number(res.changes) === 0) {
-      return { ok: false, message: "Презентация не найдена" };
+    this.db.db.exec("BEGIN IMMEDIATE");
+    try {
+      const res = this.db.db.prepare("DELETE FROM decks WHERE id = ?").run(deckId);
+      if (!Number(res.changes)) {
+        this.db.db.exec("ROLLBACK");
+        return { ok: false, message: "Презентация не найдена" };
+      }
+      const prefix = `${deckId}::`;
+      this.db.db.prepare("DELETE FROM poll_votes WHERE substr(poll_id, 1, length(?)) = ?").run(prefix, prefix);
+      this.db.db.prepare("DELETE FROM quiz_answers WHERE substr(quiz_id, 1, length(?)) = ?").run(prefix, prefix);
+      this.db.db.prepare("DELETE FROM qa_upvotes WHERE question_id IN (SELECT id FROM qa_questions WHERE deck_id = ?)").run(deckId);
+      this.db.db.prepare("DELETE FROM qa_questions WHERE deck_id = ?").run(deckId);
+      for (const key of [
+        `broadcast_meta:${deckId}`, `session_nav:${deckId}`, `poll_phases:${deckId}`,
+        `quiz_meta:${deckId}`, `reactions_enabled:${deckId}`, `reactions_enabled:${deckId}:counts`
+      ]) {
+        this.db.db.prepare("DELETE FROM kv_state WHERE key = ?").run(key);
+      }
+      this.db.db.exec("COMMIT");
+      return { ok: true };
+    } catch (error) {
+      this.db.db.exec("ROLLBACK");
+      throw error;
     }
-    return { ok: true };
   }
 
   deleteDeckForUser(
@@ -512,7 +563,7 @@ export class DeckStore {
       return { ok: false, message: "В презентации должен быть хотя бы один слайд" };
     }
 
-    this.config = {
+    const next = {
       ...this.config,
       title: patch.title !== undefined ? patch.title.trim().slice(0, 100) || this.config.title : this.config.title,
       subtitle: patch.subtitle !== undefined ? patch.subtitle.trim().slice(0, 200) : this.config.subtitle,
@@ -526,7 +577,9 @@ export class DeckStore {
       quizzes: patch.quizzes ?? this.config.quizzes
     };
 
-    this.persistActiveConfig();
+    const error = this.interactiveChangeError(this.activeDeckId, next);
+    if (error) return { ok: false, message: error };
+    this.persistDeckRecord(this.activeDeckId, next);
     return { ok: true, deck: this.getPublicConfig() };
   }
 
@@ -593,7 +646,8 @@ export class DeckStore {
   patchSlide(
     deckId: string,
     slideId: string,
-    slide: Slide
+    slide: Slide,
+    login = ""
   ): { ok: true; version: number; slide: Slide } | { ok: false; message: string } {
     const rec = this.loadDeckRecord(deckId);
     if (!rec) return { ok: false, message: "Презентация не найдена" };
@@ -604,6 +658,8 @@ export class DeckStore {
     const updatedSlide: Slide = { ...slide, id: slideId };
     const designError = this.teamDesigns?.validateChanges([updatedSlide], [rec.config.slides[idx]]);
     if (designError) return { ok: false, message: designError };
+    const mediaError = this.mediaAttachmentError({ slides: [updatedSlide] }, login);
+    if (mediaError) return { ok: false, message: mediaError };
     rec.config.slides[idx] = updatedSlide;
     const version = this.persistDeckRecord(deckId, rec.config);
     return { ok: true, version, slide: updatedSlide };
@@ -671,13 +727,16 @@ export class DeckStore {
       rec.config.quizzes[id] = { ...(config as QuizConfig), id };
     }
 
+    const error = this.interactiveChangeError(deckId, rec.config);
+    if (error) return { ok: false, message: error };
     const version = this.persistDeckRecord(deckId, rec.config);
     return { ok: true, version };
   }
 
   applyStructureOp(
     deckId: string,
-    op: StudioStructureOp
+    op: StudioStructureOp,
+    login = ""
   ): { ok: true; version: number; deck: PublicPresentationConfig } | { ok: false; message: string } {
     const rec = this.loadDeckRecord(deckId);
     if (!rec) return { ok: false, message: "Презентация не найдена" };
@@ -857,8 +916,12 @@ export class DeckStore {
       }
     }
 
+    const mediaError = this.mediaAttachmentError(cfg, login);
+    if (mediaError) return { ok: false, message: mediaError };
     const designError = this.teamDesigns?.validateChanges(cfg.slides, previousSlides);
     if (designError) return { ok: false, message: designError };
+    const error = this.interactiveChangeError(deckId, cfg);
+    if (error) return { ok: false, message: error };
     const version = this.persistDeckRecord(deckId, cfg);
     return {
       ok: true,
@@ -871,7 +934,8 @@ export class DeckStore {
     productId: string,
     payload: ProductUpdatePayload
   ): { ok: true; deck: PublicPresentationConfig } | { ok: false; message: string } {
-    const prodIdx = this.config.products.findIndex((p) => p.id === productId);
+    const next = cloneConfig(this.config);
+    const prodIdx = next.products.findIndex((p) => p.id === productId);
     if (prodIdx === -1) {
       return { ok: false, message: "Продукт не найден" };
     }
@@ -879,11 +943,11 @@ export class DeckStore {
       return { ok: false, message: "У продукта должен оставаться хотя бы один слайд" };
     }
 
-    const prevProd = this.config.products[prodIdx];
+    const prevProd = next.products[prodIdx];
     const cleanName = payload.name.trim().slice(0, 80) || prevProd.name;
     const cleanTagline = payload.tagline.trim().slice(0, 200) || prevProd.tagline;
 
-    this.config.products[prodIdx] = {
+    next.products[prodIdx] = {
       ...prevProd,
       name: cleanName,
       tagline: cleanTagline,
@@ -905,32 +969,32 @@ export class DeckStore {
       productId
     }));
 
-    const firstIdx = this.config.slides.findIndex((s) => s.productId === productId);
-    const remainingSlides = this.config.slides.filter((s) => s.productId !== productId);
+    const firstIdx = next.slides.findIndex((s) => s.productId === productId);
+    const remainingSlides = next.slides.filter((s) => s.productId !== productId);
 
     if (firstIdx !== -1) {
       let insertAt = 0;
       for (let i = 0; i < firstIdx; i++) {
-        if (this.config.slides[i].productId !== productId) {
+        if (next.slides[i].productId !== productId) {
           insertAt += 1;
         }
       }
       remainingSlides.splice(insertAt, 0, ...sanitizedSlides);
-      this.config.slides = remainingSlides;
+      next.slides = remainingSlides;
     } else {
       const finaleIdx = remainingSlides.findIndex((s) => s.id.startsWith("slide-99-"));
       if (finaleIdx >= 0) {
         remainingSlides.splice(finaleIdx, 0, ...sanitizedSlides);
-        this.config.slides = remainingSlides;
+        next.slides = remainingSlides;
       } else {
-        this.config.slides = [...remainingSlides, ...sanitizedSlides];
+        next.slides = [...remainingSlides, ...sanitizedSlides];
       }
     }
 
     if (payload.polls) {
       for (const [pollId, pollCfg] of Object.entries(payload.polls)) {
         if (pollCfg && Array.isArray(pollCfg.options) && pollCfg.options.length >= 2) {
-          this.config.polls[pollId] = {
+          next.polls[pollId] = {
             ...pollCfg,
             id: pollId,
             productId
@@ -942,7 +1006,7 @@ export class DeckStore {
     if (payload.quizzes) {
       for (const [quizId, quizCfg] of Object.entries(payload.quizzes)) {
         if (quizCfg && Array.isArray(quizCfg.options) && quizCfg.options.length >= 2) {
-          this.config.quizzes[quizId] = {
+          next.quizzes[quizId] = {
             ...quizCfg,
             id: quizId,
             productId
@@ -951,7 +1015,9 @@ export class DeckStore {
       }
     }
 
-    this.persistActiveConfig();
+    const error = this.interactiveChangeError(this.activeDeckId, next);
+    if (error) return { ok: false, message: error };
+    this.persistDeckRecord(this.activeDeckId, next);
     return { ok: true, deck: this.getPublicConfig() };
   }
 
@@ -1038,10 +1104,10 @@ export class DeckStore {
 
     // 2. Interactive polls / quizzes merge
     if (payload.interactiveDirty && incoming) {
-      if (Array.isArray(incoming.polls)) {
+      if (incoming.polls && typeof incoming.polls === "object" && !Array.isArray(incoming.polls)) {
         next.polls = incoming.polls;
       }
-      if (Array.isArray(incoming.quizzes)) {
+      if (incoming.quizzes && typeof incoming.quizzes === "object" && !Array.isArray(incoming.quizzes)) {
         next.quizzes = incoming.quizzes;
       }
     }
@@ -1148,8 +1214,12 @@ export class DeckStore {
       next.slides = nextSlides;
     }
 
+    const mediaError = this.mediaAttachmentError(next, login);
+    if (mediaError) return { ok: false, status: 403, message: mediaError };
     const designError = this.teamDesigns?.validateChanges(next.slides, rec.config.slides);
     if (designError) return { ok: false, status: 400, message: designError };
+    const error = this.interactiveChangeError(deckId, next);
+    if (error) return { ok: false, status: 409, message: error };
     const version = this.persistDeckRecord(deckId, next);
     const updatedRec = this.loadDeckRecord(deckId) ?? { ...rec, config: next, version };
     return {

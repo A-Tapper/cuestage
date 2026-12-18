@@ -6,11 +6,13 @@ import { type Page, type Project } from "./project";
 export function Fields({
   page: s,
   update,
+  loadImage,
   design,
 }: {
   page: Page;
   design?: Project["design"];
   update: (s: Page) => void;
+  loadImage: (file: File) => void;
 }) {
   const count = s.kind === "story" ? s.items.filter((x) => x.trim()).length : 0;
   const showCards =
@@ -168,13 +170,8 @@ export function Fields({
                   setError("Выберите PNG, JPEG или WebP до 5 МБ.");
                   return;
                 }
-                const reader = new FileReader();
-                reader.onload = () => {
-                  setError("");
-                  update({ ...s, image: String(reader.result) });
-                };
-                reader.onerror = () => setError("Не удалось прочитать файл");
-                reader.readAsDataURL(f);
+                setError("");
+                loadImage(f);
               }}
             />
           </label>

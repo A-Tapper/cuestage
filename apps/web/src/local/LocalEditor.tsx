@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
+import { useLayoutEffect, useEffect, useRef, useState } from "react";
 import {
   CheckCheck,
   MessageSquareText,
@@ -48,7 +49,8 @@ import {
 } from "./project";
 import { Fields } from "./Fields";
 import { Preview } from "./Preview";
-import { draft, listDrafts } from "./storage";
+import { checkProjectImages, checkImage } from "./images";
+import { draftSession, listDrafts } from "./storage";
 import { message, useTeam } from "../team/api";
 import { type DesignId } from "@annual/shared";
 import { Logo } from "../team/Logo";
@@ -74,7 +76,8 @@ export default function LocalEditor() {
   const [entry] = useState(() => new URL(window.location.href));
   const [importing, setImporting] = useState(() => entry.searchParams.get("import") === "1");
   const [issues, setIssues] = useState<PresentationIssue[]>();
-  const [draftId, setDraftId] = useState("");
+  const session = useRef<ReturnType<typeof draftSession> | undefined>(undefined);
+  const draftId = useRef("");
   const [incoming, setIncoming] = useState<Project>();
   const [reviewMode, setReviewMode] = useState(false);
   const bridgeKey =
@@ -86,7 +89,7 @@ export default function LocalEditor() {
       throw new Error("Отсутствует локальный файл");
     const response = await fetch("/draft/" + bridgeKey, { cache: "no-store" });
     if (!response.ok) throw new Error("Проверьте локальный путь к черновику");
-    return projectSchema.parse(await response.json());
+    return checkProjectImages(projectSchema.parse(await response.json()));
   };
   const [rev, setRev] = useState(() => start(demo));
   const [status, setStatus] = useState("Открываем…");
@@ -98,6 +101,8 @@ export default function LocalEditor() {
   const [notice, setNotice] = useState("");
   const file = useRef<HTMLInputElement>(null);
   const active = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const editGroup = useRef<{ field: EventTarget; at: number } | undefined>(undefined);
   const undo = useRef<Revision[]>([]);
   const redo = useRef<Revision[]>([]);
   const saved = useRef<Project>(demo);
@@ -115,7 +120,8 @@ export default function LocalEditor() {
       const design = q.get("design") as DesignId;
       const fresh = q.get("new") === "1" || !!design || !!bridgeKey;
       const id = fresh ? crypto.randomUUID() : q.get("id") || (await listDrafts(login))[0]?.id || "current";
-      const prior = fresh ? undefined : await draft(undefined, login, id);
+      const opened = draftSession(login, id);
+      const prior = fresh ? undefined : await opened.read();
       if (!fresh && q.get("id") && !prior) {
         if (alive) {
           setNotice(
@@ -139,15 +145,16 @@ export default function LocalEditor() {
               }
             : example);
       if (!alive) return;
-      if (!prior) await draft(project, login, id);
+      const target = prior ? id : await opened.save(project);
       if (!alive) return;
       saved.current = project;
-      setDraftId(id);
+      session.current = opened;
+      draftId.current = target;
       setRev(start(project));
       setStatus("Сохранено локально");
       setReady(true);
-      if (fresh || !q.has("id"))
-        navigate(entry.pathname + "?id=" + encodeURIComponent(id), { replace: true });
+      if (fresh || !q.has("id") || target !== id)
+        navigate(entry.pathname + "?id=" + encodeURIComponent(target), { replace: true });
     }
     openDraft().catch(() => {
       if (!alive) return;
@@ -160,12 +167,18 @@ export default function LocalEditor() {
     };
   }, []);
   useEffect(() => {
-    if (!ready || !draftId || saved.current === project) return;
+    const opened = session.current;
+    if (!ready || !opened || saved.current === project) return;
     let alive = true;
     saved.current = project;
     setStatus("Сохранение…");
-    draft(project, login, draftId)
-      .then(() => {
+    opened.save(project)
+      .then((id) => {
+        if (session.current === opened && id !== draftId.current) {
+          draftId.current = id;
+          navigate(entry.pathname + "?id=" + encodeURIComponent(id), { replace: true });
+          setNotice("Черновик изменили или удалили в другой вкладке. Ваши правки сохранены в отдельной копии.");
+        }
         if (alive) setStatus("Сохранено локально");
       })
       .catch(() => {
@@ -174,7 +187,7 @@ export default function LocalEditor() {
     return () => {
       alive = false;
     };
-  }, [project, ready, draftId, login]);
+  }, [project, ready]);
   useEffect(() => {
     function reveal() {
       const thumb = active.current;
@@ -208,12 +221,21 @@ export default function LocalEditor() {
       return;
     }
     if (next === project) return;
-    undo.current = [...undo.current.slice(-39), rev];
+    // Group consecutive keystrokes in one field, keeping structural edits independent.
+    const field = document.activeElement;
+    const typing = field instanceof HTMLTextAreaElement ||
+      (field instanceof HTMLInputElement && ["text", "number"].includes(field.type));
+    const previous = editGroup.current;
+    const at = performance.now();
+    if (!typing || previous?.field !== field || at - previous.at > 900)
+      undo.current = [...undo.current.slice(-39), rev];
+    editGroup.current = typing ? { field, at } : undefined;
     redo.current = [];
     setRev({ project: next, selected: id });
     setMenu("");
   }
   function history(back: boolean) {
+    editGroup.current = undefined;
     const val = (back ? undo : redo).current.pop();
     if (!val) return;
     (back ? redo : undo).current.push(rev);
@@ -232,6 +254,45 @@ export default function LocalEditor() {
       next = { ...next, designLayout: "auto" };
     }
     commit({ ...project, slides: slides.map((s) => (s.id === next.id ? next : s)) });
+  }
+  // Image reads can finish after typing, changing slides or opening a different file.
+  const pendingImages = useRef(new Map<string, FileReader>());
+  const applyImage = useRef<(source: Page, image?: string) => void>(() => {});
+  useLayoutEffect(() => {
+    applyImage.current = (source, image) => {
+      const current = slides.find(s => s.id === source.id);
+      if (!current || current.kind !== source.kind || (source.kind !== "story" && source.kind !== "image")) return;
+      if ((current.kind === "story" || current.kind === "image") && current.image === source.image) {
+        if (image) edit({ ...current, image });
+        else setNotice("Слайд " + (slides.indexOf(current) + 1) + ". Не удалось прочитать изображение. Выберите другой файл.");
+      }
+    };
+  });
+  useEffect(() => () => {
+    session.current = undefined;
+    pendingImages.current.clear();
+  }, []);
+  function loadImage(file: File) {
+    const opened = session.current;
+    const reader = new FileReader();
+    pendingImages.current.set(page.id, reader);
+    const finish = (image?: string) => {
+      if (pendingImages.current.get(page.id) !== reader) return;
+      pendingImages.current.delete(page.id);
+      if (session.current === opened) applyImage.current(page, image);
+    };
+    reader.onload = async () => {
+      const image = String(reader.result);
+      try {
+        await checkImage(image);
+      } catch {
+        finish();
+        return;
+      }
+      finish(image);
+    };
+    reader.onerror = () => finish();
+    reader.readAsDataURL(file);
   }
   function select(i: number) {
     if (slides[i]) setRev({ project, selected: slides[i].id });
@@ -290,6 +351,11 @@ export default function LocalEditor() {
         else setMenu("");
         return;
       }
+      if (e.key === "F5" && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+        e.preventDefault();
+        if (ready && !playing && !incoming && !e.repeat) check();
+        return;
+      }
       if (
         incoming ||
         (e.target as HTMLElement).closest("input,textarea,select,[contenteditable=true],[role=dialog]") ||
@@ -328,14 +394,16 @@ export default function LocalEditor() {
   });
 
   async function openCopy(p: Project) {
-    const id = crypto.randomUUID();
+    const opened = draftSession(login, crypto.randomUUID());
+    let id: string;
     try {
-      await draft(p, login, id);
+      id = await opened.save(p);
     } catch {
       throw new Error("Не удалось сохранить новый черновик. Проверьте доступное место в браузере.");
     }
     saved.current = p;
-    setDraftId(id);
+    session.current = opened;
+    draftId.current = id;
     setReady(true);
     setStatus("Сохранено локально");
     setImporting(false);
@@ -359,7 +427,8 @@ export default function LocalEditor() {
           <Preview project={project} index={index} step={step} />
         </div>
         <div className="le-controls">
-          <button aria-label="Назад" onClick={() => advance(-1)}>
+          <span>{index + 1} / {slides.length}</span>
+          <button aria-label="Назад" disabled={!index && !step} onClick={() => advance(-1)}>
             <ChevronLeft />
           </button>
           <button onClick={() => (index === slides.length - 1 && step === steps(page) ? exit() : advance(1))}>
@@ -396,7 +465,8 @@ export default function LocalEditor() {
   if (page.kind === "question" && page.choices.some((c) => !c.trim()))
     warnings.push("Заполните пустые варианты.");
   return (
-    <main className="le">
+    <main className="le" onBlur={() => { editGroup.current = undefined; }}
+      onPointerDownCapture={() => { editGroup.current = undefined; }}>
       <header className="le-head">
         {team.teamMode ? (
           <Link className="le-brand" to="/" title="На главную" aria-label="На главную">
@@ -517,7 +587,7 @@ export default function LocalEditor() {
           </button>
           <ExportButton getDeck={() => toStudioDeck(project, true, false)} />
           {team.teamMode && <SendButton project={project} />}
-          <button className="le-button le-play" onClick={() => check()}>
+          <button className="le-button le-play" aria-keyshortcuts="F5" title={"Показ со слайда " + (index + 1) + " · F5"} onClick={() => check()}>
             <Play size={15} fill="currentColor" />
             Показ
           </button>
@@ -577,7 +647,10 @@ export default function LocalEditor() {
               <button
                 className="le-style-link"
                 title="Оформление презентации"
-                onClick={() => setTab("Стиль")}
+                onClick={() => {
+                  setTab("Стиль");
+                  requestAnimationFrame(() => panel.current?.scrollIntoView({ block: "nearest" }));
+                }}
               >
                 <Palette size={16} />
                 <span>{styleName}</span>
@@ -626,6 +699,13 @@ export default function LocalEditor() {
             </div>
             <div className="le-stage">
               <Preview project={project} index={index} small={Boolean(project.design)} />
+              <button className="le-edit-slide" aria-label="Изменить текст слайда" title="Изменить текст слайда"
+                onClick={() => {
+                  flushSync(() => setTab("Слайд"));
+                  const input = panel.current?.querySelector<HTMLTextAreaElement>(".le-field textarea");
+                  input?.focus();
+                  input?.select();
+                }} />
             </div>
           </div>
         </div>
@@ -646,7 +726,7 @@ export default function LocalEditor() {
             </button>
           ))}
         </div>
-        <div className="le-panel" key={selected + tab}>
+        <div ref={panel} className="le-panel" key={selected + tab}>
           {notice && (
             <button role="alert" onClick={() => setNotice("")}>
               {notice} <X size={15} />
@@ -660,7 +740,7 @@ export default function LocalEditor() {
                   {w}
                 </p>
               ))}
-              <Fields page={page} update={edit} design={project.design} />
+              <Fields page={page} update={edit} loadImage={loadImage} design={project.design} />
             </>
           )}
           {tab === "Заметки" && notes}
@@ -669,6 +749,8 @@ export default function LocalEditor() {
               slide={slide}
               scope="local"
               update={({ design, theme, layout }) => {
+                if (design === project.design && (!theme || theme === project.theme) &&
+                  (!layout || layout === (page.kind === "story" && page.designLayout || "auto"))) return;
                 commit({
                   ...project,
                   design,

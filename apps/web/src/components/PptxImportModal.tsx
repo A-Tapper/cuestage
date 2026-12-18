@@ -1,6 +1,7 @@
 import { EditorDialog } from "../local/EditorDialog";
 import { useEffect, useRef, useState, type DragEvent } from "react";
 import {
+  SLIDE_ARCHETYPES,
   MOOD_THEME_LIST,
   MOOD_THEMES,
   type PptxImportMode,
@@ -26,14 +27,16 @@ import {
 
 interface PptxImportModalProps {
   open: boolean;
+  createDeck?: boolean;
   products: Product[];
   authHeaders: Record<string, string>;
   onClose: () => void;
   onImport: (payload: {
+    title: string;
     productId: string | null;
     newProduct?: Product;
     slides: Slide[];
-  }) => void;
+  }) => void | Promise<void>;
 }
 
 interface CapabilitiesInfo {
@@ -92,6 +95,7 @@ const MODE_CARDS: { id: PptxImportMode; title: string; desc: string }[] = [
 
 export function PptxImportModal({
   open,
+  createDeck = false,
   products,
   authHeaders,
   onClose,
@@ -114,7 +118,8 @@ export function PptxImportModal({
   } | null>(null);
   const [aiWarning, setAiWarning] = useState<string | null>(null);
 
-  const [targetSection, setTargetSection] = useState<string>("__new__");
+  const [targetSection, setTargetSection] = useState<string>(createDeck ? "__general__" : "__new__");
+  const [deckTitle, setDeckTitle] = useState("");
   const [newSectionName, setNewSectionName] = useState("");
   const [newSectionTheme, setNewSectionTheme] = useState<ThemeId>("aurora-gold");
 
@@ -148,6 +153,7 @@ export function PptxImportModal({
   };
 
   const handleFile = async (file: File) => {
+    if (loading) return;
     setError(null);
     const lower = file.name.toLowerCase();
     if (!lower.endsWith(".pptx") && !lower.endsWith(".pdf")) {
@@ -159,6 +165,7 @@ export function PptxImportModal({
       return;
     }
 
+    setDeckTitle(file.name.replace(/\.(pptx|pdf)$/i, "").slice(0, 100));
     setLoading(true);
     setUploadProgress(0);
     setAiWarning(null);
@@ -258,8 +265,8 @@ export function PptxImportModal({
     if (f) void handleFile(f);
   };
 
-  const handleConfirmImport = () => {
-    if (!previewSlides) return;
+  const handleConfirmImport = async () => {
+    if (loading || !previewSlides) return;
     const chosen = previewSlides.filter((p) => selectedIds[p.index]);
     if (chosen.length === 0) {
       setError("Выберите хотя бы один слайд для импорта");
@@ -310,9 +317,17 @@ export function PptxImportModal({
       } as Slide;
     });
 
-    onImport({ productId, newProduct, slides: slidesToInsert });
-    resetAll();
-    onClose();
+    setLoading(true);
+    setError(null);
+    try {
+      await onImport({ title: deckTitle.trim() || "Новая презентация", productId, newProduct, slides: slidesToInsert });
+      resetAll();
+      if (!createDeck) onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Не удалось импортировать слайды");
+    } finally {
+      setLoading(false);
+    }
   };
 
   const selectedCount = previewSlides
@@ -324,6 +339,71 @@ export function PptxImportModal({
       <div className="le-studio-tool space-y-4">
         {!previewSlides ? (
           <div className="space-y-4">
+            {/* File Dropzone */}
+            <div
+              onDragOver={(e) => {
+                e.preventDefault();
+                setDragOver(true);
+              }}
+              onDragLeave={() => setDragOver(false)}
+              onDrop={handleDrop}
+              className={`rounded-2xl border-2 border-dashed p-8 text-center transition ${
+                dragOver
+                  ? "border-amber-400 bg-amber-500/15"
+                  : "border-white/15 bg-white/[0.03] hover:border-white/30"
+              }`}
+            >
+              <input
+                ref={inputRef}
+                type="file"
+                accept=".pptx,.pdf,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/pdf"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) void handleFile(f);
+                  e.target.value = "";
+                }}
+              />
+              {loading ? (
+                <div className="flex flex-col items-center gap-2 text-amber-300">
+                  <Loader2 className="w-8 h-8 animate-spin" />
+                  <div className="text-sm font-semibold">
+                    {uploadProgress !== null && uploadProgress < 100
+                      ? `Загрузка файла на сервер: ${uploadProgress}%`
+                      : "Переносим слайды и заметки…"}
+                  </div>
+                  {uploadProgress !== null && uploadProgress < 100 && (
+                    <div className="w-full max-w-xs h-2 rounded-full bg-white/10 overflow-hidden">
+                      <div
+                        className="h-full aurora-accent-gradient transition-all duration-150"
+                        style={{ width: `${uploadProgress}%` }}
+                      />
+                    </div>
+                  )}
+                  <div className="text-xs text-slate-400">
+                    Подготовка изображений может занять несколько минут.
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  <FileUp className="w-9 h-9 text-amber-300 mx-auto" />
+                  <div className="text-sm font-semibold text-white">
+                    Перетащите файл <span className="text-amber-300">.pptx</span> или{" "}
+                    <span className="text-amber-300">.pdf</span> сюда
+                  </div>
+                  <div className="text-[11px] text-slate-400">
+                    До 200 МБ · файл загрузится в Studio
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => inputRef.current?.click()}
+                    className="px-5 py-2 rounded-xl text-xs font-bold aurora-accent-gradient text-slate-950"
+                  >
+                    Выбрать файл
+                  </button>
+                </div>
+              )}
+            </div>
             {/* Step 1: Default Mode Cards */}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
               {MODE_CARDS.map((card) => {
@@ -421,7 +501,7 @@ export function PptxImportModal({
               </div>
             )}
 
-            {/* Target Section Picker */}
+            {!createDeck && (
             <div className="p-3.5 rounded-xl bg-white/[0.03] border border-white/10 grid grid-cols-1 md:grid-cols-3 gap-2.5">
               <div>
                 <label className="text-[11px] text-slate-400">Куда импортировать</label>
@@ -469,75 +549,16 @@ export function PptxImportModal({
               )}
             </div>
 
-            {/* File Dropzone */}
-            <div
-              onDragOver={(e) => {
-                e.preventDefault();
-                setDragOver(true);
-              }}
-              onDragLeave={() => setDragOver(false)}
-              onDrop={handleDrop}
-              className={`rounded-2xl border-2 border-dashed p-8 text-center transition ${
-                dragOver
-                  ? "border-amber-400 bg-amber-500/15"
-                  : "border-white/15 bg-white/[0.03] hover:border-white/30"
-              }`}
-            >
-              <input
-                ref={inputRef}
-                type="file"
-                accept=".pptx,.pdf,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/pdf"
-                className="hidden"
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  if (f) void handleFile(f);
-                  e.target.value = "";
-                }}
-              />
-              {loading ? (
-                <div className="flex flex-col items-center gap-2 text-amber-300">
-                  <Loader2 className="w-8 h-8 animate-spin" />
-                  <div className="text-sm font-semibold">
-                    {uploadProgress !== null && uploadProgress < 100
-                      ? `Загрузка файла на сервер: ${uploadProgress}%`
-                      : "Переносим слайды и заметки…"}
-                  </div>
-                  {uploadProgress !== null && uploadProgress < 100 && (
-                    <div className="w-full max-w-xs h-2 rounded-full bg-white/10 overflow-hidden">
-                      <div
-                        className="h-full aurora-accent-gradient transition-all duration-150"
-                        style={{ width: `${uploadProgress}%` }}
-                      />
-                    </div>
-                  )}
-                  <div className="text-xs text-slate-400">
-                    Подготовка изображений может занять несколько минут.
-                  </div>
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  <FileUp className="w-9 h-9 text-amber-300 mx-auto" />
-                  <div className="text-sm font-semibold text-white">
-                    Перетащите файл <span className="text-amber-300">.pptx</span> или{" "}
-                    <span className="text-amber-300">.pdf</span> сюда
-                  </div>
-                  <div className="text-[11px] text-slate-400">
-                    До 200 МБ · файл загрузится в Studio
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => inputRef.current?.click()}
-                    className="px-5 py-2 rounded-xl text-xs font-bold aurora-accent-gradient text-slate-950"
-                  >
-                    Выбрать файл
-                  </button>
-                </div>
-              )}
-            </div>
+            )}
           </div>
         ) : (
-          /* Step 2: Slide-by-Slide Mode Choice & Confirm */
-          <div className="space-y-4">
+          <fieldset disabled={loading} className="space-y-4 min-w-0">
+            {createDeck && <label className="block text-sm">
+              Название презентации в Studio
+              <input className="block w-full mt-2 p-3 rounded-xl border border-white/15" value={deckTitle} maxLength={100}
+                onChange={e => setDeckTitle(e.target.value)} />
+              <small>Доступ будет только у вас. Поделиться можно в редакторе.</small>
+            </label>}
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-xs text-slate-300">
                 <Layers className="w-4 h-4 text-amber-300" />
@@ -586,7 +607,7 @@ export function PptxImportModal({
                       onClick={() =>
                         setSelectedIds((prev) => ({ ...prev, [p.index]: !prev[p.index] }))
                       }
-                      className="flex items-start gap-2.5 text-left min-w-0 flex-1"
+                      aria-pressed={checked} className="flex items-start gap-2.5 text-left min-w-0 grow basis-48"
                     >
                       {checked ? (
                         <CheckSquare className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
@@ -606,6 +627,7 @@ export function PptxImportModal({
                     </button>
 
                     <select
+                      aria-label={"Формат слайда " + (p.index + 1)}
                       value={mode}
                       onChange={(e) =>
                         setPerSlideMode((prev) => ({
@@ -616,7 +638,7 @@ export function PptxImportModal({
                       className="rounded-lg bg-white/5 border border-white/15 px-2.5 py-1.5 text-xs text-white shrink-0"
                     >
                       <option value="transform" className="bg-[#0B1121]">
-                        В наш стиль ({p.transformSlide.layout})
+                        {SLIDE_ARCHETYPES.find(a => a.layout === p.transformSlide.layout)?.label ?? "Шаблон CueStage"}
                       </option>
                       <option value="canvas" className="bg-[#0B1121]">
                         Редактируемый холст ({p.canvasSlide.data.elements.length} эл.)
@@ -645,10 +667,10 @@ export function PptxImportModal({
                 onClick={handleConfirmImport}
                 className="px-5 py-2 rounded-xl text-xs font-bold aurora-accent-gradient text-slate-950"
               >
-                Импортировать {selectedCount} сл.
+                {loading ? "Сохраняем…" : "Импортировать (" + selectedCount + ")"}
               </button>
             </div>
-          </div>
+          </fieldset>
         )}
 
         {aiAppliedInfo && (
@@ -672,7 +694,7 @@ export function PptxImportModal({
         )}
 
         {error && (
-          <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-400/40 text-xs text-rose-200">
+          <div role="alert" className="p-3 rounded-xl bg-rose-500/15 border border-rose-400/40 text-xs text-rose-200">
             {error}
           </div>
         )}

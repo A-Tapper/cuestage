@@ -14,8 +14,8 @@
 .ts-page main button:disabled {opacity:.55; cursor:default}
 .ts-page main :focus-visible {outline:3px solid #a492ff; outline-offset:3px}
 .ts-page main :is(input,select) {width:100%; min-width:0; border:1px solid #dddbe6; padding:12px 14px; border-radius:12px; color:#211d31; background:white; min-height:48px; font-size:16px; font-weight:400}
-.ts-heading,.ts-row,.ts-person,.ts-preset,.ts-key,.ts-user-actions,.ts-switch {display:flex; align-items:center; gap:14px}
-.ts-heading,.ts-preset {justify-content:space-between}
+.ts-heading,.ts-row,.ts-person,.ts-key,.ts-user-actions,.ts-switch {display:flex; align-items:center; gap:14px}
+.ts-heading {justify-content:space-between}
 .ts-row {flex-wrap:wrap}
 .ts-btn,.ts-icon,.ts-text {
   display:inline-flex; align-items:center; justify-content:center; gap:8px;
@@ -36,9 +36,9 @@
 .ts-search svg {position:absolute; left:14px; top:15px; color:var(--sub)}
 .ts-page main .ts-search input {padding-left:44px}
 .ts-people {margin-bottom:18px; font-size:15px}
-.ts-people > div {display:grid; grid-template-columns:minmax(0,1fr) 18% 17% 230px; align-items:center; gap:16px; padding:18px 0; border-bottom:1px solid var(--line)}
+.ts-people > div {display:grid; grid-template-columns:minmax(0,1fr) 15% 16% 11% 288px; align-items:center; gap:10px; padding:18px 0; border-bottom:1px solid var(--line)}
 .ts-people > div:first-child {padding:10px 0; font-size:14px; color:var(--sub)}
-.ts-user-actions {justify-content:flex-end; color:var(--sub); gap:22px; flex-wrap:wrap}
+.ts-user-actions {justify-content:flex-end; color:var(--sub); gap:14px; flex-wrap:wrap}
 .ts-person > span {height:42px; width:42px; flex:none; border-radius:50%; background:#edeaff; color:var(--v); font-weight:500; display:grid; place-items:center; font-size:18px}
 .ts-people > div:nth-child(odd) .ts-person > span {background:#fff3c0; color:#6a4c01}
 .ts-person strong,.ts-preset strong {font-size:16px; font-weight:500}
@@ -58,7 +58,6 @@
 .ts-packs button[aria-checked=true] span {background:var(--v)}
 .ts-packs button[aria-checked=true] span:before {margin-left:auto}
 .ts-packs button[aria-checked=false] img {filter:grayscale(1); opacity:.65}
-.ts-preset {border-top:1px solid var(--line); padding:14px 0}
 .ts-modal {margin:auto; width:min(460px,92vw); border:0; padding:28px; border-radius:22px; box-shadow:0 16px 90px #190d4036; color:#211d31; background:#fff}
 .ts-modal::backdrop {background:#20163866; backdrop-filter:blur(3px)}
 .ts-modal label {display:block; font-size:15px; font-weight:500; margin:18px 0 0}
@@ -84,9 +83,9 @@
 .ts-agent code,.ts-agent dt {font:500 .9em/1.45 ui-monospace,monospace; background:#f5f4fa; padding:1px 4px; border-radius:4px; overflow-wrap:anywhere}
 .ts-agent dt {margin-top:12px; display:inline-block}
 .ts-agent dd {font-size:15px; color:var(--sub)}
-@media(max-width:940px) {
+@media(max-width:1000px) {
   .ts-tools {align-items:start; flex-wrap:wrap}
-  .ts-people > div {grid-template-columns:minmax(0,1fr) 22% 22%; gap:8px}
+  .ts-people > div {grid-template-columns:minmax(0,1fr) 22% 23% 16%; gap:8px}
   .ts-user-actions {grid-column:1/-1; justify-content:flex-start}
   .ts-user-actions:has(span) {display:none}
 }
@@ -96,8 +95,9 @@
   .ts-switch {margin:18px 0 24px}
   .ts-people > div:first-child {display:none}
   .ts-people > div {grid-template-columns:1fr; gap:6px; font-size:14px}
-  .ts-people > div > span, .ts-user-actions {margin-left:56px}
-  .ts-user-actions {gap:12px}
+  .ts-people > div > span {margin-left:56px}
+  .ts-user-actions {column-gap:18px;row-gap:0}
+  .ts-mcp:before {content:"MCP · "}
   .ts-user-actions button,.ts-row :is(button,a) {font-size:14px}
   .ts-search {width:100%}
   .ts-tools,.ts-row {gap:10px}
@@ -153,12 +153,30 @@
 .ts-page main .ts-user-filter {width:auto; margin-right:auto; max-width:100%}
 .ts-preview {aspect-ratio:16/9; overflow:hidden; border-radius:10px; margin-top:16px; width:100%}
 .ts-preview :is(h2,h3,p) {font-size:inherit; text-wrap:initial}
-.ts-preset .ts-preview {width:112px; flex:none; margin-top:0}
-.ts-preset > div:nth-child(2) {flex:1; min-width:0}
 .ts-tools:has(.ts-search) {justify-content:start}
 @media(max-width:690px){
   .ts-page main .ts-user-filter {flex:1; min-width:140px}
   .ts-tools .ts-reload {width:44px}
-  .ts-preset .ts-preview {width:78px}
-  .ts-preset {gap:10px}
+}
+.ts-mcp {color:var(--sub)}
+.ts-page main .ts-local {background:#fff5cb;padding:12px;border-radius:12px;color:#654709}
+.ts-summary {display:grid;grid-template-columns:auto 1fr;gap:10px;padding:16px 0;margin-top:12px;border-block:1px solid var(--line);font-size:14px}
+.ts-summary dt {color:var(--sub)}
+.ts-summary dd {text-align:right}
+.ts-btn.ts-destructive {background:#b22044;color:white}
+.ts-packs small {grid-column:1/-1;align-self:start;margin-top:8px;opacity:.8;font-size:14px}
+.ts-library {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(312px,100%),1fr));gap:20px}
+.ts-preset {display:block;position:relative;border:1px solid var(--line);padding:0;border-radius:18px}
+.ts-preset:hover {border-color:#a492ff}
+.ts-preset .ts-preview {margin:0 0 12px}
+.ts-edit {padding:14px 14px 52px;text-align:left;width:100%;border-radius:inherit;overflow-wrap:anywhere}
+.ts-preset .ts-edit > p {margin-top:6px}
+.ts-preset .ts-text {position:absolute;left:14px;bottom:4px}
+.ts-preset .ts-icon {position:absolute;right:6px;bottom:4px}
+.ts-filter {margin-bottom:20px;font-size:14px;color:var(--sub)}
+.ts-modal:has(.ts-editor) {width:min(920px,94vw)}
+.ts-editor {display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:26px}
+@media(max-width:690px) {
+  .ts-editor {grid-template-columns:1fr;gap:0}
+  .ts-packs small {margin-top:-8px}
 }

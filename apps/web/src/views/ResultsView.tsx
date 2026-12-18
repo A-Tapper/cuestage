@@ -1,0 +1,147 @@
+import { useEffect, useState } from "react";
+import { Link, useParams } from "react-router-dom";
+import { ArrowLeft, CheckCircle2, Download, RefreshCw, Trophy } from "lucide-react";
+import type { LeaderboardEntry, QaQuestion } from "@annual/shared";
+import { Logo } from "../team/Logo";
+import "../interactive/director.css";
+import "../interactive/results.css";
+
+type Option = { label:string; votes:number };
+type Question = { id:string; question:string };
+type Report = {
+  title:string; deckId:string;
+  polls: (Question & { totalVotes:number; options:Option[] })[];
+  quiz: {
+    quizzes: (Question & { totalAnswers:number; counts:number[]; options:string[]; correctIndex:number })[];
+    leaderboard: LeaderboardEntry[];
+  };
+  qa: QaQuestion[];
+  reactions: { totalSent:number; byEmoji:Partial<Record<string,number>> };
+};
+
+function Distribution({options,total,correct}:{options:Option[];total:number;correct?:number}) {
+  return <ul>{options.map(({label,votes},i)=>{
+    const percent = total ? Math.round(100*votes/total) : 0;
+    return <li key={i} data-correct={correct===i}>
+      <div className="dc-row">
+        <span>{label}{correct===i && <strong><CheckCircle2 size={15}/>Верный ответ</strong>}</span>
+        <b>{votes} <small>{total ? percent+"%" : "—"}</small></b>
+      </div>
+      <div className="rep-meter"><div style={{width:percent+"%"}}/></div>
+    </li>;
+  })}</ul>;
+}
+
+function Summary({data}:{data:Report}) {
+  const {polls,quiz:{quizzes,leaderboard},qa,reactions} = data;
+  const hidden = qa.filter(q=>q.hidden);
+  const visible = qa.filter(q=>!q.hidden).sort((a,b)=>Number(a.answered)-Number(b.answered)||b.upvotes-a.upvotes);
+  const stats = [
+    ["Голоса в опросах",polls.reduce((sum,p)=>sum+p.totalVotes,0)],
+    ["Ответы в квизах",quizzes.reduce((sum,q)=>sum+q.totalAnswers,0)],
+    ["Вопросы из зала",qa.length],
+    ["Реакции",reactions.totalSent],
+  ] as const;
+  function renderQuestion(q:QaQuestion) {
+    return <article key={q.id}>
+      <small>{[q.author,q.answered?"Есть ответ":"Без ответа","Голосов "+q.upvotes].filter(Boolean).join(" · ")}</small>
+      <div>{q.text}</div>
+    </article>;
+  }
+  return <>
+    <dl>{stats.map(([label,count])=><div key={label}><dt>{label}</dt><dd>{count}</dd></div>)}</dl>
+    <div className="rep-grid">
+      <div>
+        {!polls.length && !quizzes.length && <section>
+          <h2>Голосования</h2><p>В этой презентации пока нет опросов и квизов.</p>
+        </section>}
+        {polls.map(p=><section key={"poll-"+p.id}>
+          <small>Опрос · Голосов {p.totalVotes}</small>
+          <h2>{p.question}</h2>
+          <Distribution options={p.options} total={p.totalVotes}/>
+        </section>)}
+        {quizzes.map(q=>{
+          const options = q.counts.map((votes,i)=>({label:q.options?.[i] ?? "Вариант "+(i+1),votes}));
+          return <section key={"quiz-"+q.id}>
+            <small>Квиз · Ответов {q.totalAnswers}</small>
+            <h2>{q.question}</h2>
+            <Distribution options={options} total={q.totalAnswers} correct={q.correctIndex}/>
+          </section>;
+        })}
+      </div>
+      <div>
+        {!!quizzes.length && <section>
+          <h2><Trophy size={20}/>Рейтинг квиза</h2>
+          {!leaderboard.length ? <p>Здесь появятся баллы участников после первых ответов.</p> :
+            <table><thead><tr><th>Топ-10</th><th>Верно</th><th>Баллы</th></tr></thead>
+              <tbody>{leaderboard.map((entry,i)=><tr key={entry.audienceId}>
+                <td>{i+1}. {entry.name}</td><td>{entry.correctCount}</td><td>{entry.score}</td>
+              </tr>)}</tbody>
+            </table>}
+        </section>}
+        <section>
+          <h2>Вопросы из зала</h2>
+          {!qa.length && <p>Пока никто не задал вопрос.</p>}
+          {visible.map(renderQuestion)}
+          {!!hidden.length && <details><summary>Скрытые вопросы ({hidden.length})</summary>{hidden.map(renderQuestion)}</details>}
+        </section>
+        <section>
+          <h2>Реакции</h2>
+          {!reactions.totalSent ? <p>Участники пока не отправляли реакции.</p> :
+            <div className="rep-actions">{Object.entries(reactions.byEmoji ?? {}).map(([emoji,count])=>
+              <span key={emoji}>{emoji} {count}</span>)}</div>}
+        </section>
+        <p>Файлы CSV и JSON включают имена участников и скрытые вопросы.</p>
+      </div>
+    </div>
+  </>;
+}
+
+export default function ResultsView() {
+  const {deckId=""} = useParams();
+  const id = encodeURIComponent(deckId);
+  const url = "/api/decks/"+id+"/export/";
+  const [report,setReport] = useState<Report>();
+  const [error,setError] = useState("");
+  const [attempt,setAttempt] = useState(0);
+  const [busy,setBusy] = useState(true);
+  useEffect(()=>{
+    const controller = new AbortController();
+    async function get(path:string) {
+      const response = await fetch(path,{cache:"no-store",signal:AbortSignal.any([controller.signal,AbortSignal.timeout(15000)])});
+      const json = await response.json();
+      if (!response.ok) throw new Error(json.error || "Не удалось загрузить результаты.");
+      return json;
+    }
+    setBusy(true);
+    setError("");
+    get(url+"json")
+      .then(data=>{if (!controller.signal.aborted) setReport(data);})
+      .catch(e=>{if (!controller.signal.aborted) setError(e instanceof Error && e.name==="Error" ? e.message : "Проверьте соединение и обновите результаты.");})
+      .finally(()=>{if (!controller.signal.aborted) setBusy(false);});
+    return ()=>controller.abort();
+  },[url,attempt]);
+  const current = report?.deckId === deckId ? report : undefined;
+  return <main className="dc report">
+    <header className="dc-head">
+      <Link to="/studio"><Logo compact/></Link>
+      <Link to="/studio" className="dc-btn"><ArrowLeft/>В Studio</Link>
+      <Link className="dc-btn" to={"/director/"+id}>Пульт ведущего</Link>
+    </header>
+    <div className="rep-body">
+      <div className="dc-row">
+        <div><small>Результаты</small><h1>{current?.title || "Результаты презентации"}</h1></div>
+        <div className="rep-actions">
+          <button className="dc-btn" disabled={busy} onClick={()=>setAttempt(a=>a+1)}><RefreshCw/>{busy?"Загрузка…":"Обновить"}</button>
+          {current && <><a className="dc-btn" href={url+"csv"} download><Download/>CSV</a>
+            <a className="dc-btn" href={url+"json"} download><Download/>JSON</a></>}
+        </div>
+      </div>
+      {error && <p role="alert">{error}</p>}
+      {current && <>
+        <p>Данные всех показов этой презентации. При сбросе раунда его ответы и баллы удаляются.</p>
+        <Summary data={current}/>
+      </>}
+    </div>
+  </main>;
+}

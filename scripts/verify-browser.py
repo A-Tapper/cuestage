@@ -3,7 +3,7 @@ import os
 from pathlib import Path
 import secrets
 import socket
-from subprocess import Popen
+from subprocess import Popen, run
 import tempfile
 import time
 
@@ -20,6 +20,8 @@ def onboard(page):
     click(page, "Собрать слайды")
     click(page, "Выбрать оформление")
     page.locator(".cw-designs button").nth(2).click()
+    page.locator(".cw-designs button[aria-pressed=true]").filter(has_text="Big Bets").wait_for()
+    capture(page, "00-welcome" if page.viewport_size["width"] > 600 else "00-welcome-mobile")
     click(page, "К показу")
     page.get_by_role("button", name="Начать показ").wait_for()
     page.reload()
@@ -44,7 +46,8 @@ def create_page(browser, mobile=False):
 def capture(page, name):
     # Only test accounts and synthetic projects. Never capture the token or invitation dialogs.
     directory = os.getenv("CUESTAGE_QA_DIR")
-    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), name
+    page.locator("body").wait_for()
+    assert page.locator("html").evaluate("(el) => el.scrollWidth <= innerWidth"), name
     if directory:
         target = Path(directory)
         target.mkdir(parents=True, exist_ok=True)
@@ -53,9 +56,9 @@ def capture(page, name):
 
 def check_agent(page, base):
     page.goto(base + "/", wait_until="networkidle")
-    capture(page, "01-home")
     first = page.get_by_role("link", name="Начать с агентом")
     first.wait_for()
+    capture(page, "01-home")
     assert first.bounding_box()["y"] < page.viewport_size["height"]
     first.click()
     page.wait_for_url(base + "/agent")
@@ -72,8 +75,9 @@ def check_agent(page, base):
     page.locator(".le-name").wait_for()
     page.set_viewport_size({"width": 354, "height": 740})
     page.goto(base + "/", wait_until="networkidle")
+    first.wait_for()
     capture(page, "01-home-mobile")
-    page.get_by_role("link", name="Начать с агентом").click()
+    first.click()
     page.wait_for_url(base + "/agent")
     page.get_by_role("heading", name="Подключить агента").wait_for()
     capture(page, "02-agent-mobile")
@@ -91,10 +95,100 @@ def check_agent(page, base):
     page.set_viewport_size({"width": 1440, "height": 900})
 
 
+def check_import(page, base):
+    """Use generated decks only. PDF import requires a server PDF renderer."""
+    with tempfile.TemporaryDirectory() as tmp:
+        run(["node", "-e", """
+          const { jsPDF } = require("jspdf");
+          const Pptx = require("pptxgenjs");
+          const root = process.argv[1];
+          const pptx = new Pptx();
+          const pdf = new jsPDF({orientation:"landscape"});
+          for (const [index, title] of ["Product reviews","Quarterly plans"].entries()) {
+            pptx.addSlide().addText(title, {x:1,y:1,w:7,h:1});
+            if(index) pdf.addPage();
+            pdf.text(title, 20, 20);
+          }
+          pdf.save(root + "/Report.pdf");
+          pptx.writeFile({fileName:root + "/Summary.pptx"}).catch(() => process.exit(1));
+        """, tmp], cwd=ROOT, check=True)
+        page.set_viewport_size({"width": 354, "height": 740})
+        for filename in ["Summary.pptx", "Report.pdf"]:
+            page.goto(base + "/", wait_until="networkidle")
+            start = page.get_by_role("link", name="Импорт в Studio")
+            before = page.request.get(base + "/api/studio/decks").json()["decks"]
+            start.click()
+            picker = page.locator(".le-dialog input[type=file]").first
+            picker.wait_for(state="attached")
+            page.keyboard.press("Escape")
+            picker.wait_for(state="detached")
+            assert len(page.request.get(base + "/api/studio/decks").json()["decks"]) == len(before)
+            click(page, "PowerPoint и PDF")
+            picker.set_input_files(Path(tmp) / filename)
+            button = page.get_by_role("button", name="Импортировать (2)", exact=True)
+            button.wait_for(timeout=35000)
+            capture(page, "04-import-" + filename.split(".")[-1])
+            button.click()
+            page.wait_for_url("**/studio/*")
+            page.get_by_role("button", name="Вещание", exact=True).wait_for()
+            api = base + "/api/studio/decks/" + page.url.split("/")[-1]
+            created = page.request.get(api).json()
+            assert not created["meta"]["isPublic"]
+            assert len(created["deck"]["slides"]) == 2
+            assert created["deck"]["title"] == Path(filename).stem
+        page.set_viewport_size({"width": 1440, "height": 900})
+
+
+def check_admin(owner, member, base):
+    member.goto(base + "/agent")
+    click(member, "Studio через MCP")
+    click(member, "Создать ключ")
+    member.locator("dialog").wait_for()
+    click(member, "Готово")
+    owner.reload()
+    owner.get_by_text("Действует", exact=True).first.wait_for()
+    capture(owner, "07-admin")
+    owner.set_viewport_size({"width": 354, "height": 740})
+    for role, status in [("admin", 200), ("member", 403)]:
+        click(owner, "Управлять")
+        owner.locator("dialog select").select_option(role)
+        if role == "admin":
+            capture(owner, "07-role")
+        click(owner, "Подтвердить смену роли")
+        owner.locator("dialog").wait_for(state="hidden")
+        assert member.request.get(base + "/api/admin/users").status == status
+
+    click(owner, "Управлять")
+    click(owner, "Отозвать ключ MCP")
+    capture(owner, "07-revoke")
+    click(owner, "Подтвердить отзыв ключа")
+    owner.locator("dialog").wait_for(state="hidden")
+    session = member.request.get(base + "/api/auth/session").json()["user"]
+    assert session and not session["hasMcpToken"]
+    owner.set_viewport_size({"width": 1440, "height": 900})
+    click(owner, "Оформление")
+    click(owner, "Добавить макет")
+    owner.locator("input[name=name]").fill("Итоги квартала")
+    owner.locator("input[name=description]").fill("Сравнение результатов продуктовых команд")
+    owner.locator("select[name=layout]").select_option("tiles")
+    capture(owner, "07-preview")
+    click(owner, "Сохранить для команды")
+    click(owner, "Изменить макет «Итоги квартала»")
+    owner.locator("input[name=name]").fill("Рост регистраций")
+    owner.locator("select[name=layout]").select_option("statement")
+    click(owner, "Сохранить для команды")
+    owner.locator(".ts-edit").filter(has_text="Рост регистраций").wait_for()
+    capture(owner, "07-designs")
+    presets = member.request.get(base + "/api/design-packs").json()["presets"]
+    assert any(p["name"] == "Рост регистраций" and p["layout"] == "statement" for p in presets)
+    owner.goto(base + "/admin")
+
+
 def check_team(browser, base, entry):
     owner = create_page(browser)
     owner.goto(entry.as_uri(), wait_until="commit")
-    owner.locator("input[name=login]").wait_for()
+    owner.wait_for_url(base + "/#bootstrap=*", wait_until="domcontentloaded")
+    owner.locator("input[name=login]").wait_for(timeout=20000)
     owner.wait_for_load_state("networkidle")
     owner.locator("input[name=login]").fill("owner")
     owner.locator("input[name=displayName]").fill("Демо")
@@ -104,6 +198,8 @@ def check_team(browser, base, entry):
     owner.goto(base + "/studio")
     onboard(owner)
     check_agent(owner, base)
+    if os.getenv("CUESTAGE_TEST_IMPORT") == "1":
+        check_import(owner, base)
 
     owner.goto(base + "/admin")
     click(owner, "Пригласить")
@@ -122,11 +218,37 @@ def check_team(browser, base, entry):
     member.wait_for_url(base + "/")
     assert member.get_by_role("button", name="Пригласить").count() == 0
 
+    check_admin(owner, member, base)
+
     # Use an ordinary member account to present and a fresh context to join.
     product = create_page(browser)
     product.context.add_cookies(member.context.cookies())
     product.goto(base + "/local?design=juicy", wait_until="networkidle")
     product.locator(".le-name").fill("Итоги регистрации")
+    product.set_viewport_size({"width": 354, "height": 740})
+    click(product, "Изменить текст слайда")
+    title = product.locator(".le-field textarea").first
+    original = title.input_value()
+    product.keyboard.type("Growth")
+    assert title.input_value() == "Growth"
+    product.get_by_title("Отменить", exact=True).click()
+    assert title.input_value() == original
+    product.get_by_title("Повторить", exact=True).click()
+    assert title.input_value() == "Growth"
+    product.get_by_title("Отменить", exact=True).click()
+    click(product, "Стиль")
+    assert product.locator(".le-layouts .le-sample").count() >= 2
+    capture(product, "03-layouts-mobile")
+    product.set_viewport_size({"width": 1440, "height": 900})
+    capture(product, "03-editor")
+    product.locator(".le-thumbs button").nth(1).click()
+    click(product, "Показ")
+    if product.get_by_role("button", name="Со слайда 2").count():
+        click(product, "Со слайда 2")
+    product.locator(".le-show").wait_for()
+    assert "2 / 6" in product.locator(".le-controls").inner_text()
+    click(product, "Выйти из показа")
+    product.locator(".le-thumbs button").first.click()
     click(product, "Стиль")
     product.locator(".le-panel button").filter(has_text="Big Bets").first.click()
     product.locator(".le-send").click()
@@ -142,6 +264,7 @@ def check_team(browser, base, entry):
         assert slide["design"] == "bets" and not slide.get("speakerNotes") and "comment" not in slide
 
     assert owner.request.get(deck_api).status == 403
+    capture(product, "04-project")
     click(product, "Вещание")
     product.get_by_role("button", name="Начать вещание").wait_for()
     # A QR pointing a phone to its own 127.0.0.1 is unusable.
@@ -166,23 +289,107 @@ def check_team(browser, base, entry):
     stage = create_page(browser)
     stage.goto(base + "/stage/" + deck_id)
     guest.goto(base + "/join/" + deck_id, wait_until="networkidle")
+    guest.set_viewport_size({"width": 354, "height": 740})
+    guest.locator("#aud-name").fill("А")
+    assert guest.get_by_role("button", name="Войти и участвовать").is_disabled()
     guest.locator("#aud-name").fill("Алексей")
+    capture(guest, "06-join")
     click(guest, "Войти и участвовать")
+    guest.get_by_text("Вы в зале").wait_for()
+    guest.locator(".aud-reactions button").first.click()
+    stage.locator(".reaction-float").first.wait_for()
+    capture(guest, "06-ready")
     product.locator("button[data-layout=interactive]").first.click()
+    capture(product, "05-console")
     click(product, "Запустить раунд")
     guest.get_by_text("Ответить можно один раз.").wait_for()
+    capture(guest, "06-quiz")
     guest.locator(".aud-options button").nth(1).click()
+    guest.get_by_text("Ответ принят.", exact=False).wait_for()
+    guest.reload()
+    guest.get_by_text("Ответ принят.", exact=False).wait_for()
+    assert guest.locator(".aud-options button").nth(1).is_disabled()
     product.get_by_text("Ответов: 1", exact=True).first.wait_for()
+    product.keyboard.press("ArrowRight")
+    product.get_by_role("button", name="Вернуться к голосованию").wait_for()
+    capture(product, "05-ongoing")
+    click(product, "Вернуться к голосованию")
     click(product, "Закрыть приём")
     click(product, "Показать итоги")
     guest.get_by_text("Ваш ответ верный").wait_for()
     guest.get_by_text("Вы на 1-м месте").wait_for()
+    guest.get_by_text("Всего баллов", exact=False).wait_for()
+    guest.set_viewport_size({"width": 390, "height": 844})
+    capture(guest, "06-rating")
     assert guest.evaluate("document.documentElement.scrollWidth <= innerWidth")
     stage.get_by_text("100%", exact=True).first.wait_for()
+    guest.locator("nav button").nth(1).click()
+    guest.locator("textarea").fill("Ч?")
+    assert guest.get_by_role("button", name="Отправить вопрос").is_disabled()
+    draft = "Как менялось число регистраций за неделю?"
+    guest.locator("textarea").fill(draft)
+    click(guest, "Посмотреть итоги")
+    guest.locator("nav button").nth(1).click()
+    assert guest.locator("textarea").input_value() == draft
+    click(guest, "Отправить вопрос")
+    guest.get_by_text("Вопрос отправлен").wait_for()
+    capture(guest, "06-questions")
+    product.locator(".dc-aside nav button").nth(1).click()
+    click(product, "На экран")
+    stage.set_viewport_size({"width": 1280, "height": 720})
+    # Both the 16:9 projection and the presenter preview must keep all answers visible.
+    for page, root in [(stage, ".show-page"), (product, ".dc-screen")]:
+        page.locator(root + " .show-question").wait_for()
+        page.wait_for_function("""selector => {
+          const host = document.querySelector(selector);
+          const bounds = host.getBoundingClientRect();
+          const question = host.querySelector('.show-question')?.getBoundingClientRect();
+          const answers = Array.from(host.querySelectorAll('.live-answer'));
+          const inside = r => r.width > 0 && r.height > 0 && r.top >= bounds.top - 1 &&
+            r.bottom <= bounds.bottom + 1 && r.left >= bounds.left - 1 && r.right <= bounds.right + 1;
+          return question && inside(question) && answers.length === 3 && answers.every(answer => {
+            const r = answer.getBoundingClientRect();
+            return inside(r) && (r.bottom <= question.top || r.top >= question.bottom ||
+              r.right <= question.left || r.left >= question.right);
+          });
+        }""", arg=root, timeout=5000)
+    capture(stage, "05-stage")
+    capture(product, "05-preview")
+    click(product, "Убрать вопрос")
+    stage.locator(".show-question").wait_for(state="hidden")
+    product.set_viewport_size({"width": 1024, "height": 680})
+    product.get_by_title("Отметить отвеченным").click()
+    click(product, "Отвечено 1")
+    capture(product, "05-moderation")
+    product.get_by_title("Скрыть вопрос").click()
+    click(product, "Скрыто 1")
+    guest.locator("article").first.wait_for(state="hidden")
+    product.set_viewport_size({"width": 1440, "height": 900})
     click(product, "Остановить вещание")
     product.locator("dialog").get_by_role("button", name="Остановить вещание").click()
     product.get_by_role("button", name="Начать вещание").wait_for()
     guest.locator(".aud-gate").wait_for()
+    guest.get_by_text("Эфир завершён", exact=True).wait_for()
+    capture(guest, "06-end")
+    report_link = product.get_by_role("link", name="Посмотреть результаты")
+    report_link.wait_for()
+    assert report_link.get_attribute("href") == "/results/" + deck_id
+    capture(product, "05-finished")
+
+    product.goto(base + "/studio", wait_until="networkidle")
+    more = product.get_by_role("button", name="Ещё · Итоги регистрации")
+    more.wait_for()
+    capture(product, "04-studio")
+    more.click()
+    click(product, "Результаты")
+    product.wait_for_url(base + "/results/" + deck_id)
+    product.get_by_text("1. Алексей", exact=True).first.wait_for()
+    capture(product, "04-results")
+    assert owner.request.get(base + "/api/decks/" + deck_id + "/export/json").status == 403
+    for fmt in ["CSV", "JSON"]:
+        with product.expect_download() as download:
+            product.get_by_role("link", name=fmt, exact=True).click()
+        assert "Алексей" in download.value.path().read_text(encoding="utf-8-sig")
 
     owner.reload()
     owner.once("dialog", lambda d: d.accept())
@@ -219,7 +426,7 @@ def main():
         finally:
             server.terminate()
             server.wait(timeout=10)
-    print("PASS: owner, member, mandatory demo, private draft, live quiz, audience, stage, revocation")
+    print("PASS: roles, MCP keys, layouts, mandatory demo, agent, editor, Studio, quiz, audience, stage, results, revocation")
 
 
 if __name__ == "__main__":

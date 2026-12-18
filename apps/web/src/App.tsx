@@ -11,6 +11,7 @@ import { StageView } from "./views/StageView";
 const LocalEditor=lazy(()=>import("./local/LocalEditor"));
 const Workspace=lazy(()=>import("./team/Workspace"));
 const TeamSettings=lazy(()=>import("./team/TeamSettings"));
+const ResultsView=lazy(()=>import("./views/ResultsView"));
 function Start(){
   return useTeam().teamMode?<Workspace/>:<HubView/>;
 }
@@ -28,6 +29,7 @@ export function App() {
         <Route path="/studio" element={<DeckStudioView />} />
         <Route path="/studio/:deckId" element={<DeckStudioView />} />
         <Route path="/director/:deckId" element={<DirectorView />} />
+        <Route path="/results/:deckId" element={<ResultsView />} />
         </Route>
         <Route path="/stage/:deckId" element={<StageView />} />
         <Route path="/join/:deckId" element={<AudienceView />} />

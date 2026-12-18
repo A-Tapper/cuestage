@@ -91,14 +91,3 @@ export const usePresentationStore = create<PresentationStoreState>((set) => ({
     set({ audienceName: name });
   }
 }));
-
-export async function loadDeckConfig(deckId: string): Promise<PublicPresentationConfig> {
-  const url = `/api/decks/${encodeURIComponent(deckId)}/public`;
-  const res = await fetch(url);
-  if (!res.ok) {
-    throw new Error(`Не удалось загрузить конфигурацию презентации (${res.status})`);
-  }
-  const data = (await res.json()) as PublicPresentationConfig;
-  usePresentationStore.getState().setDeck(data);
-  return data;
-}

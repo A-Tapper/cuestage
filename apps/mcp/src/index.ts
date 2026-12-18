@@ -143,7 +143,7 @@ ${
     ? `1. Вызови \`cuestage_get_deck\` для \`deckId="${deckId}"\` и изучи все разделы, слайды и заметки.\n`
     : "1. Вызови `cuestage_list_decks`, выбери нужную презентацию и прочитай её через `cuestage_get_deck`.\n"
 }2. Приведи слайды к стандарту CueStage: короткие заголовки, без стен текста, подходящие layout из [${CUESTAGE_NATIVE_LAYOUTS.join(", ")}], живые заметки суфлёра (\`speakerNotes\`).
-3. Обновляй существующие слайды через \`cuestage_update_slide\` или добавляй новые через \`cuestage_add_slides\`.${
+3. Сначала представь предлагаемые правки. После подтверждения автора обновляй существующие слайды через \`cuestage_update_slide\` или добавляй новые через \`cuestage_add_slides\`.${
             instructions ? `\n\nПожелания пользователя: ${instructions}` : ""
           }`
         }
@@ -170,7 +170,17 @@ server.registerPrompt(
         role: "user" as const,
         content: {
           type: "text" as const,
-          text: `${buildDesignGuideMarkdown()}
+          text: clientConfig.token
+            ? `Подготовь локальный проект cuestage-local-1 по Skill cuestage.
+Тема — ${topic}
+Аудитория — ${audience || "уточни, если от этого зависит подача"}
+Объём — ${slidesCount || "по содержанию"}.
+
+1. Выясни цель и проверь факты, расчёты и альтернативные объяснения. Целью может быть рассказ о результатах.
+2. Проверь доступные стили через cuestage_get_style_packs. При необходимости скачай редактор через cuestage_sync_offline_kit. Исходники оставь на компьютере автора.
+3. Подготовь .cue.json, проверь через cuestage_check_project и покажи по локальному HTTP. Обсуди правки и при необходимости экспортируй файлы.
+4. Только по команде автора отправь согласованную версию через cuestage_publish_local_project. Удали комментарии и несогласованные заметки. Запросы на доступ, начало и остановку показа выполняй отдельно по явному поручению.`
+            : `${buildDesignGuideMarkdown()}
 
 ## Задача: создать презентацию в CueStage
 - **Тема:** ${topic}
@@ -270,16 +280,19 @@ server.registerTool(
       title: z.string().min(1).describe("Название презентации"),
       subtitle: z.string().optional().describe("Подзаголовок"),
       cloneFromId: z.string().optional().describe("Опционально: deckId презентации-источника для клонирования"),
-      isPublic: z.boolean().optional().describe("Сделать презентацию открытой для всех пользователей Студии")
+      isPublic: z.boolean().optional().describe("Сделать презентацию открытой для всех пользователей Студии"),
+      confirm: z.boolean().optional().describe("Подтверждено создание открытой презентации")
     }
   },
-  async ({ title, subtitle, cloneFromId, isPublic }) => {
+  async ({ title, subtitle, cloneFromId, isPublic, confirm }) => {
     try {
+      if (clientConfig.token && isPublic && !confirm) throw new Error("Подтвердите доступ всей команды");
       const res = await api.request("POST", "/api/studio/decks", {
         title,
         subtitle,
         cloneFromId,
-        isPublic
+        isPublic,
+        confirm
       });
       return okJson(res);
     } catch (err) {
@@ -454,15 +467,17 @@ server.registerTool(
     inputSchema: {
       deckId: z.string().min(2).describe("ID презентации"),
       sharedWith: z.array(z.string()).optional().describe("Список логинов редакторов"),
-      isPublic: z.boolean().optional().describe("Открыть доступ всем пользователям Студии")
+      isPublic: z.boolean().optional().describe("Открыть доступ всем пользователям Студии"),
+      confirm: z.boolean().optional().describe("Автор подтвердил новый список доступа")
     }
   },
-  async ({ deckId, sharedWith, isPublic }) => {
+  async ({ deckId, sharedWith, isPublic, confirm }) => {
     try {
+      if (clientConfig.token && !confirm) throw new Error("Подтвердите изменение доступа");
       const res = await api.request(
         "PUT",
         `/api/studio/decks/${encodeURIComponent(deckId)}/share`,
-        { sharedWith, isPublic }
+        { sharedWith, isPublic, confirm }
       );
       return okJson(res);
     } catch (err) {
@@ -471,32 +486,31 @@ server.registerTool(
   }
 );
 
-server.registerTool(
-  "cuestage_start_broadcast",
-  {
-    title: "Запустить вещание презентации",
-    description: "Запускает изолированное вещание презентации и возвращает ссылки на экран (/stage/:deckId), пульт режиссёра (/director/:deckId) и вход зрителей (/join/:deckId)",
+for (const [action, title] of [
+  ["start", "Запустить вещание"],
+  ["stop", "Завершить вещание"]
+] as const) {
+  server.registerTool(`cuestage_${action}_broadcast`, {
+    title,
+    description: action === "start"
+      ? "Начинает эфир и возвращает адреса экрана, личного пульта и входа зрителей. Зрителям передавайте только joinUrl."
+      : "Завершает эфир указанной презентации и возвращает новое состояние вещания.",
     inputSchema: {
       deckId: z.string().min(2).describe("ID презентации"),
-      confirm: z.boolean().optional().describe("Указать true после явного согласия пользователя начать эфир")
+      confirm: z.boolean().optional().describe("Автор явно подтвердил это действие с эфиром")
     }
-  },
-  async ({ deckId, confirm }) => {
+  }, async ({ deckId, confirm }) => {
     try {
-      if (clientConfig.token && confirm !== true) {
-        throw new Error("Для запуска эфира требуется явное подтверждение пользователя");
-      }
-      const res = await api.request(
-        "POST",
-        `/api/studio/decks/${encodeURIComponent(deckId)}/broadcast/start`,
+      if (clientConfig.token && !confirm) throw new Error(`Требуется подтверждение «${title}»`);
+      return okJson(await api.request(
+        "POST", `/api/studio/decks/${encodeURIComponent(deckId)}/broadcast/${action}`,
         clientConfig.token ? { confirm } : undefined
-      );
-      return okJson(res);
+      ));
     } catch (err) {
       return errResult(err);
     }
-  }
-);
+  });
+}
 
 server.registerTool("cuestage_check_project", {
   title: "Проверить презентацию до отправки",
@@ -589,6 +603,11 @@ if (clientConfig.token) {
   }, async ({ project, requestId, includeNotes }) => {
     try {
       const config = toStudioDeck(project, includeNotes === true);
+      const error = checkPresentation(config).find(issue => issue.severity === "error");
+      if (error) {
+        const index = config.slides.findIndex(slide => slide.id === error.slideId);
+        throw new Error((index < 0 ? "" : `Слайд ${index + 1}. `) + error.message);
+      }
       return okJson(await api.request("POST", "/api/studio/decks/import-json", {
         config, requestId, isPublic: false
       }));

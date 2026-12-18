@@ -34,3 +34,28 @@ jobs:
 
       - name: Run CueStage MCP server integration tests
         run: node scripts/verify-mcp.mjs
+
+      - name: Check the offline presentation format
+        run: npm run verify:local
+
+      - name: Check team onboarding, packaged MCP, permissions and attachments
+        run: |
+          npm run build:team
+          npm run verify:team
+
+      - name: Check live room isolation, cleanup and collaborative imports
+        run: |
+          node scripts/verify-room-data.mjs
+          node scripts/verify-multibroadcast.mjs
+          node scripts/verify-collab-pptx.mjs
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Check browser editing, live participation and access revocation
+        run: |
+          python -m pip install playwright==1.60.0
+          export CUESTAGE_EXPORT_BROWSER="$(command -v google-chrome)"
+          python scripts/verify-editor-local.py
+          npm run verify:browser

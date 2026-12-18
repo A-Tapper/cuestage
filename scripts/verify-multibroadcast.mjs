@@ -6,21 +6,25 @@ import { io } from "socket.io-client";
 import { createDefaultSlide } from "../packages/shared/dist/index.js";
 import { startPresentationServer } from "../apps/server/dist/index.js";
 
-function onceSnapshot(socket, predicate, timeoutMs = 4000) {
+function onceEvent(socket, event, predicate = () => true, timeoutMs = 4000) {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
-      socket.off("session:snapshot", handler);
-      reject(new Error("Timed out waiting for matching session:snapshot"));
+      socket.off(event, handler);
+      reject(new Error(`Timed out waiting for matching ${event}`));
     }, timeoutMs);
     const handler = (snap) => {
       if (predicate(snap)) {
         clearTimeout(timer);
-        socket.off("session:snapshot", handler);
+        socket.off(event, handler);
         resolve(snap);
       }
     };
-    socket.on("session:snapshot", handler);
+    socket.on(event, handler);
   });
+}
+
+function onceSnapshot(socket, predicate) {
+  return onceEvent(socket, "session:snapshot", predicate);
 }
 
 async function connectRole(baseUrl, auth) {
@@ -29,6 +33,8 @@ async function connectRole(baseUrl, auth) {
     auth
   });
   let latestSnapshot = null;
+  let latestConfig = null;
+  socket.on("deck:updated", config => { latestConfig = config; });
   socket.on("session:snapshot", (snap) => {
     latestSnapshot = snap;
   });
@@ -48,7 +54,7 @@ async function connectRole(baseUrl, auth) {
   if (!latestSnapshot) {
     latestSnapshot = await onceSnapshot(socket, () => true);
   }
-  return { socket, getSnapshot: () => latestSnapshot };
+  return { socket, getSnapshot: () => latestSnapshot, getConfig: () => latestConfig };
 }
 
 async function run() {
@@ -60,7 +66,8 @@ async function run() {
     host: "127.0.0.1",
     dbPath,
     uploadsDir: path.join(tmpDir, "uploads"),
-    directorPin: "9999"
+    directorPin: "9999",
+    teamMode: false
   });
 
   const addr = server.app.server.address();
@@ -231,6 +238,77 @@ async function run() {
     const stage2 = await connectRole(baseUrl, { role: "stage", deckId: deck2Id });
     const aud2 = await connectRole(baseUrl, { role: "audience", deckId: deck2Id, audienceId: "aud-2", name: "Зритель Два" });
     socketsToClose.push(dir1.socket, stage1.socket, aud1.socket, dir2.socket, stage2.socket, aud2.socket);
+
+    // Same browser identity across multiple tabs counts once and receives personal choices together.
+    const tab = await connectRole(baseUrl, { role: "audience", deckId: deck1Id, audienceId: "aud-1", name: "Зритель Один" });
+    const sameBrowserElsewhere = await connectRole(baseUrl, { role: "audience", deckId: deck2Id, audienceId: "aud-1", name: "Зритель Один" });
+    const controlStage = await connectRole(baseUrl, { role: "stage", deckId: deck1Id, directorKey: key1 });
+    socketsToClose.push(tab.socket, sameBrowserElsewhere.socket, controlStage.socket);
+    assert.equal(tab.getSnapshot().audienceCount, 1);
+    assert.equal(sameBrowserElsewhere.getSnapshot().audienceCount, 2);
+    assert.equal(aud1.getConfig().slides[0].speakerNotes, "");
+    assert.equal(stage1.getConfig().slides[0].speakerNotes, "");
+    assert.equal(controlStage.getConfig().slides[0].speakerNotes, "ALICE_CONCURRENT_EDIT");
+
+    const studio = io(baseUrl, { transports: ["websocket"], auth: { role: "studio", login: "alice" } });
+    socketsToClose.push(studio);
+    await onceEvent(studio, "connect");
+    const { newPoll } = createDefaultSlide(null, "interactive", "poll");
+    const { newQuiz } = createDefaultSlide(null, "interactive", "quiz");
+    const quizId = newQuiz.id;
+    const pollId = newPoll.id;
+    const quizUpdated = onceEvent(aud1.socket, "deck:updated", config => Boolean(config.quizzes[quizId]));
+    const directorUpdated = onceEvent(dir1.socket, "deck:updated", config => Boolean(config.quizzes[quizId]));
+    studio.emit("studio:patchInteractive", { deckId: deck1Id, kind: "quiz", id: quizId, config: newQuiz });
+    assert.equal((await quizUpdated).quizzes[quizId].correctIndex, -1);
+    assert.equal((await directorUpdated).quizzes[quizId].correctIndex, newQuiz.correctIndex);
+    const guestView = await fetch(`${baseUrl}/api/decks/${deck1Id}/public`).then(r => r.json());
+    assert.equal(guestView.slides[0].speakerNotes, "");
+    assert.equal(guestView.quizzes[quizId].correctIndex, -1);
+    assert.equal(guestView.stageKey, "");
+    assert.ok(guestView.speakers.every(s => !s.token));
+    const pollUpdated = onceEvent(aud1.socket, "deck:updated", config => Boolean(config.polls[pollId]));
+    studio.emit("studio:patchInteractive", { deckId: deck1Id, kind: "poll", id: pollId, config: newPoll });
+    await pollUpdated;
+    let opened = onceSnapshot(aud1.socket, s => s.interactive.quizzes[quizId]?.phase === "open");
+    dir1.socket.emit("quiz:setPhase", { quizId, phase: "open" });
+    assert.equal((await opened).interactive.quizzes[quizId].correctIndex, undefined);
+    const tabAnswer = onceEvent(tab.socket, "audience:choices", c => c.quizzes[quizId] === newQuiz.correctIndex);
+    assert.equal((await aud1.socket.timeout(3000).emitWithAck("quiz:answer", { quizId, optionIndex: newQuiz.correctIndex })).ok, true);
+    await tabAnswer;
+    assert.equal((await tab.socket.timeout(3000).emitWithAck("quiz:answer", { quizId, optionIndex: newQuiz.correctIndex })).ok, false);
+    const revealed = onceSnapshot(aud1.socket, s => s.interactive.quizzes[quizId]?.phase === "revealed");
+    dir1.socket.emit("quiz:setPhase", { quizId, phase: "revealed" });
+    assert.equal((await revealed).interactive.quizzes[quizId].correctIndex, newQuiz.correctIndex);
+    opened = onceSnapshot(aud1.socket, s => s.interactive.polls[pollId]?.phase === "open");
+    dir1.socket.emit("poll:setPhase", { pollId, phase: "open" });
+    await opened;
+    let elsewhereChoices = 0;
+    sameBrowserElsewhere.socket.on("audience:choices", () => { elsewhereChoices++; });
+    const tabVote = onceEvent(tab.socket, "audience:choices", c => c.polls[pollId] === 0);
+    assert.equal((await aud1.socket.timeout(3000).emitWithAck("poll:vote", { pollId, optionIndex: 0 })).ok, true);
+    await tabVote;
+    const firstVoteUpdate = onceEvent(aud1.socket, "audience:choices", c => c.polls[pollId] === 1);
+    assert.equal((await tab.socket.timeout(3000).emitWithAck("poll:vote", { pollId, optionIndex: 1 })).ok, true);
+    await firstVoteUpdate;
+    const curtainUpdate = onceEvent(aud1.socket, "deck:updated", d => d.curtain.effect === "aurora");
+    dir1.socket.emit("curtain:setEffect", { effect: "aurora" });
+    const sanitized = await curtainUpdate;
+    assert.equal(sanitized.slides[0].speakerNotes, "");
+    assert.equal(sanitized.quizzes[quizId].correctIndex, -1);
+    assert.equal(sanitized.stageKey, "");
+    assert(sanitized.speakers.every(s => !s.token));
+    assert.equal(elsewhereChoices, 0);
+    tab.socket.disconnect();
+    const stillPresent = await onceSnapshot(dir1.socket, s => s.audienceCount === 1 && s.interactive.polls[pollId].totalVotes === 1);
+    assert.deepEqual(stillPresent.interactive.polls[pollId].counts.slice(0, 2), [0, 1]);
+    const reconnected = io(baseUrl, { transports: ["websocket"], auth: { role: "audience", deckId: deck1Id, audienceId: "aud-1", name: "Зритель Один" } });
+    socketsToClose.push(reconnected);
+    assert.equal((await onceEvent(reconnected, "audience:choices")).polls[pollId], 1);
+    const reset = onceEvent(reconnected, "audience:choices", c => c.polls[pollId] === undefined);
+    dir1.socket.emit("poll:setPhase", { pollId, phase: "idle" });
+    await reset;
+    console.log("PASS: unique viewers, synchronized choices, room isolation and sanitized deck updates");
 
     // Mutate Deck 1 ONLY
     const pStage1Moved = onceSnapshot(stage1.socket, (s) => s.currentSlideIndex === 1 && s.curtainOpen === true);

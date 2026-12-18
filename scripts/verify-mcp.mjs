@@ -10,6 +10,20 @@ const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "cuestage-mcp-test-"));
 const dbPath = path.join(tmpDir, "test.sqlite");
 const uploadsDir = path.join(tmpDir, "uploads");
 
+// A personal token must never go to an implicit localhost service.
+const { loadClientConfigFromEnv } = await import("../apps/mcp/dist/apiClient.js");
+const saved = { CUESTAGE_URL: process.env.CUESTAGE_URL, CUESTAGE_TOKEN: process.env.CUESTAGE_TOKEN };
+try {
+  delete process.env.CUESTAGE_URL;
+  process.env.CUESTAGE_TOKEN = "temporary-test-key";
+  assert.throws(loadClientConfigFromEnv, /CUESTAGE_URL/);
+} finally {
+  for (const [name, value] of Object.entries(saved)) {
+    if (value === undefined) delete process.env[name];
+    else process.env[name] = value;
+  }
+}
+
 let appSrv;
 let mcpClient;
 
@@ -74,7 +88,8 @@ try {
     "cuestage_delete_slide",
     "cuestage_update_deck_meta",
     "cuestage_share_deck",
-    "cuestage_start_broadcast"
+    "cuestage_start_broadcast",
+    "cuestage_stop_broadcast"
   ];
   assert.equal(toolNames.length, expectedTools.length);
   for (const expected of expectedTools) {
@@ -194,6 +209,10 @@ try {
   assert.ok(started.broadcast?.directorUrl?.includes(`/director/${deckId}`));
   assert.ok(started.broadcast?.joinUrl?.includes(`/join/${deckId}`));
 
+  const stopped = parseToolJson(
+    await mcpClient.callTool({ name: "cuestage_stop_broadcast", arguments: { deckId } })
+  );
+  assert.equal(stopped.broadcast.isLive, false);
   console.log("CUESTAGE_MCP_VERIFY_OK", {
     toolsCount: toolNames.length,
     resourcesCount: uris.length,

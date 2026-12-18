@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { once } from "node:events";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { DatabaseSync } from "node:sqlite";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { io } from "socket.io-client";
 import { startPresentationServer } from "../apps/server/dist/index.js";
@@ -93,7 +94,103 @@ function waitEvent(client,event,test=()=>true) {
   });
 }
 
-async function verifyRoom(openSocket, deckId, director) {
+async function verifyMedia(memberAuth, adminAuth) {
+  const image = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+  const upload = auth => post("/api/uploads", 200, {
+    filename: "test.png", mimeType: "image/png", dataBase64: image
+  }, auth).then(r => r.data.url);
+  const zip = new JSZip();
+  zip.file("ppt/presentation.xml", '<p:presentation xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"><p:sldSz cx="12192000" cy="6858000"/></p:presentation>');
+  zip.file("ppt/slides/slide1.xml", '<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:cSld><p:spTree><p:pic><p:nvPicPr><p:cNvPr id="1" name="Picture"/></p:nvPicPr><p:blipFill><a:blip r:embed="rId1"/></p:blipFill><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1000000" cy="1000000"/></a:xfrm></p:spPr></p:pic></p:spTree></p:cSld></p:sld>');
+  zip.file("ppt/slides/_rels/slide1.xml.rels", '<Relationships><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image.png"/></Relationships>');
+  zip.file("ppt/media/image.png", Buffer.from(image, "base64"));
+  const pptx = await post("/api/studio/import-pptx/preview", 200, {
+    filename: "preview.pptx", dataBase64: await zip.generateAsync({ type: "base64" })
+  }, memberAuth);
+  const importedMedia = pptx.data.slides[0].canvasSlide.data.elements.find(el => el.imageUrl)?.imageUrl;
+  assert.ok(importedMedia, "PPTX preview must include extracted image");
+  const media = await upload(memberAuth);
+  const get = async (url, status, auth = {}, method = "GET", headers = {}) => {
+    const response = await fetch(base + url, {
+      method, headers: { ...(auth.cookie ? { Cookie: auth.cookie } : {}), ...headers }
+    });
+    assert.equal(response.status, status, `${method} ${url}`);
+    assert.match(response.headers.get("cache-control") ?? "", /no-store/);
+    await response.arrayBuffer();
+    return response;
+  };
+  await get(importedMedia, 200, memberAuth);
+  await get(importedMedia, 404, adminAuth);
+  await get(importedMedia, 404);
+
+  const capabilities = (await api("/api/studio/capabilities", 200, memberAuth)).data;
+  if (capabilities.pdfAvailable) {
+    const objects = [
+      "<< /Type /Catalog /Pages 2 0 R >>",
+      "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+      "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents 4 0 R >>",
+      "<< /Length 0 >>\nstream\nendstream"
+    ];
+    let pdf = "%PDF-1.4\n";
+    const offsets = ["0000000000 65535 f \n"];
+    for (const [index, object] of objects.entries()) {
+      offsets.push(String(pdf.length).padStart(10, "0") + " 00000 n \n");
+      pdf += `${index + 1} 0 obj\n${object}\nendobj\n`;
+    }
+    const xref = pdf.length;
+    pdf += `xref\n0 ${offsets.length}\n${offsets.join("")}trailer\n<< /Size ${offsets.length} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+    const form = new FormData();
+    form.set("file", new Blob([pdf], { type: "application/pdf" }), "preview.pdf");
+    const response = await fetch(base + "/api/studio/import-pptx/preview", { method: "POST", headers: { Cookie: memberAuth.cookie }, body: form });
+    assert.equal(response.status, 200);
+    const preview = await response.json();
+    const exactImg = preview.slides[0].exactSlide?.data.backgroundImageUrl ??
+      preview.slides[0].canvasSlide.data.elements.find(el => el.imageUrl)?.imageUrl ??
+      preview.slides[0].transformSlide.data.imageUrl;
+    assert.ok(exactImg, "PDF preview must include rendered image");
+    await get(exactImg, 200, memberAuth);
+    await get(exactImg, 404);
+  }
+  await get(media, 404);
+  await get(media, 404, adminAuth);
+  await get(media, 200, memberAuth, "HEAD");
+  const range = await get(media, 206, memberAuth, "GET", { Range: "bytes=0-3" });
+  assert.match(range.headers.get("content-range"), /^bytes 0-3\//);
+  const privateDeck = (await post("/api/studio/decks", 200, { title: "Media owner" }, memberAuth)).data.deck.id;
+  const otherDeck = (await post("/api/studio/decks", 200, { title: "Other media" }, adminAuth)).data.deck.id;
+  const slide = url => ({ layout: "media", data: { headline: "Image", imageUrl: url } });
+  const insert = (id, slide, auth, status = 200) =>
+    post(`/api/studio/decks/${id}/slides`, status, { slides: [slide] }, auth);
+  await insert(otherDeck, slide(media), adminAuth, 400);
+  await insert(otherDeck, { layout: "hero", speakerNotes: media, data: { headline: "Notes" } }, adminAuth);
+  await post(`/api/studio/decks/${otherDeck}/broadcast/start`, 200, {}, adminAuth);
+  await get(media, 404);
+  await get(media, 404, adminAuth);
+  await post(`/api/studio/decks/${otherDeck}/broadcast/stop`, 200, {}, adminAuth);
+  await insert(privateDeck, slide(media), memberAuth);
+  await get(media, 404);
+  await get(media, 404, adminAuth);
+  const share = sharedWith => api(`/api/studio/decks/${privateDeck}/share`, 200, {
+    ...memberAuth, method: "PUT", body: { sharedWith }
+  });
+  await share(["owner"]);
+  await get(media, 200, adminAuth);
+  const collaboratorMedia = await upload(adminAuth);
+  await insert(privateDeck, slide(collaboratorMedia), adminAuth);
+  await get(collaboratorMedia, 200, memberAuth);
+  await share([]);
+  await get(media, 404, adminAuth);
+  await post(`/api/studio/decks/${privateDeck}/broadcast/start`, 200, {}, memberAuth);
+  await get(media, 200);
+  await get(collaboratorMedia, 200, {}, "HEAD");
+  await post(`/api/studio/decks/${privateDeck}/broadcast/stop`, 200, {}, memberAuth);
+  await get(media, 404);
+  await get(collaboratorMedia, 404);
+  console.log("PASS: uploaded media ownership, collaboration, live access, notes isolation and HEAD/Range");
+  return { media, privateDeck };
+}
+
+async function verifyRoom(openSocket, deckId, director, memberAuth, adminAuth) {
   const quizId="activity-quiz";
   const pollId="activity-poll";
   const auth={role:"audience", deckId,name:"Анна",audienceId:"personal-test-browser"};
@@ -135,7 +232,7 @@ async function verifyRoom(openSocket, deckId, director) {
     await saved;
   }
   const question=waitEvent(director,"session:snapshot",s=>s.interactive.qa.length===1);
-  const submitted=await member.timeout(3000).emitWithAck("qa:submit",{text:"Какая база сравнения?",productId:null,author:auth.name,audienceId:auth.audienceId});
+  const submitted=await member.timeout(3000).emitWithAck("qa:submit",{text:"=1+1, какая база сравнения?",productId:null,author:auth.name,audienceId:auth.audienceId});
   assert.equal(submitted.ok,true);
   const panel=(await question).interactive;
   assert.deepEqual(panel.polls[pollId].counts,[0,1]);
@@ -146,6 +243,28 @@ async function verifyRoom(openSocket, deckId, director) {
   const hidden=waitEvent(stage,"session:snapshot",s=>!s.interactive.featuredQaId);
   director.emit("qa:hide",{questionId,hidden:true});
   assert.deepEqual((await hidden).interactive.qa,[]);
+  const burst = waitEvent(director, "reaction:burst", data => data.emoji === "👏");
+  member.emit("reactions:send", { emoji: "👏" });
+  await burst;
+  const report = `/api/decks/${deckId}/export/`;
+  await api(report + "json", 401);
+  await api(report + "json", 403, adminAuth);
+  const {data} = await api(report + "json", 200, memberAuth);
+  assert.equal(data.title, project.title);
+  assert.equal(data.deckId, deckId);
+  assert.equal(data.reactions.byEmoji["👏"], 1);
+  assert.equal(data.reactions.totalSent, 1);
+  assert.deepEqual(data.quiz.quizzes[0].counts, [1,0]);
+  assert.deepEqual(data.quiz.quizzes[0].options, project.slides[1].choices);
+  assert.equal(data.quiz.quizzes[0].correctIndex, 0);
+  assert.equal(data.polls[0].options[1].votes, 1);
+  assert(data.qa[0].hidden);
+  const response = await fetch(base + report + "csv", { headers: { Cookie: memberAuth.cookie } });
+  assert.equal(response.status, 200);
+  const csv = await response.text();
+  assert(csv.includes('"Квиз"') && csv.includes('"Верный ответ"'));
+  assert(csv.includes('"Реакция"') && csv.includes("👏"));
+  assert(csv.includes("'=1+1, какая база сравнения?"));
   const reset=waitEvent(member,"audience:choices",c=>c.quizzes[quizId]===undefined);
   director.emit("quiz:setPhase",{quizId,phase:"idle"});
   await reset;
@@ -193,6 +312,19 @@ try {
 
   const memberSpec = { login: "Maker", displayName: "Участник", role: "member" };
   const adminAuth = { cookie: adminCookie };
+  const change = (login, body, status = 200, auth = adminAuth) =>
+    api("/api/admin/users/" + login, status, { ...auth, method: "PATCH", body });
+  await change("owner", {active:false}, 409);
+  await change("owner", {role:"member"}, 409);
+  await change("owner", {role:"member",active:false}, 400);
+  const pending = await post("/api/admin/users", 200, {...memberSpec, login:"pending"}, adminAuth);
+  assert.equal((await change("pending", {role:"admin"})).data.user.inviteExpiresAt, null);
+  await post("/api/auth/accept",403,{token:pending.data.token,password});
+  const updated = await post("/api/admin/users/pending/invite",200,{},adminAuth);
+  await change("pending",{active:false});
+  await change("pending",{role:"member"},409);
+  await change("pending",{active:true});
+  await post("/api/auth/accept",403,{token:updated.data.token,password});
   const invitation = await post("/api/admin/users", 200, memberSpec, adminAuth);
   assert.ok(invitation.data.user.inviteExpiresAt > Date.now());
   const replacement = await post("/api/admin/users/maker/invite", 200, {}, adminAuth);
@@ -204,6 +336,21 @@ try {
   await post("/api/auth/mcp-token", 403, {}, memberAuth);
   await onboard(memberCookie);
   await api("/api/admin/users", 403, memberAuth);
+  await change("maker", {role:"admin"}, 403, memberAuth);
+  await change("maker", {role:"manager"}, 400);
+  await change("maker", {role:"admin"});
+  await api("/api/admin/users", 200, memberAuth);
+  await change("maker", {role:"member"});
+  await api("/api/admin/users", 403, memberAuth);
+  const transient = (await post("/api/auth/mcp-token",200,{},memberAuth)).data.token;
+  const revoke = "/api/admin/users/maker/mcp-token";
+  await api(revoke,403,{...memberAuth,method:"DELETE"});
+  await api(revoke,401,{bearer:transient,method:"DELETE"});
+  await api("/api/design-packs",200,{bearer:transient});
+  const keyless = (await api(revoke,200,{...adminAuth,method:"DELETE"})).data.user;
+  assert(!keyless.hasMcpToken && !keyless.mcpLastUsedAt && keyless.active);
+  await api("/api/design-packs",401,{bearer:transient});
+  await api("/api/studio/decks",200,memberAuth);
   const actorSocket = openSocket({ role: "studio", login: "owner" }, { Cookie: memberCookie });
   await once(actorSocket, "connect", { signal: AbortSignal.timeout(5000) });
   const old = (await post("/api/auth/mcp-token",200,{},memberAuth)).data.token;
@@ -241,6 +388,22 @@ try {
   const imported = await post(route, 200, upload, adminAuth);
   assert.equal(imported.data.presets[0].shared, true);
   await post(route, 409, upload, adminAuth);
+  const recipe = imported.data.presets[0];
+  const editPreset = (id, body, status = 200, auth = adminAuth) =>
+    api("/api/admin/design-presets/" + id, status, { ...auth, method:"PATCH", body });
+  const definition = { ...upload.presets[0], description:"Сравнение трёх независимых изменений" };
+  await editPreset(recipe.id, definition, 403, memberAuth);
+  await editPreset(recipe.id, definition, 401, {bearer:token});
+  await editPreset(personal.data.preset.id, definition, 404);
+  await editPreset(recipe.id, {...definition, script:"blocked"},400);
+  await editPreset(recipe.id, {...definition,name:" ОБЛОЖКА "},409);
+  const changed = (await editPreset(recipe.id, definition)).data.preset;
+  assert.equal(changed.id,recipe.id);
+  assert.equal(changed.description,definition.description);
+  assert(changed.shared && changed.packVersion && changed.updatedAt);
+  assert.equal((await api("/api/design-packs", 200, {bearer:token})).data.presets
+    .find(p => p.id === recipe.id).description, definition.description);
+
   const packed = process.argv.includes("--packed");
   if (packed) {
     for (const name of ["mcp", "brand", "skill"]) {
@@ -273,24 +436,55 @@ try {
     return JSON.parse(res.content[0].text);
   }
 
+  const prompt = await mcp.getPrompt({ name: "create_cuestage_presentation", arguments: { topic: "Итоги" } });
+  assert.match(prompt.messages[0].content.text, /cuestage-local-1/);
+  assert.doesNotMatch(prompt.messages[0].content.text, /cuestage_create_deck/);
+  await tool("cuestage_create_deck", {title:"Итоги", isPublic:true}, true);
+  await post("/api/studio/decks", 400, {title:"Итоги", isPublic:true}, {bearer:token});
+  await post("/api/studio/decks/import-json", 400, {config:{slides:[]},isPublic:true}, {bearer:token});
   const check=await tool("cuestage_check_project",{project});
   assert.equal(check.errors,0);
   assert.equal(check.polls,1);
   assert.equal(check.quizzes,1);
+  const broken = structuredClone(project);
+  broken.slides[0].image = "data:image/png;base64,AA==";
+  const failedImage = await tool("cuestage_check_project", {project: broken});
+  assert.ok(failedImage.issues.some(i => i.slideNumber === 1 && i.code === "image-format"));
+  await tool("cuestage_publish_local_project", {project: broken, confirm: true, requestId: "test-broken"}, true);
   const invalid=structuredClone(project);
   invalid.slides[1].choices=["A","a"];
   const issues=await tool("cuestage_check_project",{project:invalid});
   assert.equal(issues.errors,1);
   assert.equal(issues.issues[0].slideNumber,2);
   const packs = await tool("cuestage_get_style_packs");
-  assert.ok((await api("/api/auth/session",200,memberAuth)).data.user.mcpLastUsedAt>=fresh.mcpTokenCreatedAt);
+  const firstUse = (await api("/api/auth/session", 200, memberAuth)).data.user.mcpLastUsedAt;
+  assert.ok(firstUse >= fresh.mcpTokenCreatedAt);
+  // The installer and external clients may make requests in the same millisecond.
+  const originalNow = Date.now;
+  try {
+    Date.now = () => firstUse;
+    await tool("cuestage_get_style_packs");
+    const secondUse = (await api("/api/auth/session", 200, memberAuth)).data.user.mcpLastUsedAt;
+    assert.ok(secondUse > firstUse, "a simultaneous authenticated request must advance last use");
+    await tool("cuestage_get_style_packs");
+    assert.ok((await api("/api/auth/session", 200, memberAuth)).data.user.mcpLastUsedAt > secondUse);
+  } finally {
+    Date.now = originalNow;
+  }
   assert.ok(packs.packs.some((pack) => pack.id === "brand" && pack.version));
   await tool("cuestage_publish_local_project", { project, requestId: "test-confirm" }, true);
   const args = { project, requestId: "test-publish", confirm: true, includeNotes: true };
+  await tool("cuestage_publish_local_project", {...args, project: invalid}, true);
   const publication = await tool("cuestage_publish_local_project", args);
   const again = await tool("cuestage_publish_local_project", args);
   const deckId = publication.deck.id;
   assert.equal(again.deck.id, deckId);
+  await tool("cuestage_share_deck", { deckId, isPublic: true }, true);
+  await api(`/api/studio/decks/${deckId}/share`, 400, {
+    method: "PUT", bearer: token, body: {isPublic:true}
+  });
+  const sharingResult = await tool("cuestage_share_deck", { deckId, isPublic: false, confirm: true });
+  assert.equal(sharingResult.meta.isPublic, false);
   // The system administrator has no implicit access to another author's private deck.
   const adminList = await api("/api/studio/decks", 200, adminAuth);
   assert.ok(!adminList.data.decks.some(d => d.id === deckId));
@@ -314,6 +508,7 @@ try {
   const suspicious = openSocket({ role: "director", deckId, login: "maker", directorKey: "public" });
   await once(suspicious, "connect_error", { signal: AbortSignal.timeout(5000) });
 
+  const mediaCheck = await verifyMedia(memberAuth, adminAuth);
   const director = openSocket({ role: "director", deckId }, { Cookie: memberCookie });
   await once(director, "connect", { signal: AbortSignal.timeout(5000) });
   await tool("cuestage_start_broadcast", { deckId }, true);
@@ -322,12 +517,18 @@ try {
   assert.equal(new URL(started.broadcast.directorUrl).search, "");
   const publicConfig = await api(`/api/decks/${deckId}/public`, 200);
   assert.equal(publicConfig.data.slides[0].speakerNotes, "");
+  const ownerPreview = await api(`/api/decks/${deckId}/public`, 200, memberAuth);
+  assert.equal(ownerPreview.data.slides[0].speakerNotes, "");
   const audience = openSocket({ role: "audience", deckId, name: "Зритель" });
   const [viewerDeck] = await once(audience, "deck:updated", { signal: AbortSignal.timeout(5000) });
   assert.equal(viewerDeck.slides[0].speakerNotes, "");
-  await verifyRoom(openSocket,deckId,director);
+  await verifyRoom(openSocket,deckId,director,memberAuth,adminAuth);
   const viewerLeft = once(audience, "disconnect", { signal: AbortSignal.timeout(5000) });
-  await post(`/api/studio/decks/${deckId}/broadcast/stop`, 200, {}, memberAuth);
+  await tool("cuestage_stop_broadcast", { deckId }, true);
+  await post(`/api/studio/decks/${deckId}/broadcast/stop`, 400, {}, {bearer:token});
+  await api(`/api/decks/${deckId}/public`, 200);
+  const stopped = await tool("cuestage_stop_broadcast", { deckId, confirm: true });
+  assert.equal(stopped.broadcast.isLive, false);
   await viewerLeft;
   await api(`/api/decks/${deckId}/public`, 404);
 
@@ -373,10 +574,26 @@ try {
   mcp = undefined;
   await server.close();
   server = undefined;
+  const legacyMedia = "/uploads/existing-media.png";
+  await writeFile(path.join(dir, legacyMedia), Buffer.from("existing"));
+  const oldDatabase = new DatabaseSync(opts.dbPath);
+  const existing = oldDatabase.prepare("SELECT config_json FROM decks WHERE id = ?").get(mediaCheck.privateDeck);
+  const legacyConfig = JSON.parse(existing.config_json);
+  legacyConfig.slides.push({ id: "old-media", productId: null, layout: "media", speakerNotes: "", data: { headline: "Existing", imageUrl: legacyMedia } });
+  oldDatabase.prepare("UPDATE decks SET config_json = ? WHERE id = ?").run(JSON.stringify(legacyConfig), mediaCheck.privateDeck);
+  oldDatabase.close();
   server = await startPresentationServer(opts);
   base = `http://127.0.0.1:${server.app.server.address().port}`;
+  const mediaAfterRestart = await fetch(base + mediaCheck.media, { headers: { Cookie: relogged.cookie.split(";")[0] } });
+  assert.equal(mediaAfterRestart.status, 200);
+  assert.equal((await fetch(base + legacyMedia, { headers: { Cookie: relogged.cookie.split(";")[0] } })).status, 200);
+  assert.equal((await fetch(base + legacyMedia)).status, 404);
+  assert.equal((await fetch(base + mediaCheck.media)).status, 404);
   assert.equal((await api("/api/auth/session", 200, adminAuth)).data.user.onboarding.complete, true);
   await post("/api/auth/bootstrap", 404, bootstrap);
+  const persisted = await api(`/api/decks/${deckId}/export/json`, 200, {cookie: relogged.cookie.split(";")[0]});
+  assert.equal(persisted.data.reactions.byEmoji["👏"],1);
+  assert.equal(persisted.data.quiz.quizzes[0].totalAnswers,0);
   console.log(
     "PASS: team onboarding, revocable accounts and sockets, design catalog, MCP and isolated broadcast",
   );

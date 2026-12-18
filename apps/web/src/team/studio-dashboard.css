@@ -118,3 +118,19 @@
   .sd-title > div button {flex:auto; font-size:13px; padding:0 7px}
   .sd-filter button {padding-inline:6px}
 }
+.sd-resume {display:block; color:var(--sd-purple); font-size:13px; font-weight:500}
+@media(max-width:750px){
+  .sd-start {display:flex; overflow:auto; gap:12px; padding:4px 0 8px; scroll-snap-type:x mandatory}
+  .sd-start button {flex:0 0 min(43%,190px); scroll-snap-align:start}
+  .studio-home section {margin-top:22px}
+}
+.sd-actions > div {scroll-margin-bottom:18px}
+@media(max-width:1023px){
+  .le-studio-grid[data-outline=false] > aside,
+  .le-studio-grid[data-outline=true] > section,
+  .le-studio-grid [data-desktop-chapter] {display:none}
+  .le-studio-grid > aside > .le-studio-nav {order:-3; justify-content:space-between}
+  .le-studio-grid > aside .le-slide-jump:has(.le-studio-mini) {column-gap:6px}
+  .le-studio-grid > aside .le-studio-mini {width:50px}
+  .le-studio-grid > aside button[title] {min-width:28px; min-height:36px}
+}

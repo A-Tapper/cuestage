@@ -1,7 +1,9 @@
 import { artworkUrl } from "../handoff/artwork";
 import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { PptxImportModal } from "../components/PptxImportModal";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
+  ChartColumn,
   Copy,
   Download,
   FileUp,
@@ -26,7 +28,6 @@ import "./studio-dashboard.css";
 type Filter = "all" | "mine" | "shared" | "public";
 type Request =
   | { kind: "new"; design?: DesignId }
-  | { kind: "pptx" }
   | { kind: "json"; file: File }
   | { kind: "copy"; deck: DeckSummary };
 interface Props {
@@ -45,7 +46,7 @@ interface Props {
   isPublic: boolean;
   setPublic: (b: boolean) => void;
   reload: () => Promise<void>;
-  openDeck: (id: string, pptx: boolean) => void;
+  openDeck: (id: string, replace?: boolean) => void;
   share: (deck: DeckSummary) => void;
   broadcast: (deck: DeckSummary) => void;
   fileRef: React.RefObject<HTMLInputElement | null>;
@@ -61,7 +62,6 @@ const filters = [
 const labels = {
   new: "Новая презентация",
   copy: "Копия презентации",
-  pptx: "Импорт из PowerPoint или PDF",
   json: "Импорт из JSON",
 };
 
@@ -87,6 +87,8 @@ function starter(title: string, design: DesignId) {
 }
 
 export function StudioDashboard(props: Props) {
+  const navigate = useNavigate();
+  const [params, setParams] = useSearchParams();
   const { catalog, teamMode, user } = useTeam();
   const packs = catalog.packs.filter((pack) => catalog.enabledPackIds.includes(pack.id));
   const [request, setRequest] = useState<Request | null>(null);
@@ -98,7 +100,7 @@ export function StudioDashboard(props: Props) {
     props;
   const chosen = request?.kind === "new" ? request.design : undefined;
   const filtered = [...decks]
-    .sort((a, b) => b.updatedAt - a.updatedAt)
+    .sort((a, b) => Number(a.role === "public") - Number(b.role === "public") || b.updatedAt - a.updatedAt)
     .filter((d) => {
       if (filter === "mine" && d.ownerLogin !== login) return false;
       if (filter === "shared" && (d.ownerLogin === login || !d.sharedWith.includes(login))) return false;
@@ -125,6 +127,10 @@ export function StudioDashboard(props: Props) {
       document.removeEventListener("keydown", escape);
     };
   }, []);
+
+  useEffect(() => {
+    if (actions) document.querySelector(".sd-actions > div")?.scrollIntoView({block: "nearest"});
+  }, [actions]);
 
   function begin(action: Request) {
     setError("");
@@ -187,7 +193,7 @@ export function StudioDashboard(props: Props) {
       setRequest(null);
       setFilter("all");
       setQuery("");
-      props.openDeck(payload.deck.id, request.kind === "pptx");
+      props.openDeck(payload.deck.id);
     } catch (err) {
       setError(err instanceof SyntaxError ? "Проверьте формат JSON." : message(err));
     } finally {
@@ -219,6 +225,31 @@ export function StudioDashboard(props: Props) {
   }
 
   return (
+    <>
+    {params.get("import") === "pptx" && (
+      <PptxImportModal
+        open
+        createDeck
+        products={[]}
+        authHeaders={headers}
+        onClose={() => setParams({}, { replace: true })}
+        onImport={async ({ slides, title }) => {
+          const config = {
+            title, subtitle: "", year: new Date().getFullYear(), stageKey: "",
+            curtain: { badge: "", title, subtitle: "", effect: "prism" },
+            slides, products: [], speakers: [], polls: {}, quizzes: {},
+          };
+          const response = await fetch("/api/studio/decks/import-json", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", ...headers },
+            body: JSON.stringify({ config, isPublic: false }),
+          });
+          const result = await response.json();
+          if (!response.ok || !result.deck?.id) throw new Error(result.error || "Не удалось сохранить презентацию");
+          props.openDeck(result.deck.id, true);
+        }}
+      />
+    )}
     <div className="studio-home">
       {teamMode ? (
         <TeamHeader />
@@ -250,7 +281,7 @@ export function StudioDashboard(props: Props) {
               <Upload size={18} />
               Импорт JSON
             </button>
-            <button onClick={() => begin({ kind: "pptx" })}>
+            <button onClick={() => setParams({ import: "pptx" })}>
               <FileUp size={18} />
               PowerPoint и PDF
             </button>
@@ -335,7 +366,7 @@ export function StudioDashboard(props: Props) {
             </div>
           ) : (
             <ul className="sd-list">
-              {filtered.map((d) => {
+              {filtered.map((d, index) => {
                 const owner = !d.ownerLogin || d.ownerLogin === login || user?.role === "admin";
                 return (
                   <li key={d.id}>
@@ -355,6 +386,7 @@ export function StudioDashboard(props: Props) {
                         </i>
                       )}
                       <div>
+                        {index === 0 && !query && d.role !== "public" && <small className="sd-resume">Продолжить работу</small>}
                         <h3>{d.title}</h3>
                         <p>
                           {d.subtitle && d.subtitle + " · "}Слайдов · {d.slidesCount}
@@ -404,6 +436,12 @@ export function StudioDashboard(props: Props) {
                         </button>
                         {actions === d.id && (
                           <div>
+                            {teamMode && (d.role === "owner" || d.role === "editor") && (
+                              <button onClick={() => navigate("/results/" + encodeURIComponent(d.id))}>
+                                <ChartColumn size={17} />
+                                Результаты
+                              </button>
+                            )}
                             <button onClick={() => begin({ kind: "copy", deck: d })}>
                               <Copy size={17} />
                               Дублировать
@@ -483,12 +521,11 @@ export function StudioDashboard(props: Props) {
               ? "Создаём…"
               : request?.kind === "json"
                 ? "Импортировать"
-                : request?.kind === "pptx"
-                  ? "Создать и выбрать файл"
-                  : "Создать презентацию"}
+                : "Создать презентацию"}
           </button>
         </form>
       </dialog>
     </div>
+    </>
   );
 }

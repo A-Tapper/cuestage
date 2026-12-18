@@ -113,7 +113,7 @@ export function registerTeamAccess(
     if (path.startsWith("/brand/")) {
       reply.header("Cache-Control", "private, no-store");
       const user = access.authenticateSession(readSessionCookie(req.headers));
-      if (user?.onboarding.complete || localBootstrapRequest(req)) return;
+      if (user || localBootstrapRequest(req)) return;
       try {
         const referrer = new URL(req.headers.referer ?? "");
         const deckId = referrer.pathname.match(/^\/(?:join|stage|audience)\/([^/]+)\/?$/)?.[1];
@@ -245,14 +245,33 @@ export function registerTeamAccess(
   });
 
   app.patch<{ Params: { login: string } }>("/api/admin/users/:login", { bodyLimit: 4096 }, async (req, reply) => {
-    const { active } = fields(req);
+    const input = fields(req);
+    const { active, role } = input;
     const login = teamLogin(req.params.login);
-    if (!login || typeof active !== "boolean") {
-      return reply.code(400).send({ error: "Укажите логин и состояние доступа" });
+    if (!login || Object.keys(input).length !== 1) {
+      return reply.code(400).send({ error: "Измените роль или состояние доступа по отдельности" });
+    }
+    if (login === req.teamUser!.login) {
+      return reply.code(409).send({ error: "Свою роль и доступ может изменить только другой администратор" });
+    }
+    if (role === "admin" || role === "member") {
+      const user = access.setRole(login, role);
+      if (!user) return reply.code(409).send({ error: "Не удалось изменить роль. Обновите список участников и проверьте доступ." });
+      return { user };
+    }
+    if (typeof active !== "boolean") {
+      return reply.code(400).send({ error: "Укажите роль или состояние доступа" });
     }
     const user = access.setActive(login, active);
     if (!user) return reply.code(409).send({ error: "Нельзя отозвать доступ последнего действующего администратора" });
     if (!active) disconnectUser(login);
+    return { user };
+  });
+
+  app.delete<{ Params: { login: string } }>("/api/admin/users/:login/mcp-token", async (req, reply) => {
+    const login = teamLogin(req.params.login);
+    const user = login ? access.revokeMcpToken(login) : undefined;
+    if (!user) return reply.code(404).send({ error: "Участник не найден" });
     return { user };
   });
 }

@@ -97,20 +97,28 @@ export function StylePicker({
         <section>
           <h3>Макет слайда</h3>
           <div className="le-layouts">
-            {layouts.map((item) => (
+            {layouts.filter((item) => item.id !== "auto" && supportsLayout(slide, item.id)).map((item) => (
               <button
                 key={item.id}
-                disabled={!supportsLayout(slide, item.id)}
                 title={item.description}
                 aria-pressed={layout === item.id}
                 onClick={() => update({ design: current.id, layout: item.id as DesignLayout })}
               >
+                <div className="le-sample" aria-hidden="true">
+                  <HandoffSlide slide={{ ...slide, designLayout: item.id as DesignLayout }}
+                    design={current.id} staticFrame stepIndex={0} />
+                </div>
                 {item.name}
               </button>
             ))}
           </div>
+          <button className="le-auto-layout" aria-pressed={layout === "auto"}
+            onClick={() => update({ design: current.id, layout: "auto" })}>
+            {layout === "auto" && <Check size={16} />}
+            Подбирать автоматически
+          </button>
           <p>
-            {story.image
+            {story.count > 5 ? "Оставьте не больше пяти тезисов для списка или карточек." : story.image
               ? "Для карточек уберите изображение и оставьте от 2 до 5 тезисов."
               : story.count < 2
                 ? "Для карточек добавьте от 2 до 5 тезисов."

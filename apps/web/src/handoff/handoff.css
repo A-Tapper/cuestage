@@ -103,6 +103,8 @@
 .ho-brand .ho-value {font-weight:500; max-width:57cqw}
 .ho-brand .ho-metric .ho-lead {position:absolute; right:0; bottom:1cqw; width:27cqw}
 
+.ho-brand .ho-metric .ho-lead[data-short] {width:29cqw; font-size:2.1cqw; line-height:1.22}
+
 /* Lists, cards, quizzes */
 .ho-main {display:flex; align-items:stretch; gap:var(--gap); flex:1; min-height:0}
 .ho-side {flex:none; width:31%; position:relative}
@@ -135,6 +137,9 @@
 .ho-item-copy {min-width:0}
 .ho-frame .ho-item h3 {font-weight:var(--weight); font-size:2.29cqw; line-height:1.09; letter-spacing:-.02em; text-wrap:pretty}
 .ho-frame .ho-brand .ho-item h3 {font-size:2.05cqw}
+.ho-pair .ho-item-copy {margin-block:auto}
+.ho-frame .ho-item.ho-pair h3 {font-size:2.65cqw}
+.ho-pair h3 span {display:block; margin-top:1.5cqw; font-size:5.45cqw; letter-spacing:-.035em}
 .ho-item p {font-size:1.51cqw; line-height:1.3; margin-top:.65cqw}
 .ho-item strong {display:block; font-size:3.5cqw; line-height:1; margin-bottom:.6cqw; letter-spacing:-.045em}
 .ho-rows .ho-item {padding:.7cqw 2.08cqw; gap:1.5cqw; flex-direction:row; align-items:center; border-radius:1.875cqw}

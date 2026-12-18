@@ -2,6 +2,7 @@
 """Offline rehearsal report for CueStage Local 1. Reads one file, writes only to stdout."""
 
 import argparse
+import base64
 import json
 import math
 import re
@@ -48,8 +49,12 @@ def check_slide(s, seen, warnings):
     if len(s["title"]) > 68:
         warnings.append("проверь перенос заголовка")
     if "image" in s:
-        require(re.fullmatch(r"data:image/(png|jpeg|webp);base64,[a-zA-Z0-9+/=]+", s["image"]),
-                "проверь формат изображения")
+        match = re.fullmatch(r"data:image/(png|jpeg|webp);base64,([a-zA-Z0-9+/=]{28,})", s["image"])
+        require(match, "проверь формат изображения")
+        kind_image, data = match.groups()
+        header = base64.b64decode(data[:16], validate=True)
+        require(header.startswith({"jpeg": b"\xff\xd8\xff", "png": b"\x89PNG\r\n\x1a\n", "webp": b"RIFF"}[kind_image])
+                and (kind_image != "webp" or header[8:] == b"WEBP"), "изображение повреждено или не соответствует формату")
     if kind == "image":
         require("image" in s, "для показа нужно изображение")
     if kind == "metric":

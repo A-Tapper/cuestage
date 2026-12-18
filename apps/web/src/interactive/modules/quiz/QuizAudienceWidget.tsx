@@ -34,7 +34,11 @@ export function QuizAudienceWidget({config, state, leaderboard}: Props) {
           : state.phase === "idle" ? "Ведущий скоро запустит таймер."
           : enabled ? "Ответить можно один раз." : "Ждём итогов раунда."}
       </div>}
-      {picked === null && revealed && choices && <div className="aud-helper">Вы пропустили этот раунд.</div>}
+      {revealed && choices && <div role="status" className="aud-helper" data-success={picked === state.correctIndex}>
+        {picked === null ? "Вы пропустили этот раунд." : picked === state.correctIndex
+          ? "Верно!" : "Не угадали. Верный вариант отмечен зелёным."}
+        {rank >= 0 && " Всего баллов: " + leaderboard[rank].score}
+      </div>}
       {error && picked === null && open && <div className="aud-error" role="alert">{error}</div>}
       <AnswerOptions options={config.options} selected={picked} state={state} disabled={!enabled}
         onPick={optionIndex => {
@@ -43,13 +47,13 @@ export function QuizAudienceWidget({config, state, leaderboard}: Props) {
     </section>
     {revealed && leaderboard.length > 0 && <section className="aud-card aud-ranking">
       <div className="aud-flex aud-meta">
-        <strong><Trophy size={17}/> Рейтинг</strong>
+        <strong><Trophy size={17}/> Топ-10</strong>
         {rank >= 0 && <span>Вы на {rank+1}-м месте</span>}
       </div>
-      {leaderboard.slice(0,3).map((entry,i) => <div key={entry.audienceId} className="aud-flex" data-self={rank === i}>
+      {leaderboard.map((entry,i) => <div key={entry.audienceId} className="aud-flex" data-self={rank === i}>
         <span>{i+1}. {entry.name}</span><b>{entry.score}</b>
       </div>)}
-      {rank >= 3 && <div className="aud-flex" data-self="true"><span>Ваш результат</span><b>{leaderboard[rank].score}</b></div>}
+
     </section>}
   </>;
 }
