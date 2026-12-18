@@ -119,8 +119,31 @@ function getInputByteSize(input: DeckBinaryInput): number {
   return input.buffer?.length ?? 0;
 }
 
-function pickRenderDpi(input: DeckBinaryInput): string {
-  return getInputByteSize(input) > 40 * 1024 * 1024 ? "120" : "150";
+function pickRenderWidth(input: DeckBinaryInput): string {
+  return getInputByteSize(input) > 60 * 1024 * 1024 ? "1920" : "2560";
+}
+
+async function renderPdfPagesWithPdftoppm(
+  pdftoppmCmd: string,
+  pdfPath: string,
+  outPrefix: string,
+  targetWidth: string
+): Promise<void> {
+  try {
+    await execFileAsync(
+      pdftoppmCmd,
+      ["-png", "-scale-to-x", targetWidth, "-scale-to-y", "-1", pdfPath, outPrefix],
+      {
+        timeout: 180_000,
+        maxBuffer: 10 * 1024 * 1024
+      }
+    );
+  } catch {
+    await execFileAsync(pdftoppmCmd, ["-png", "-r", "200", pdfPath, outPrefix], {
+      timeout: 180_000,
+      maxBuffer: 10 * 1024 * 1024
+    });
+  }
 }
 
 interface PptxArchive {
@@ -249,12 +272,9 @@ async function renderPdfToPngUploads(
         pdfPath = path.join(tmpDir, "deck.pdf");
         fs.writeFileSync(pdfPath, input.buffer);
       }
-      const dpi = pickRenderDpi(input);
+      const targetWidth = pickRenderWidth(input);
       const outPrefix = path.join(tmpDir, "page");
-      await execFileAsync(pdftoppmCmd, ["-png", "-r", dpi, pdfPath, outPrefix], {
-        timeout: 180_000,
-        maxBuffer: 10 * 1024 * 1024
-      });
+      await renderPdfPagesWithPdftoppm(pdftoppmCmd, pdfPath, outPrefix, targetWidth);
       const files = fs
         .readdirSync(tmpDir)
         .filter((f) => f.startsWith("page-") && f.endsWith(".png"))
@@ -290,25 +310,33 @@ async function renderPptxExactToPngUploads(
         pptxPath = path.join(tmpDir, "deck.pptx");
         fs.writeFileSync(pptxPath, input.buffer);
       }
-      await execFileAsync(
-        sofficeCmd,
-        [
-          "--headless",
-          "--norestore",
-          "--nolockcheck",
-          `-env:UserInstallation=file://${path.join(tmpDir, "lo-profile")}`,
-          "--convert-to",
-          "pdf",
-          "--outdir",
-          tmpDir,
-          pptxPath
-        ],
-        {
+      const loEnv = { ...process.env, HOME: tmpDir, ...(fontsDir ? getFontConfigEnv(fontsDir) : {}) };
+      const loArgs = (convertTarget: string) => [
+        "--headless",
+        "--norestore",
+        "--nolockcheck",
+        `-env:UserInstallation=file://${path.join(tmpDir, "lo-profile")}`,
+        "--convert-to",
+        convertTarget,
+        "--outdir",
+        tmpDir,
+        pptxPath
+      ];
+      const losslessPdfFilter =
+        'pdf:impress_pdf_Export:{"UseLosslessCompression":{"type":"boolean","value":"true"},"ReduceImageResolution":{"type":"boolean","value":"false"}}';
+      try {
+        await execFileAsync(sofficeCmd, loArgs(losslessPdfFilter), {
           timeout: 180_000,
           maxBuffer: 10 * 1024 * 1024,
-          env: { ...process.env, HOME: tmpDir, ...(fontsDir ? getFontConfigEnv(fontsDir) : {}) }
-        }
-      );
+          env: loEnv
+        });
+      } catch {
+        await execFileAsync(sofficeCmd, loArgs("pdf"), {
+          timeout: 180_000,
+          maxBuffer: 10 * 1024 * 1024,
+          env: loEnv
+        });
+      }
       const pdfBaseName = path.basename(pptxPath, path.extname(pptxPath));
       let pdfPath = path.join(tmpDir, `${pdfBaseName}.pdf`);
       if (!fs.existsSync(pdfPath)) {
@@ -318,12 +346,9 @@ async function renderPptxExactToPngUploads(
       if (!fs.existsSync(pdfPath)) {
         throw new Error("LibreOffice did not produce PDF");
       }
-      const dpi = pickRenderDpi(input);
+      const targetWidth = pickRenderWidth(input);
       const outPrefix = path.join(tmpDir, "page");
-      await execFileAsync("pdftoppm", ["-png", "-r", dpi, pdfPath, outPrefix], {
-        timeout: 180_000,
-        maxBuffer: 10 * 1024 * 1024
-      });
+      await renderPdfPagesWithPdftoppm("pdftoppm", pdfPath, outPrefix, targetWidth);
       const files = fs
         .readdirSync(tmpDir)
         .filter((f) => f.startsWith("page-") && f.endsWith(".png"))

@@ -85,6 +85,12 @@ export function StageCanvas({
     : slide?.bgStyle ?? product?.bgStyle ?? deck.bgStyle ?? "glow";
   const glowClass = `stage-bg-${resolvedBgStyle}`;
   const isFullBleedCanvas = usesHandoff(slide) || slide?.layout === "interactive" || (slide?.layout === "canvas" && Boolean(slide.data.fullBleed));
+  const isNativeExactImage =
+    slide?.layout === "canvas" &&
+    Boolean(slide.data.fullBleed) &&
+    Boolean(slide.data.backgroundImageUrl) &&
+    slide.data.elements.length === 0;
+  const nativeFit = slide?.layout === "canvas" ? (slide.data.imageFit ?? "contain") : "contain";
 
   const formatSlot = (sec: number) => {
     const abs = Math.abs(sec);
@@ -97,12 +103,31 @@ export function StageCanvas({
     <div
       ref={viewportRef}
       className="relative w-full aspect-video overflow-hidden bg-[#050814] select-none"
+      style={isNativeExactImage && slide.layout === "canvas" && slide.data.backgroundColor ? { backgroundColor: slide.data.backgroundColor } : undefined}
     >
+      {isNativeExactImage && slide.layout === "canvas" && slide.data.backgroundImageUrl && (
+        <img
+          key={slide.id}
+          src={slide.data.backgroundImageUrl}
+          alt={slide.data.headline || "Слайд"}
+          draggable={false}
+          decoding="async"
+          style={{ objectFit: nativeFit }}
+          className="absolute inset-0 w-full h-full pointer-events-none"
+        />
+      )}
+
       <div
         className={`stage-surface-root ${polarityClass} ${glowClass} absolute top-0 left-0 w-[1280px] h-[720px] origin-top-left overflow-hidden flex flex-col`}
-        style={{ ...stageVars, transform: `scale(${scale})` }}
+        style={{
+          ...stageVars,
+          transform: `scale(${scale})`,
+          ...(isNativeExactImage
+            ? { background: "transparent", backgroundColor: "transparent", backgroundImage: "none" }
+            : {})
+        }}
       >
-        <div className="stage-dots absolute inset-0 pointer-events-none" />
+        {!isNativeExactImage && <div className="stage-dots absolute inset-0 pointer-events-none" />}
 
         {/* Airy minimal top line (clear of Zoom top-right camera corner) */}
         {!isFullBleedCanvas && (
@@ -131,7 +156,7 @@ export function StageCanvas({
               : "relative z-10 flex-1 px-16 py-3 flex flex-col overflow-hidden"
           }
         >
-          {children}
+          {isNativeExactImage ? null : children}
         </div>
 
         {/* Featured Q&A Overlay */}
