@@ -263,6 +263,7 @@ export class DeckStore {
       year: rec.config.year || 2026,
       productsCount: rec.config.products?.length ?? 0,
       slidesCount: rec.config.slides?.length ?? 0,
+      firstSlideLayout: rec.config.slides?.[0]?.designLayout,
       firstSlideDesign: rec.config.slides?.[0]?.design,
       isActive: rec.isActive,
       updatedAt: rec.updatedAt,

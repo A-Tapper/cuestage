@@ -1,3 +1,4 @@
+import { previewSlide } from "../handoff/previewSlide";
 import {
   getSlideMaxStep,
   type PresentationSnapshot,
@@ -27,27 +28,7 @@ export function framesFor(deck: PublicPresentationConfig): Frame[] {
 export function ExportFrame({ deck, frame }: { deck: PublicPresentationConfig; frame: Frame }) {
   const original = deck.slides[frame.slideIndex];
   const quiz = localQuiz(deck, original);
-  let slide = original;
-  // Match the Local question frame in static exports. Live counts, timers and
-  // join links belong to the broadcast, and can be missing during authoring.
-  if (slide.layout === "interactive" && slide.design) {
-    const { interactiveType, interactiveId, headline, subtitle } = slide.data;
-    const round = interactiveType === "quiz" ? deck.quizzes[interactiveId] : undefined;
-    const config = interactiveType === "quiz" ? round : deck.polls[interactiveId];
-    if (config) {
-      slide = {
-        ...slide,
-        layout: "hero",
-        data: {
-          headline: config.question || headline,
-          badge: round ? "Квиз" : "Обсуждение",
-          lead: subtitle,
-          highlights: config.options.map((option, index) => (index + 1) + ". " + option),
-          quizCorrectIndex: round && round.options[round.correctIndex] !== undefined ? round.correctIndex : null,
-        },
-      };
-    }
-  }
+  let slide = previewSlide(deck, original);
   if (slide.layout === "hero" && quiz && frame.step > 0 && !slide.design) {
     slide = { ...slide, data: { ...slide.data, badge: "Правильный ответ", highlights: [quiz.options[quiz.correctIndex]] } };
   }

@@ -93,7 +93,7 @@ export default function Workspace() {
     <div>{packs.map(pack => (
       <Link to={"/local?design=" + pack.id} key={pack.id} aria-label={"Создать копию примера в стиле «" + pack.name + "»"}>
         <div className="ws-cover" aria-hidden="true">
-          <Preview project={{...demo,design:pack.id}} index={pack.id === "bets" ? 1 : 0} small/>
+          <Preview project={{...demo,design:pack.id}} index={0} small/>
         </div>
         <div><h3>{pack.name}</h3><span>{designDescriptions[pack.id]}</span><ArrowUpRight size={19}/></div>
       </Link>

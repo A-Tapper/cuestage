@@ -89,7 +89,7 @@ export function extractEditableText(stage: HTMLElement, clone: HTMLElement): Edi
     const target = staticCopy.nextNode() as Text;
     const textNode = node as Text;
     const parent = textNode.parentElement;
-    if (!textNode.data.trim() || !(parent instanceof HTMLElement) || parent.closest("svg,video")) continue;
+    if (!textNode.data.trim() || !(parent instanceof HTMLElement) || parent.closest("svg,video,.ho-ribbon")) continue;
     const geometry = metrics(parent, stage);
     if (!geometry) continue;
 

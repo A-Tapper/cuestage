@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
-import { checkPresentation, toStudioDeck } from "@annual/shared";
+import { sectionOrdinal } from "../apps/web/src/handoff/HandoffParts.tsx";
+import { previewSlide } from "../apps/web/src/handoff/previewSlide.ts";
+import { DESIGN_PACKS, checkPresentation, toStudioDeck } from "@annual/shared";
 import {
   blank,
   demo,
@@ -79,6 +81,20 @@ assert.deepEqual(
 assert.equal(all.slides.at(-2)?.comment, p.slides[0].comment);
 assert(!projectSchema.safeParse({ ...p, design: "external" }).success);
 assert(!projectSchema.safeParse({ ...p, slides: [{ ...story, designLayout: "<script>" }] }).success);
+for (const {id, layouts} of DESIGN_PACKS) {
+  const pages = (["poster", "section", "statement", "section"] as const).map((designLayout, i) => ({
+    ...story, id: "chapter-" + i, items: [], designLayout,
+  }));
+  const deck = toStudioDeck({...p, design: id, slides: [...pages, question]});
+  assert.deepEqual(deck.slides.slice(0, 4).map(s => s.designLayout), pages.map(s => s.designLayout));
+  assert.equal(sectionOrdinal(deck.slides, 1), 1);
+  assert.equal(sectionOrdinal(deck.slides, 3), 2);
+  assert.equal(sectionOrdinal(deck.slides.slice(2), 1), 1);
+  assert.equal(layouts.filter(l => l.id === "poster" || l.id === "section").length, 2);
+  const quiz = previewSlide(deck, deck.slides[4]);
+  assert.equal(deck.slides[4].layout, "interactive");
+  assert(quiz.layout === "hero" && quiz.data.highlights.length === question.choices.length);
+}
 const preflightDeck = toStudioDeck(structuredClone(demo), true, false);
 assert.deepEqual(checkPresentation(preflightDeck).filter(i => i.severity === "error"), []);
 const chart = preflightDeck.slides.find(s => s.layout === "chart");

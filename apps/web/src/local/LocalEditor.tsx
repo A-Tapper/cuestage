@@ -55,6 +55,7 @@ import { message, useTeam } from "../team/api";
 import { type DesignId } from "@annual/shared";
 import { Logo } from "../team/Logo";
 import { ReviewDialog } from "./ReviewDialog";
+import { sectionOrdinal } from "../handoff/HandoffParts";
 import { StylePicker, supportsLayout } from "./StylePicker";
 import { ExportButton, SendButton } from "./FileActions";
 import { Link, useNavigate } from "react-router-dom";
@@ -747,6 +748,7 @@ export default function LocalEditor() {
           {tab === "Стиль" && (
             <StylePicker
               slide={slide}
+              ordinal={sectionOrdinal(slides, index)}
               scope="local"
               update={({ design, theme, layout }) => {
                 if (design === project.design && (!theme || theme === project.theme) &&

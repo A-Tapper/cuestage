@@ -472,6 +472,9 @@ try {
     Date.now = originalNow;
   }
   assert.ok(packs.packs.some((pack) => pack.id === "brand" && pack.version));
+  for (const pack of packs.packs) {
+    for (const id of ["poster", "section"]) assert.ok(pack.layouts.some(l => l.id === id && l.description));
+  }
   await tool("cuestage_publish_local_project", { project, requestId: "test-confirm" }, true);
   const args = { project, requestId: "test-publish", confirm: true, includeNotes: true };
   await tool("cuestage_publish_local_project", {...args, project: invalid}, true);

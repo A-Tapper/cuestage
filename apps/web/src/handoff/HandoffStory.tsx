@@ -1,0 +1,112 @@
+import { ArrowRight, Check } from "lucide-react";
+import { useLayoutEffect, useRef } from "react";
+import { artworkUrl } from "./artwork";
+import { Heading, size, delay, type Props, type Story } from "./HandoffParts";
+import { Cover, Section } from "./HandoffHeadline";
+import "./story.css";
+
+const agenda = ["illus/inbox", "illus/prep", "illus/portrait", "illus/guides"];
+
+// Keep one type scale across the grid. Measure after wrapping, including hard
+// line breaks and the font swap in offline presentations.
+function useGridFit(story: Story, design: Props["design"], stepIndex: number) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const grid = ref.current;
+    if (!grid) return;
+    const cells = Array.from(grid.querySelectorAll<HTMLElement>(".ho-item"));
+    const fit = () => {
+      if (!grid.clientWidth) return;
+      grid.style.removeProperty("--fit");
+      for (let n = 95; n >= 50; n -= 5) {
+        if (!cells.some(c => c.scrollHeight > c.clientHeight + 1 || c.scrollWidth > c.clientWidth + 1)) break;
+        grid.style.setProperty("--fit", String(n / 100));
+      }
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(grid);
+    document.fonts.addEventListener("loadingdone", fit);
+    return () => {
+      observer.disconnect();
+      document.fonts.removeEventListener("loadingdone", fit);
+    };
+  }, [story, design, stepIndex]);
+  return ref;
+}
+
+export function StorySlide({ design, slide, stepIndex, story, ordinal = 1 }: Props & {story: Story}) {
+  const { items, headline, badge, lead, imageUrl, imageFit, spotlight, quizCorrectIndex, footer } = story;
+  const grid = useGridFit(story, design, stepIndex);
+  const quiz = quizCorrectIndex !== undefined;
+  const count = items.length;
+  if (!count && !quiz) {
+    if (slide.designLayout === "section" && !imageUrl) {
+      return <Section story={story} design={design} ordinal={ordinal} />;
+    }
+    return <Cover design={design} story={story}
+      poster={slide.designLayout === "poster"} statement={slide.designLayout === "statement"} />;
+  }
+
+  const rows = quiz || slide.designLayout === "list" || slide.layout === "timeline" || slide.layout === "showcase" ||
+    (slide.designLayout !== "tiles" && (!!imageUrl || slide.layout === "hero"));
+  const lines = items.map(item => item.title.split(/\r?\n/).map(line => line.trim()));
+  const pair = !rows && !imageUrl && count === 2 && items.every(({ value, detail }) => !value && !detail) &&
+    lines.every(([label, value, ...rest]) => label && label.length <= 24 && value && value.length <= 12 && !rest.length);
+  const brand = design === "brand";
+  const juicy = design === "juicy";
+  const sideArt = imageUrl || (quiz ? artworkUrl(juicy ? "illus/rehearsal" : "spot/question") : undefined);
+  const illustrated = juicy && rows && !sideArt && count <= agenda.length;
+  const split = brand && rows && !quiz && !footer && !sideArt && count <= 5 && headline.length <= 48 && (lead?.length ?? 0) <= 100;
+  const banner = !rows && design === "bets" && count === 5 && !sideArt;
+  const dense = count > 4 || (!rows && !!imageUrl) || (!!footer && !!lead);
+  const windows = juicy && !rows && !sideArt && !footer && count === 4 &&
+    items.every((t, i) => !t.value && (!t.tag || t.tag === "0" + (i + 1)) && t.title.length <= 32 && t.detail.length <= 65);
+  const shortTiles = !rows && !pair && !windows && items.every(t => !t.value && !t.detail && t.title.length <= 65);
+  const cols = rows ? 1 : banner || count > 6 ? 4 : count === 5 ? 6 : count === 6 ? 3 : count;
+  const tileHeight = windows ? 650 : shortTiles ? 450 : 560;
+  const active = spotlight && stepIndex > 0 && stepIndex <= count ? stepIndex - 1 : -1;
+  const reveal = quiz && typeof quizCorrectIndex === "number" && stepIndex > 0;
+  const focus = rows && !quiz && !brand && active === -1 ? (juicy ? 0 : count - 1) : -1;
+
+  return <div className={"ho-content ho-story" + (quiz ? " ho-quiz" : "") + (dense ? " ho-dense" : "") +
+    (split ? " ho-plan" : "") + (pair ? " ho-combo" : "")}>
+    <Heading text={headline} badge={badge} lead={lead} large={split ? 76 : undefined} />
+    <div className="ho-main">
+      <div ref={grid} className={rows ? "ho-rows" : "ho-tiles"} data-banner={banner || undefined}
+        data-trio={count === 3 || undefined} data-short={shortTiles || undefined}
+        data-windows={windows || undefined} data-five={(!rows && count === 5 && !banner) || undefined}
+        style={{ gridTemplateColumns: "repeat(" + cols + ", minmax(0, 1fr))",
+          maxHeight: rows ? size(Math.max(1, count) * (quiz ? 174 : 160) - 20) : count <= 4 ? size(tileHeight) : undefined }}>
+        {items.map((item, i) => {
+          const correct = reveal && i === quizCorrectIndex;
+          const tag = item.tag || String(i + 1);
+          const on = correct || active === i;
+          const arrow = rows && brand && !quiz && !item.tag;
+          return <div key={i} style={delay(i)} data-correct={correct || undefined} data-focus={focus === i || undefined}
+            className={"ho-item ho-up" + (pair ? " ho-pair" : "") + (on ? " ho-on" : active !== -1 ? " ho-dim" : "")}>
+            {windows ? <div className="ho-window">
+              <img src={artworkUrl(agenda[i])} alt="" />
+              {item.tag && <span className="ho-tag">{item.tag}</span>}
+            </div> :
+              arrow ? <ArrowRight className="ho-arrow" aria-hidden /> :
+              <span className={tag.length > 2 ? "ho-tag ho-long-tag" : "ho-tag"}>{tag}</span>}
+            <div className="ho-item-copy">
+              {item.value && <strong>{item.value}</strong>}
+              <h3>{pair ? <>{lines[i][0]}<span style={{fontSize:"calc(" + Math.min(108, 1240 / lines[i][1].length) + " * var(--em))"}}>
+                {lines[i][1]}</span></> : item.title}</h3>
+              {item.detail && <p>{item.detail}</p>}
+            </div>
+            {illustrated && <img className="ho-row-icon" src={artworkUrl(agenda[i])} alt="" />}
+            {correct && <Check aria-label="Правильный ответ" className="ho-check" strokeWidth={3} />}
+          </div>;
+        })}
+        {pair && juicy && <div className="ho-vs ho-pop" aria-hidden>VS</div>}
+      </div>
+      {sideArt && <div className={"ho-side ho-pop" + (imageUrl ? " ho-user-art" : "")}>
+        <img src={sideArt} alt="" style={{ objectFit: imageFit ?? "contain" }} />
+      </div>}
+    </div>
+    {footer && <div className="ho-note ho-up">{footer}</div>}
+  </div>;
+}

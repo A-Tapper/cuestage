@@ -51,8 +51,9 @@ export async function readPresets(file:File,catalog:Catalog) {
 
 export function PresetPreview({preset}:{preset:Pick<Definition,"packId"|"layout">}) {
   const {layout,packId} = preset;
+  const useItems = layout === "tiles" || layout === "list" || layout === "auto";
   const sample = demo.slides.find(s => s.kind === "story" && (
-    layout === "cover" || layout === "statement" ? s.designLayout === layout : s.items.length > 1
+    useItems ? s.items.length > 1 : s.designLayout === (layout === "statement" ? "statement" : "cover")
   ));
   if (!sample) return null;
   const project = {...demo,design:packId,slides:[{...sample,designLayout:layout}]};

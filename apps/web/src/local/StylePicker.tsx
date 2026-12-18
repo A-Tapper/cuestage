@@ -1,19 +1,18 @@
 import { useState } from "react";
 import { Check, Palette } from "lucide-react";
 import {
-  DESIGN_PACKS,
   MOOD_THEME_LIST,
   type DesignId,
   type DesignLayout,
   type Slide,
   type ThemeId,
 } from "@annual/shared";
+import { sectionOrdinal } from "../handoff/HandoffParts";
 import { HandoffSlide, usesHandoff } from "../handoff/HandoffSlide";
 import { useTeam } from "../team/api";
 import { EditorDialog } from "./EditorDialog";
 
 type Style = { design?: DesignId; theme?: ThemeId; layout?: DesignLayout };
-const layouts = DESIGN_PACKS[0].layouts;
 
 function storyInfo(slide: Slide) {
   if (slide.layout === "hero" && slide.data.quizCorrectIndex === undefined)
@@ -28,9 +27,10 @@ export function supportsLayout(slide: Slide, layout?: string) {
   if (!layout || layout === "auto") return true;
   const story = storyInfo(slide);
   if (!story) return false;
+  if (layout === "section") return story.count === 0 && !story.image;
   if (layout === "tiles") return story.count >= 2 && story.count <= 5 && !story.image;
   if (layout === "list") return story.count >= 1 && story.count <= 5;
-  return story.count === 0 && (layout === "cover" || layout === "statement");
+  return story.count === 0 && (layout === "cover" || layout === "poster" || layout === "statement");
 }
 
 export function StylePicker({
@@ -38,11 +38,13 @@ export function StylePicker({
   update,
   scope,
   mixed = false,
+  ordinal,
 }: {
   slide: Slide;
   update: (style: Style) => void;
   scope: "local" | "all" | "one";
   mixed?: boolean;
+  ordinal: number;
 }) {
   const { catalog } = useTeam();
   const packs = catalog.packs.filter((p) => catalog.enabledPackIds.includes(p.id));
@@ -51,6 +53,7 @@ export function StylePicker({
   const supported = usesHandoff({ ...slide, design: "bets" });
   const layout = supportsLayout(slide, slide.designLayout) ? slide.designLayout || "auto" : "auto";
   const current = packs.find((p) => p.id === slide.design);
+  const description = current?.layouts.find(l => l.id === layout)?.description;
   const subtitle = scope === "one" ? "Этот слайд" : "Вся презентация";
   return (
     <div className="le-style">
@@ -76,7 +79,7 @@ export function StylePicker({
                   title={pack.description}
                 >
                   <div className="le-sample" aria-hidden="true">
-                    <HandoffSlide slide={sample} design={pack.id} staticFrame stepIndex={0} />
+                    <HandoffSlide slide={sample} ordinal={ordinal} design={pack.id} staticFrame stepIndex={0} />
                   </div>
                   <span>{pack.name}</span>
                   {!mixed && slide.design === pack.id && <Check size={16} strokeWidth={2.5} />}
@@ -97,7 +100,7 @@ export function StylePicker({
         <section>
           <h3>Макет слайда</h3>
           <div className="le-layouts">
-            {layouts.filter((item) => item.id !== "auto" && supportsLayout(slide, item.id)).map((item) => (
+            {current.layouts.filter((item) => item.id !== "auto" && supportsLayout(slide, item.id)).map((item) => (
               <button
                 key={item.id}
                 title={item.description}
@@ -106,7 +109,7 @@ export function StylePicker({
               >
                 <div className="le-sample" aria-hidden="true">
                   <HandoffSlide slide={{ ...slide, designLayout: item.id as DesignLayout }}
-                    design={current.id} staticFrame stepIndex={0} />
+                    design={current.id} ordinal={ordinal} staticFrame stepIndex={0} />
                 </div>
                 {item.name}
               </button>
@@ -118,11 +121,11 @@ export function StylePicker({
             Подбирать автоматически
           </button>
           <p>
-            {story.count > 5 ? "Оставьте не больше пяти тезисов для списка или карточек." : story.image
+            {layout !== "auto" && description ? description : story.count > 5 ? "Оставьте не больше пяти тезисов для списка или карточек." : story.image
               ? "Для карточек уберите изображение и оставьте от 2 до 5 тезисов."
               : story.count < 2
                 ? "Для карточек добавьте от 2 до 5 тезисов."
-                : "Обложка и одна мысль доступны на слайдах без тезисов."}
+                : "Чтобы открыть обложки, раздел и макет «Одна мысль», уберите тезисы."}
           </p>
         </section>
       )}
@@ -140,7 +143,7 @@ export function StylePicker({
                 {p.name}
                 <small>
                   {packs.find((x) => x.id === p.packId)?.name} ·{" "}
-                  {layouts.find((x) => x.id === p.layout)?.name}
+                  {packs.find((x) => x.id === p.packId)?.layouts.find((x) => x.id === p.layout)?.name}
                 </small>
               </button>
             ))}
@@ -257,6 +260,7 @@ export function StudioStyleButton({
           </div>
           <StylePicker
             slide={style ? restyle(slide, style) : slide}
+            ordinal={sectionOrdinal(slides, index)}
             scope={all ? "all" : "one"}
             mixed={mixed}
             update={(next) =>

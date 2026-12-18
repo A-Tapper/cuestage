@@ -37,7 +37,7 @@ def check_slide(s, seen, warnings):
     require(isinstance(kind, str) and kind in REQUIRED, "неизвестный kind")
     keys(s, BASE + " " + REQUIRED[kind], OPTIONAL.get(kind, "")+" designLayout")
     if "designLayout" in s:
-        require(s["designLayout"] in ("auto","cover","statement","tiles","list"), "неизвестный макет")
+        require(s["designLayout"] in ("auto","cover","poster","section","statement","tiles","list"), "неизвестный макет")
     for key in s.keys() - {"points", "items", "choices", "correct", "crop", "cards"}:
         require(isinstance(s[key], str), key + " должен быть строкой")
     for key in s.keys() & {"crop", "cards"}:

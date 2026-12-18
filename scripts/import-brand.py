@@ -18,6 +18,15 @@ DEFAULT_OUTPUT = Path(__file__).resolve().parents[1] / "apps/web/public/brand"
 # Source paths are relative to ai-for-managers/design-system/kit/src/assets.
 # The logo comes from t-mobile-disrupt/template/design-system/assets.
 ILLUSTRATIONS = {
+    "3d/gift-apps.webp": "3d/gift-apps.webp",
+    "3d/sim-zero.webp": "3d/sim-zero.webp",
+    "illus/hunter.webp": "illus/hunter.webp",
+    "illus/day.webp": "illus/day.webp",
+    "illus/inbox.webp": "illus/inbox.webp",
+    "illus/guides.webp": "illus/guides.webp",
+    "pattern-light.svg": "pattern-light.svg",
+    "pattern-raster.webp": "pattern.webp",
+    "logo-violet.png": "logo-violet.png",
     "3d/shields.webp": "3d/shields.webp",
     "3d/sim-infinity.webp": "3d/sim-infinity.webp",
     "illus/portrait.webp": "illus/portrait.webp",

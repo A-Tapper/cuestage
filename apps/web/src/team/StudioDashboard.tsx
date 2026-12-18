@@ -20,6 +20,7 @@ import {
   X,
 } from "lucide-react";
 import { toStudioDeck, type DeckSummary, type DesignId } from "@annual/shared";
+import { demo, toSlide } from "../local/project";
 import { HandoffSlide } from "../handoff/HandoffSlide";
 import { downloadFile, message, useTeam } from "./api";
 import { Logo, TeamHeader } from "./Logo";
@@ -65,7 +66,27 @@ const labels = {
   json: "Импорт из JSON",
 };
 
-function starter(title: string, design: DesignId) {
+const starters = [
+  { id: "cover", label: "Обложка" },
+  { id: "poster", label: "Афиша" },
+  { id: "example", label: "Пример" },
+] as const;
+type Starter = typeof starters[number]["id"];
+
+function starter(title: string, design: DesignId, layout: Starter = "cover") {
+  if (layout === "example") {
+    return toStudioDeck({
+      ...demo,
+      title,
+      design,
+      slides: demo.slides.map((slide, index) => ({
+        ...slide,
+        title: index === 0 ? title : slide.title,
+        notes: "",
+        comment: "",
+      })),
+    }, false, true);
+  }
   return toStudioDeck({
     format: "cuestage-local-1",
     title,
@@ -75,7 +96,7 @@ function starter(title: string, design: DesignId) {
       {
         kind: "story",
         id: "cover",
-        designLayout: "cover",
+        designLayout: layout,
         title,
         body: "",
         items: [],
@@ -92,6 +113,7 @@ export function StudioDashboard(props: Props) {
   const { catalog, teamMode, user } = useTeam();
   const packs = catalog.packs.filter((pack) => catalog.enabledPackIds.includes(pack.id));
   const [request, setRequest] = useState<Request | null>(null);
+  const [start, setStart] = useState<Starter>("cover");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [actions, setActions] = useState<string | null>(null);
@@ -135,6 +157,7 @@ export function StudioDashboard(props: Props) {
   function begin(action: Request) {
     setError("");
     setActions(null);
+    setStart("cover");
     setRequest(action);
     setPublic(false);
     setTitle(action.kind === "copy" ? action.deck.title + " (копия)" : "");
@@ -159,7 +182,7 @@ export function StudioDashboard(props: Props) {
       if (request.kind === "json" && request.file.size > 65 * 1024 ** 2)
         throw new Error("Выберите файл до 65 МБ.");
       const config = chosen
-        ? starter(name, chosen)
+        ? starter(name, chosen, start)
         : request.kind === "json"
           ? JSON.parse(await request.file.text())
           : undefined;
@@ -301,7 +324,7 @@ export function StudioDashboard(props: Props) {
                 <span className="sd-thumb" aria-hidden="true">
                   <HandoffSlide
                     design={pack.id}
-                    slide={starter(pack.name, pack.id).slides[0]}
+                    slide={toSlide(demo.slides[0], demo.theme, "", pack.id)}
                     stepIndex={0}
                     staticFrame
                   />
@@ -375,7 +398,7 @@ export function StudioDashboard(props: Props) {
                         <div className="sd-cover" aria-hidden="true">
                           <HandoffSlide
                             design={d.firstSlideDesign}
-                            slide={starter(d.title, d.firstSlideDesign).slides[0]}
+                            slide={{ ...starter(d.title, d.firstSlideDesign).slides[0], designLayout: d.firstSlideLayout }}
                             stepIndex={0}
                             staticFrame
                           />
@@ -487,16 +510,6 @@ export function StudioDashboard(props: Props) {
               <X size={22} />
             </button>
           </div>
-          {chosen && (
-            <div className="sd-thumb" aria-hidden="true">
-              <HandoffSlide
-                design={chosen}
-                slide={starter(title.trim() || "Новая презентация", chosen).slides[0]}
-                stepIndex={0}
-                staticFrame
-              />
-            </div>
-          )}
           {request?.kind === "json" ? (
             <p>{request.file.name}</p>
           ) : (
@@ -509,6 +522,39 @@ export function StudioDashboard(props: Props) {
                 onChange={(e) => setTitle(e.target.value)}
               />
             </label>
+          )}
+          {chosen && (
+            <fieldset className="sd-starters" disabled={busy}>
+              <legend>С чего начать</legend>
+              <div>
+                {starters.map(({ id, label }) => (
+                  <label key={id}>
+                    <span className="sd-thumb" aria-hidden="true">
+                      <HandoffSlide
+                        design={chosen}
+                        slide={id === "example"
+                          ? toSlide(demo.slides[1], demo.theme, "", chosen)
+                          : starter(title.trim() || labels.new, chosen, id).slides[0]}
+                        stepIndex={0}
+                        staticFrame
+                      />
+                    </span>
+                    <span className="sd-choice">
+                      <input
+                        type="radio"
+                        name="starter"
+                        value={id}
+                        aria-label={label}
+                        checked={start === id}
+                        onChange={() => setStart(id)}
+                      />
+                      {label}
+                    </span>
+                    <small>{id === "example" ? "6 слайдов с вопросом" : "1 слайд"}</small>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
           )}
           <label className="sd-public">
             <input type="checkbox" checked={isPublic} onChange={(e) => setPublic(e.target.checked)} />

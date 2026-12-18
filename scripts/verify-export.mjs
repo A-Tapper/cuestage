@@ -94,6 +94,11 @@ try {
     const image = copy.slides.find((slide) => slide.kind === 'image');
     if (image) image.image = canvas.toDataURL('image/png');
     else copy.slides.push({...project.blank('image'), title:'Тест изображения',image:canvas.toDataURL('image/png')});
+    if (copy.design) {
+      for (const layout of ['poster', 'section', 'section']) {
+        copy.slides.push({...copy.slides[0], id:'template-'+copy.slides.length, designLayout:layout});
+      }
+    }
     const deck = shared.toStudioDeck(copy, true, false);
     deck.stageKey = 'PRIVATE_STAGE_MARKER';
     deck.directorPin = 'PRIVATE_DIRECTOR_MARKER';
@@ -148,6 +153,22 @@ try {
   await cdp("Input.dispatchKeyEvent", { type: "keyUp", code: "ArrowRight", key: "ArrowRight" });
   assert.notEqual(await run("document.querySelector('#frame').innerHTML"), quiz);
   await screenshot("html-answer.png");
+  if (process.env.CUESTAGE_EXPORT_DESIGN !== "classic") {
+    const layouts = await run(`(async () => {
+      const select = document.querySelector('#pick');
+      const frame = document.querySelector('#frame');
+      const result = [];
+      for (const option of Array.from(select.options).slice(-3)) {
+        select.value = option.value;
+        select.dispatchEvent(new Event('change'));
+        await Promise.all(Array.from(frame.querySelectorAll('img'), img => img.decode()));
+        const number = frame.querySelector('.ho-section-number, .ho-section .ho-badge');
+        result.push(number?.textContent.match(/[0-9]+/)?.[0] ?? (frame.querySelector('.ho-poster') ? 'poster' : 'missing'));
+      }
+      return result;
+    })()`);
+    assert.deepEqual(layouts, ["poster", "01", "02"]);
+  }
   assert(!requests.some((url) => /^https?:/.test(url)));
   socket.close();
   console.log(`Export verified for ${expected} frames in ${output}`);
