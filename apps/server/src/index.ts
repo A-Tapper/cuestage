@@ -317,6 +317,68 @@ export async function startPresentationServer(options: ServerOptions = {}) {
       return reply.code(401).send({ error: "Требуется логин или авторизация режиссёра" });
     }
 
+    if (req.isMultipart()) {
+      let targetPath: string | null = null;
+      let storedName: string | null = null;
+      let mime = "";
+      let size = 0;
+      let tooLarge = false;
+      let invalidType = false;
+
+      try {
+        for await (const part of req.parts({ limits: { fileSize: 20 * 1024 * 1024, files: 1 } })) {
+          if (part.type !== "file" || storedName) {
+            if (part.type === "file") part.file.resume();
+            continue;
+          }
+          const rawMime = (part.mimetype || "").toLowerCase().split(";")[0].trim();
+          const mimeFromExt = EXT_TO_MIME[path.extname(part.filename || "").toLowerCase()] || "";
+          mime = ALLOWED_MEDIA_MIME[rawMime] ? rawMime : mimeFromExt;
+          const ext = ALLOWED_MEDIA_MIME[mime];
+          if (!ext) {
+            invalidType = true;
+            part.file.resume();
+            continue;
+          }
+          storedName = `${crypto.randomUUID()}.${ext}`;
+          targetPath = path.join(uploadsDir, storedName);
+          part.file.on("data", (chunk: Buffer) => {
+            size += chunk.length;
+          });
+          await pipeline(part.file, fs.createWriteStream(targetPath));
+          if (part.file.truncated || size > 20 * 1024 * 1024) {
+            tooLarge = true;
+          }
+        }
+      } catch (err) {
+        if (targetPath) fs.rmSync(targetPath, { force: true });
+        if ((err as { code?: string })?.code === "FST_REQ_FILE_TOO_LARGE") {
+          return reply.code(400).send({ error: "Размер файла должен быть до 20 МБ" });
+        }
+        throw err;
+      }
+
+      if (invalidType) {
+        if (targetPath) fs.rmSync(targetPath, { force: true });
+        return reply.code(400).send({ error: "Поддерживаются PNG, JPEG, WebP, GIF, MP4 и WebM" });
+      }
+      if (tooLarge) {
+        if (targetPath) fs.rmSync(targetPath, { force: true });
+        return reply.code(400).send({ error: "Размер файла должен быть до 20 МБ" });
+      }
+      if (!storedName || size === 0) {
+        if (targetPath) fs.rmSync(targetPath, { force: true });
+        return reply.code(400).send({ error: "Пустые данные файла" });
+      }
+
+      uploads?.register(storedName, userLogin);
+      return {
+        url: `/uploads/${storedName}`,
+        size,
+        mimeType: mime
+      };
+    }
+
     const body = (req.body ?? {}) as { filename?: string; mimeType?: string; dataBase64?: string };
     const mime = (body.mimeType || "").toLowerCase().trim();
     const ext = ALLOWED_MEDIA_MIME[mime];
@@ -346,14 +408,21 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     };
   });
 
-  // Serve uploaded images & videos safely (supports Range for MP4/WebM playback)
+  const isEtagMatch = (header: unknown, etag: string): boolean => {
+    if (typeof header !== "string" || !header.trim()) return false;
+    return header
+      .split(",")
+      .map((tag) => tag.trim().replace(/^W\//, ""))
+      .some((tag) => tag === "*" || tag === etag);
+  };
+
+  // Serve uploaded images & videos safely (supports Range for MP4/WebM playback + conditional ETag 304)
   app.get<{ Params: { filename: string } }>("/uploads/:filename", async (req, reply) => {
     const safeName = path.basename(req.params.filename || "");
     if (!safeName || safeName !== req.params.filename) {
       return reply.code(400).send({ error: "Invalid filename" });
     }
     if (uploads) {
-      reply.header("Cache-Control", "private, no-store");
       const user = req.headers.authorization
         ? teamAccess?.authenticateBearer(req.headers)
         : teamAccess?.authenticateSession(readSessionCookie(req.headers));
@@ -361,10 +430,14 @@ export async function startPresentationServer(options: ServerOptions = {}) {
       if (!uploads.canRead(safeName, login, deckId =>
         Boolean(login && deckStore.canAccessDeck(deckId, login)) ||
         broadcastManager.getRoomIfLoaded(deckId)?.isLive === true
-      )) return reply.code(404).send({ error: "Not found" });
+      )) {
+        reply.header("Cache-Control", "private, no-store");
+        return reply.code(404).send({ error: "Not found" });
+      }
     }
     const filePath = path.join(uploadsDir, safeName);
     if (!fs.existsSync(filePath)) {
+      if (uploads) reply.header("Cache-Control", "private, no-store");
       return reply.code(404).send({ error: "Not found" });
     }
 
@@ -372,9 +445,21 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     const mime = EXT_TO_MIME[ext] || "application/octet-stream";
     const stat = fs.statSync(filePath);
     const range = req.headers.range;
+    const etag = `"${safeName}-${stat.size}"`;
 
-    if (!uploads) reply.header("Cache-Control", "public, max-age=31536000, immutable");
+    if (uploads) {
+      reply.header("Cache-Control", "private, no-cache, must-revalidate");
+      reply.header("Vary", "Cookie, Authorization");
+    } else {
+      reply.header("Cache-Control", "public, max-age=31536000, immutable");
+    }
+    reply.header("ETag", etag);
+    reply.header("Last-Modified", stat.mtime.toUTCString());
     reply.header("Accept-Ranges", "bytes");
+
+    if (!range && isEtagMatch(req.headers["if-none-match"], etag)) {
+      return reply.code(304).send();
+    }
 
     if (range) {
       const match = /^bytes=(\d+)-(\d*)$/.exec(range);

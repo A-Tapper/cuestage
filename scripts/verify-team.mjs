@@ -115,7 +115,14 @@ async function verifyMedia(memberAuth, adminAuth) {
       method, headers: { ...(auth.cookie ? { Cookie: auth.cookie } : {}), ...headers }
     });
     assert.equal(response.status, status, `${method} ${url}`);
-    assert.match(response.headers.get("cache-control") ?? "", /no-store/);
+    const cc = response.headers.get("cache-control") ?? "";
+    if (status === 404) {
+      assert.match(cc, /no-store/);
+    } else if (status === 200 || status === 206) {
+      assert.match(cc, /private/);
+      assert.match(cc, /no-cache/);
+      assert.ok(response.headers.get("etag"), `ETag expected on ${method} ${url}`);
+    }
     await response.arrayBuffer();
     return response;
   };
@@ -153,9 +160,28 @@ async function verifyMedia(memberAuth, adminAuth) {
   }
   await get(media, 404);
   await get(media, 404, adminAuth);
-  await get(media, 200, memberAuth, "HEAD");
+  const headRes = await get(media, 200, memberAuth, "HEAD");
+  const etag = headRes.headers.get("etag");
+  assert.ok(etag);
+  await get(media, 304, memberAuth, "GET", { "If-None-Match": etag });
+  await get(media, 404, adminAuth, "GET", { "If-None-Match": etag });
+  await get(media, 404, {}, "GET", { "If-None-Match": etag });
   const range = await get(media, 206, memberAuth, "GET", { Range: "bytes=0-3" });
   assert.match(range.headers.get("content-range"), /^bytes 0-3\//);
+
+  // Verify binary multipart upload fast path + conditional caching + revocation
+  const mpForm = new FormData();
+  mpForm.set("file", new Blob([Buffer.from(image, "base64")], { type: "image/png" }), "binary-fast.png");
+  const mpRes = await fetch(base + "/api/uploads", {
+    method: "POST",
+    headers: { Cookie: memberAuth.cookie },
+    body: mpForm
+  });
+  assert.equal(mpRes.status, 200, "multipart upload must succeed");
+  const mpMedia = (await mpRes.json()).url;
+  const mpOk = await get(mpMedia, 200, memberAuth);
+  await get(mpMedia, 304, memberAuth, "GET", { "If-None-Match": mpOk.headers.get("etag") });
+  await get(mpMedia, 404, adminAuth, "GET", { "If-None-Match": mpOk.headers.get("etag") });
   const privateDeck = (await post("/api/studio/decks", 200, { title: "Media owner" }, memberAuth)).data.deck.id;
   const otherDeck = (await post("/api/studio/decks", 200, { title: "Other media" }, adminAuth)).data.deck.id;
   const slide = url => ({ layout: "media", data: { headline: "Image", imageUrl: url } });

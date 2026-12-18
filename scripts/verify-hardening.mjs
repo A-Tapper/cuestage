@@ -208,15 +208,17 @@ try {
   assert.equal((await req(usedUploadUrl)).status, 404);
   assert.equal((await req(usedUploadUrl, { cookie: memberCookie })).status, 200);
 
-  // 5b. Bento card image upload ACL + getSlideMaxStep reveal-on-focus checks
+  // 5b. Bento card image binary multipart upload + ACL + getSlideMaxStep reveal-on-focus checks
   const { getSlideMaxStep } = await import("../packages/shared/dist/index.js");
-  const upBento = await req("/api/uploads", {
+  const bentoForm = new FormData();
+  bentoForm.set("file", new Blob([Buffer.from(PNG_1X1_B64, "base64")], { type: "image/png" }), "bento-card.png");
+  const upBentoResp = await fetch(`${base}/api/uploads`, {
     method: "POST",
-    cookie: memberCookie,
-    body: { filename: "bento-card.png", mimeType: "image/png", dataBase64: PNG_1X1_B64 }
+    headers: { cookie: memberCookie },
+    body: bentoForm
   });
-  assert.equal(upBento.status, 200);
-  const bentoUrl = upBento.json.url;
+  assert.equal(upBentoResp.status, 200);
+  const bentoUrl = (await upBentoResp.json()).url;
   const bentoAdded = await req(`/api/studio/decks/${deckId}/slides`, {
     method: "POST",
     cookie: memberCookie,

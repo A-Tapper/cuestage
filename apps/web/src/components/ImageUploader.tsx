@@ -13,12 +13,44 @@ interface ImageUploaderProps {
   onChangeFit?: (fit: ImageFitMode) => void;
 }
 
-function fileToBase64(file: File): Promise<string> {
+function uploadMediaMultipart(
+  file: File,
+  headers: Record<string, string>,
+  onProgress: (pct: number) => void
+): Promise<{ url?: string; error?: string }> {
   return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result || ""));
-    reader.onerror = () => reject(new Error("Не удалось прочитать файл"));
-    reader.readAsDataURL(file);
+    const formData = new FormData();
+    formData.append("file", file, file.name);
+
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", "/api/uploads", true);
+    for (const [k, v] of Object.entries(headers)) {
+      if (k.toLowerCase() === "content-type") continue;
+      xhr.setRequestHeader(k, v);
+    }
+    xhr.upload.onprogress = (ev) => {
+      if (ev.lengthComputable && ev.total > 0) {
+        onProgress(Math.min(100, Math.round((ev.loaded / ev.total) * 100)));
+      }
+    };
+    xhr.onload = () => {
+      try {
+        const json = (xhr.responseText ? JSON.parse(xhr.responseText) : {}) as {
+          url?: string;
+          error?: string;
+        };
+        if (xhr.status < 200 || xhr.status >= 300 || !json.url) {
+          reject(new Error(json.error || `Ошибка загрузки файла (${xhr.status})`));
+        } else {
+          resolve(json);
+        }
+      } catch {
+        reject(new Error(`Некорректный ответ сервера (${xhr.status})`));
+      }
+    };
+    xhr.onerror = () => reject(new Error("Ошибка сети при загрузке файла"));
+    xhr.onabort = () => reject(new Error("Загрузка файла прервана"));
+    xhr.send(formData);
   });
 }
 
@@ -34,6 +66,7 @@ export function ImageUploader({
 }: ImageUploaderProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
+  const [uploadPct, setUploadPct] = useState<number | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -55,22 +88,10 @@ export function ImageUploader({
     }
 
     setUploading(true);
+    setUploadPct(0);
     try {
-      const dataBase64 = await fileToBase64(file);
-      const res = await fetch("/api/uploads", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...authHeaders
-        },
-        body: JSON.stringify({
-          filename: file.name,
-          mimeType: file.type,
-          dataBase64
-        })
-      });
-      const json = (await res.json()) as { url?: string; error?: string };
-      if (!res.ok || !json.url) {
+      const json = await uploadMediaMultipart(file, authHeaders, setUploadPct);
+      if (!json.url) {
         throw new Error(json.error || "Ошибка загрузки файла");
       }
       onChangeUrl(json.url);
@@ -78,6 +99,7 @@ export function ImageUploader({
       setError(err instanceof Error ? err.message : "Ошибка загрузки");
     } finally {
       setUploading(false);
+      setUploadPct(null);
     }
   };
 
@@ -146,6 +168,7 @@ export function ImageUploader({
           <img
             src={imageUrl}
             alt="Превью"
+            decoding="async"
             className="w-20 h-12 rounded-lg object-cover border border-white/15 shrink-0"
           />
         ) : (
@@ -159,12 +182,22 @@ export function ImageUploader({
             <Upload className="w-3.5 h-3.5 text-amber-300" />
             <span>
               {uploading
-                ? "Загрузка на сервер..."
+                ? uploadPct !== null && uploadPct < 100
+                  ? `Загрузка на сервер: ${uploadPct}%`
+                  : "Сохраняем на сервере..."
                 : imageUrl
                   ? "Заменить файл"
                   : "Загрузить или перетащить файл"}
             </span>
           </div>
+          {uploading && uploadPct !== null && (
+            <div className="w-full h-1.5 rounded-full bg-white/10 overflow-hidden mt-1.5">
+              <div
+                className="h-full aurora-accent-gradient transition-all duration-150"
+                style={{ width: `${uploadPct}%` }}
+              />
+            </div>
+          )}
           <div className="text-[11px] text-slate-400 mt-0.5">
             {acceptVideo ? "PNG, JPG, WebP, GIF, MP4, WebM до 20 МБ" : "PNG, JPG, WebP, GIF до 20 МБ"}
           </div>

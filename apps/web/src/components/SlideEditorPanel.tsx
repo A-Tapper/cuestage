@@ -51,16 +51,16 @@ export function SlideEditorPanel({
   const warnings = getSlideGuardrailWarnings(slide);
   const original = activeOriginal(slide);
   const uploadOriginalSlotImage = async (file: File): Promise<string> => {
-    const dataBase64 = await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(String(reader.result || ""));
-      reader.onerror = () => reject(new Error("Не удалось прочитать файл"));
-      reader.readAsDataURL(file);
-    });
+    const formData = new FormData();
+    formData.append("file", file, file.name);
+    const headers: Record<string, string> = {};
+    for (const [k, v] of Object.entries(authHeaders)) {
+      if (k.toLowerCase() !== "content-type") headers[k] = v;
+    }
     const res = await fetch("/api/uploads", {
       method: "POST",
-      headers: { "Content-Type": "application/json", ...authHeaders },
-      body: JSON.stringify({ filename: file.name, mimeType: file.type, dataBase64 })
+      headers,
+      body: formData
     });
     const json = (await res.json()) as { url?: string; error?: string };
     if (!res.ok || !json.url) throw new Error(json.error || "Ошибка загрузки файла");

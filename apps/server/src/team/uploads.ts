@@ -48,6 +48,8 @@ function uploadNames(config: Partial<Pick<PresentationConfig, "slides">>): Set<s
 }
 
 export class TeamUploads {
+  private readonly deckUploadsCache = new Map<string, { updatedAt: number; names: Set<string> }>();
+
   constructor(private readonly db: AppDatabase) {
     db.db.exec(`CREATE TABLE IF NOT EXISTS upload_owners (
       filename TEXT PRIMARY KEY,
@@ -63,12 +65,28 @@ export class TeamUploads {
     if (login && this.db.db.prepare("SELECT 1 FROM upload_owners WHERE filename = ? AND owner_login = ?")
       .get(filename, login)) return true;
 
-    // Exact media fields only. SQLite first eliminates decks without this filename.
-    // This also preserves existing attachments that predate ownership registration.
-    const rows = this.db.db.prepare("SELECT id, config_json FROM decks WHERE instr(config_json, ?) > 0")
-      .all(filename) as { id: string; config_json: string }[];
-    return rows.some(row => canAccessDeck(row.id) &&
-      uploadNames(JSON.parse(row.config_json) as PresentationConfig).has(filename));
+    // Check ACL before loading or parsing full deck JSON, and memoize parsed upload names per deck revision.
+    const rows = this.db.db.prepare("SELECT id, updated_at FROM decks WHERE instr(config_json, ?) > 0")
+      .all(filename) as { id: string; updated_at: number }[];
+    for (const row of rows) {
+      if (!canAccessDeck(row.id)) continue;
+      let cached = this.deckUploadsCache.get(row.id);
+      if (!cached || cached.updatedAt !== row.updated_at) {
+        const full = this.db.db.prepare("SELECT config_json FROM decks WHERE id = ?").get(row.id) as
+          | { config_json: string }
+          | undefined;
+        if (!full) continue;
+        const names = uploadNames(JSON.parse(full.config_json) as PresentationConfig);
+        if (this.deckUploadsCache.size >= 500) {
+          const oldest = this.deckUploadsCache.keys().next().value;
+          if (oldest) this.deckUploadsCache.delete(oldest);
+        }
+        cached = { updatedAt: row.updated_at, names };
+        this.deckUploadsCache.set(row.id, cached);
+      }
+      if (cached.names.has(filename)) return true;
+    }
+    return false;
   }
 
   attachmentError(
