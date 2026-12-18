@@ -3,7 +3,7 @@ import { Link, Navigate, useParams, useSearchParams } from "react-router-dom";
 import { QRCodeSVG } from "qrcode.react";
 import { getSlideMaxStep } from "@annual/shared";
 import {
-  ChevronLeft, ChevronRight, Copy, ExternalLink, EyeOff, MessageCircle, Monitor, Pencil, QrCode,
+  BarChart3, ChevronLeft, ChevronRight, Copy, ExternalLink, EyeOff, MessageCircle, Monitor, Pencil, QrCode,
   Radio, RefreshCw, Settings2, Square, StickyNote, Type, Users, X
 } from "lucide-react";
 import { getSocket } from "../app/socketClient";
@@ -51,6 +51,7 @@ export function DirectorView() {
   const [safe,setSafe] = useState(false);
   const [modal,setModal] = useState<"invite"|"stop"|null>(null);
   const [copy,setCopy] = useState("");
+  const [stopped,setStopped] = useState(false);
   const [busy,setBusy] = useState(false);
   const [failure,setFailure] = useState("");
   const headers:Record<string,string> = {};
@@ -101,7 +102,7 @@ export function DirectorView() {
         {method:"POST",headers,signal:AbortSignal.timeout(12000)});
       const data = await res.json();
       if (!res.ok || !data.broadcast) setFailure(data.error || "Не удалось изменить статус вещания.");
-      else setModal(null);
+      else { setStopped(action==="stop"); setModal(null); }
     } catch {
       setFailure("Не удалось проверить статус вещания. Подключитесь снова.");
     } finally { setBusy(false); }
@@ -139,6 +140,12 @@ export function DirectorView() {
   const {interactive} = snapshot;
   const waiting = interactive.qa.filter(q=>!q.hidden && !q.answered).length;
   const round = renderDirectorInteractiveControls(current,deck,interactive);
+  // Changing slides does not close a running poll or quiz.
+  const openSlide = deck.slides.findIndex(slide => {
+    if (slide.layout !== "interactive") return false;
+    const {interactiveId,interactiveType} = slide.data;
+    return (interactiveType==="quiz" ? interactive.quizzes : interactive.polls)[interactiveId]?.phase === "open";
+  });
   const jump = (slideIndex:number)=>{
     const socket = getSocket();
     if (!ready || !socket?.connected) return;
@@ -148,6 +155,7 @@ export function DirectorView() {
     const socket = getSocket();
     if (ready && socket?.connected) socket.emit("curtain:setOpen",{open:intro});
   };
+  const resultsPath = "/results/" + encodeURIComponent(deckId);
   const stagePath = "/stage/" + encodeURIComponent(deckId);
   const editPath = "/studio/" + encodeURIComponent(deckId);
   return <main className="dc" onClick={event=>{
@@ -165,6 +173,7 @@ export function DirectorView() {
       <button className="dc-btn dc-invite" aria-label={"Пригласить зрителей. В зале " + snapshot.audienceCount} onClick={()=>{setCopy(""); setModal("invite");}}>
         <Users/>{snapshot.audienceCount}<span>{urlLocal?"Зрители":"Пригласить"}</span>{!urlLocal && <QrCode/>}
       </button>
+      <Link className="dc-btn dc-report" aria-label="Результаты" title="Результаты" to={resultsPath} target="_blank" rel="noreferrer"><BarChart3/><span>Результаты</span></Link>
       <a className="dc-btn" aria-label="Открыть экран" href={stagePath} target="_blank" rel="noreferrer" title="Открыть экран"><Monitor/><span>Открыть экран</span></a>
       <button className={"dc-btn dc-air "+(live?"dc-stop":"dc-primary")} disabled={!ready || busy}
         onClick={()=>{setFailure(""); if (live) setModal("stop"); else void broadcast("start");}}>
@@ -174,6 +183,10 @@ export function DirectorView() {
     {(!ready || failure || notice) && !modal && <div className="dc-alert" role="alert">
       {!ready ? "Нет связи. Переключение слайдов приостановлено." : failure || notice?.message}
       {(!ready || failure) && <button className="dc-btn" onClick={()=>{setFailure(""); retry();}}>Подключиться снова</button>}
+    </div>}
+    {stopped && !live && <div role="status" className="dc-ended">
+      Вещание завершено <Link to={resultsPath}>Посмотреть результаты</Link>
+      <button className="dc-btn dc-icon" aria-label="Закрыть уведомление" onClick={()=>setStopped(false)}><X/></button>
     </div>}
     <fieldset className="dc-work" disabled={!ready}>
       <section className="dc-main">
@@ -199,6 +212,10 @@ export function DirectorView() {
         <Filmstrip deck={deck} snapshot={snapshot} jump={jump}/>
       </section>
       <aside className="dc-aside">
+        {openSlide >= 0 && openSlide !== index && <section className="dc-round">
+          <div><strong>Идёт голосование</strong><span>Слайд {openSlide+1}</span></div>
+          <div><button className="dc-btn" onClick={()=>jump(openSlide)}>Вернуться к голосованию</button></div>
+        </section>}
         {round}
         <nav aria-label="Панель ведущего">
           <button aria-pressed={tab==="notes"} onClick={()=>setTab("notes")}><StickyNote/>Заметки</button>

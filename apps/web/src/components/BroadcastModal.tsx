@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { checkPresentation, type BroadcastInfo, type PublicPresentationConfig } from "@annual/shared";
 import { QRCodeSVG } from "qrcode.react";
-import { Check, Copy, ExternalLink, Monitor, Play, Radio, SlidersHorizontal, Square } from "lucide-react";
+import { BarChart3, Check, Copy, ExternalLink, Monitor, Play, Radio, SlidersHorizontal, Square } from "lucide-react";
 import { needsLocalViewer } from "../interactive/audienceLink";
 import { EditorDialog } from "../local/EditorDialog";
 import { PresentationCheck } from "../local/PresentationCheck";
@@ -229,6 +229,9 @@ export function BroadcastModal({
               <small>Зрителей при открытии · {info.audienceCount}</small>
             </div>
           )}
+          <a className="le-button" href={"/results/" + encodeURIComponent(deckId)} target="_blank" rel="noreferrer">
+            <BarChart3 /> Результаты <ExternalLink />
+          </a>
           <details className="le-air-team">
             <summary>{localViewer ? "Ссылки для этого устройства" : "Ссылки для команды"}</summary>
             <small>

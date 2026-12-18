@@ -176,3 +176,12 @@
 .dc-demo p {font-size:14px; line-height:1.4; margin:5px 0 0; color:var(--muted)}
 .dc-demo a {margin-top:14px; color:var(--violet)}
 .dc-demo a.dc-btn {width:100%; min-height:42px}
+.dc-ended {display:flex; align-items:center; justify-content:center; gap:12px; padding:6px 12px; background:var(--accent); font-size:14px}
+.dc-ended a {font-weight:600; color:var(--violet)}
+.dc-ended button {background:none; border:0}
+@media(max-width:420px) {
+  .dc-head {gap:6px}
+  .dc-head>.dc-invite svg:last-child {display:none}
+}
+.dc-queue {display:flex; gap:4px; margin-top:14px; flex-wrap:wrap}
+.dc-qa .dc-queue button {font-size:12px; padding:6px; flex:1; white-space:nowrap}

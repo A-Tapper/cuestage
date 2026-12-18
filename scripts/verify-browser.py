@@ -239,20 +239,64 @@ def check_team(browser, base, entry):
     guest.locator("#aud-name").fill("Алексей")
     click(guest, "Войти и участвовать")
     product.locator("button[data-layout=interactive]").first.click()
+    capture(product, "05-console")
     click(product, "Запустить раунд")
     guest.get_by_text("Ответить можно один раз.").wait_for()
     guest.locator(".aud-options button").nth(1).click()
     product.get_by_text("Ответов: 1", exact=True).first.wait_for()
+    product.keyboard.press("ArrowRight")
+    product.get_by_role("button", name="Вернуться к голосованию").wait_for()
+    capture(product, "05-ongoing")
+    click(product, "Вернуться к голосованию")
     click(product, "Закрыть приём")
     click(product, "Показать итоги")
     guest.get_by_text("Ваш ответ верный").wait_for()
     guest.get_by_text("Вы на 1-м месте").wait_for()
     assert guest.evaluate("document.documentElement.scrollWidth <= innerWidth")
     stage.get_by_text("100%", exact=True).first.wait_for()
+    guest.locator("nav button").nth(1).click()
+    guest.locator("textarea").fill("Как менялось число регистраций за неделю?")
+    click(guest, "Отправить вопрос")
+    guest.get_by_text("Вопрос отправлен").wait_for()
+    product.locator(".dc-aside nav button").nth(1).click()
+    click(product, "На экран")
+    stage.set_viewport_size({"width": 1280, "height": 720})
+    # Both the 16:9 projection and the presenter preview must keep all answers visible.
+    for page, root in [(stage, ".show-page"), (product, ".dc-screen")]:
+        page.locator(root + " .show-question").wait_for()
+        page.wait_for_function("""selector => {
+          const host = document.querySelector(selector);
+          const bounds = host.getBoundingClientRect();
+          const question = host.querySelector('.show-question')?.getBoundingClientRect();
+          const answers = Array.from(host.querySelectorAll('.live-answer'));
+          const inside = r => r.width > 0 && r.height > 0 && r.top >= bounds.top - 1 &&
+            r.bottom <= bounds.bottom + 1 && r.left >= bounds.left - 1 && r.right <= bounds.right + 1;
+          return question && inside(question) && answers.length === 3 && answers.every(answer => {
+            const r = answer.getBoundingClientRect();
+            return inside(r) && (r.bottom <= question.top || r.top >= question.bottom ||
+              r.right <= question.left || r.left >= question.right);
+          });
+        }""", arg=root, timeout=5000)
+    capture(stage, "05-stage")
+    capture(product, "05-preview")
+    click(product, "Убрать вопрос")
+    stage.locator(".show-question").wait_for(state="hidden")
+    product.set_viewport_size({"width": 1024, "height": 680})
+    product.get_by_title("Отметить отвеченным").click()
+    click(product, "Отвечено 1")
+    capture(product, "05-moderation")
+    product.get_by_title("Скрыть вопрос").click()
+    click(product, "Скрыто 1")
+    guest.locator("article").first.wait_for(state="hidden")
+    product.set_viewport_size({"width": 1440, "height": 900})
     click(product, "Остановить вещание")
     product.locator("dialog").get_by_role("button", name="Остановить вещание").click()
     product.get_by_role("button", name="Начать вещание").wait_for()
     guest.locator(".aud-gate").wait_for()
+    report_link = product.get_by_role("link", name="Посмотреть результаты")
+    report_link.wait_for()
+    assert report_link.get_attribute("href") == "/results/" + deck_id
+    capture(product, "05-finished")
 
     product.goto(base + "/studio", wait_until="networkidle")
     more = product.get_by_role("button", name="Ещё · Итоги регистрации")
