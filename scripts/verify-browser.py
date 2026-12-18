@@ -20,6 +20,8 @@ def onboard(page):
     click(page, "Собрать слайды")
     click(page, "Выбрать оформление")
     page.locator(".cw-designs button").nth(2).click()
+    page.locator(".cw-designs button[aria-pressed=true]").filter(has_text="Big Bets").wait_for()
+    capture(page, "00-welcome" if page.viewport_size["width"] > 600 else "00-welcome-mobile")
     click(page, "К показу")
     page.get_by_role("button", name="Начать показ").wait_for()
     page.reload()
@@ -44,7 +46,8 @@ def create_page(browser, mobile=False):
 def capture(page, name):
     # Only test accounts and synthetic projects. Never capture the token or invitation dialogs.
     directory = os.getenv("CUESTAGE_QA_DIR")
-    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), name
+    page.locator("body").wait_for()
+    assert page.locator("html").evaluate("(el) => el.scrollWidth <= innerWidth"), name
     if directory:
         target = Path(directory)
         target.mkdir(parents=True, exist_ok=True)
@@ -53,9 +56,9 @@ def capture(page, name):
 
 def check_agent(page, base):
     page.goto(base + "/", wait_until="networkidle")
-    capture(page, "01-home")
     first = page.get_by_role("link", name="Начать с агентом")
     first.wait_for()
+    capture(page, "01-home")
     assert first.bounding_box()["y"] < page.viewport_size["height"]
     first.click()
     page.wait_for_url(base + "/agent")
@@ -72,8 +75,9 @@ def check_agent(page, base):
     page.locator(".le-name").wait_for()
     page.set_viewport_size({"width": 354, "height": 740})
     page.goto(base + "/", wait_until="networkidle")
+    first.wait_for()
     capture(page, "01-home-mobile")
-    page.get_by_role("link", name="Начать с агентом").click()
+    first.click()
     page.wait_for_url(base + "/agent")
     page.get_by_role("heading", name="Подключить агента").wait_for()
     capture(page, "02-agent-mobile")
@@ -135,10 +139,56 @@ def check_import(page, base):
         page.set_viewport_size({"width": 1440, "height": 900})
 
 
+def check_admin(owner, member, base):
+    member.goto(base + "/agent")
+    click(member, "Studio через MCP")
+    click(member, "Создать ключ")
+    member.locator("dialog").wait_for()
+    click(member, "Готово")
+    owner.reload()
+    owner.get_by_text("Действует", exact=True).first.wait_for()
+    capture(owner, "07-admin")
+    owner.set_viewport_size({"width": 354, "height": 740})
+    for role, status in [("admin", 200), ("member", 403)]:
+        click(owner, "Управлять")
+        owner.locator("dialog select").select_option(role)
+        if role == "admin":
+            capture(owner, "07-role")
+        click(owner, "Подтвердить смену роли")
+        owner.locator("dialog").wait_for(state="hidden")
+        assert member.request.get(base + "/api/admin/users").status == status
+
+    click(owner, "Управлять")
+    click(owner, "Отозвать ключ MCP")
+    capture(owner, "07-revoke")
+    click(owner, "Подтвердить отзыв ключа")
+    owner.locator("dialog").wait_for(state="hidden")
+    session = member.request.get(base + "/api/auth/session").json()["user"]
+    assert session and not session["hasMcpToken"]
+    owner.set_viewport_size({"width": 1440, "height": 900})
+    click(owner, "Оформление")
+    click(owner, "Добавить макет")
+    owner.locator("input[name=name]").fill("Итоги квартала")
+    owner.locator("input[name=description]").fill("Сравнение результатов продуктовых команд")
+    owner.locator("select[name=layout]").select_option("tiles")
+    capture(owner, "07-preview")
+    click(owner, "Сохранить для команды")
+    click(owner, "Изменить макет «Итоги квартала»")
+    owner.locator("input[name=name]").fill("Рост регистраций")
+    owner.locator("select[name=layout]").select_option("statement")
+    click(owner, "Сохранить для команды")
+    owner.locator(".ts-edit").filter(has_text="Рост регистраций").wait_for()
+    capture(owner, "07-designs")
+    presets = member.request.get(base + "/api/design-packs").json()["presets"]
+    assert any(p["name"] == "Рост регистраций" and p["layout"] == "statement" for p in presets)
+    owner.goto(base + "/admin")
+
+
 def check_team(browser, base, entry):
     owner = create_page(browser)
     owner.goto(entry.as_uri(), wait_until="commit")
-    owner.locator("input[name=login]").wait_for()
+    owner.wait_for_url(base + "/#bootstrap=*", wait_until="domcontentloaded")
+    owner.locator("input[name=login]").wait_for(timeout=20000)
     owner.wait_for_load_state("networkidle")
     owner.locator("input[name=login]").fill("owner")
     owner.locator("input[name=displayName]").fill("Демо")
@@ -167,6 +217,8 @@ def check_team(browser, base, entry):
     member.goto(base + "/admin")
     member.wait_for_url(base + "/")
     assert member.get_by_role("button", name="Пригласить").count() == 0
+
+    check_admin(owner, member, base)
 
     # Use an ordinary member account to present and a fresh context to join.
     product = create_page(browser)
@@ -212,6 +264,7 @@ def check_team(browser, base, entry):
         assert slide["design"] == "bets" and not slide.get("speakerNotes") and "comment" not in slide
 
     assert owner.request.get(deck_api).status == 403
+    capture(product, "04-project")
     click(product, "Вещание")
     product.get_by_role("button", name="Начать вещание").wait_for()
     # A QR pointing a phone to its own 127.0.0.1 is unusable.
@@ -373,7 +426,7 @@ def main():
         finally:
             server.terminate()
             server.wait(timeout=10)
-    print("PASS: owner, member, mandatory demo, private draft, live quiz, audience, stage, revocation")
+    print("PASS: roles, MCP keys, layouts, mandatory demo, agent, editor, Studio, quiz, audience, stage, results, revocation")
 
 
 if __name__ == "__main__":

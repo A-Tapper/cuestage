@@ -1,0 +1,48 @@
+import { useState } from "react";
+import type { TeamUser } from "./api";
+import type { useTeamSettings } from "./useTeamSettings";
+
+type Settings = ReturnType<typeof useTeamSettings>;
+const date = (value:number) => new Date(value).toLocaleString("ru", {dateStyle:"medium",timeStyle:"short"});
+
+export function MemberAccess({s,person,close}:{s:Settings;person:TeamUser;close():void}) {
+  const [role,setRole] = useState(person.role);
+  const [revoke,setRevoke] = useState(false);
+  const changed = role !== person.role;
+  const pending = person.pending && person.active;
+  return <>
+    <p><strong>{person.displayName}</strong> · @{person.login}</p>
+    <dl className="ts-summary">
+      <dt>Доступ</dt><dd>{!person.active ? "Закрыт" : !pending ? "Открыт" :
+        !person.inviteExpiresAt ? "Нужна новая ссылка" : person.inviteExpiresAt <= Date.now() ? "Ссылка истекла" :
+        "Ссылка до " + date(person.inviteExpiresAt)}</dd>
+      <dt>Вводное демо</dt><dd>{person.onboarding.complete ? "Пройдено" : "Пройдено шагов " + person.onboarding.completedSteps.length + " из 3"}</dd>
+      <dt>Ключ MCP</dt><dd>{person.hasMcpToken ? person.mcpTokenCreatedAt ? "Создан " + date(person.mcpTokenCreatedAt) : "Действует" : "Нет ключа"}</dd>
+      <dt>Запрос по ключу</dt><dd>{person.mcpLastUsedAt ? date(person.mcpLastUsedAt) : "Запросов не было"}</dd>
+    </dl>
+    {person.hasMcpToken && <button className="ts-text ts-danger" disabled={s.busy || changed || revoke}
+      onClick={() => setRevoke(true)}>Отозвать ключ MCP</button>}
+    {revoke ? <p>Все агенты с этим ключом потеряют подключение. Вход по паролю останется доступен. Вернуть ключ нельзя.</p> :
+      <>
+        <label>Роль<select value={role} disabled={s.busy || !person.active}
+          onChange={e => setRole(e.target.value as TeamUser["role"])}>
+          <option value="member">Участник</option><option value="admin">Администратор</option>
+        </select></label>
+        <p>{!person.active ? "Чтобы изменить роль, сначала верните доступ." : role === "admin" ?
+          "Администратор может управлять доступом коллег, стилями и общими макетами." :
+          "Участник создаёт презентации и проводит показы без доступа к управлению командой."}</p>
+        {changed && <p>{pending ? "Прежняя ссылка перестанет работать. После смены роли создайте новую." :
+          "Новые права отобразятся у коллеги после обновления страницы."}</p>}
+      </>}
+    {s.error && <p role="alert">{s.error}</p>}
+    {revoke || changed ? <button className={"ts-btn " + (revoke ? "ts-destructive" : "ts-primary")} disabled={s.busy}
+      onClick={async () => {
+        if (await (revoke ? s.revokeMemberKey(person.login) : s.changeRole(person.login,role))) close();
+      }}>{revoke ? "Подтвердить отзыв ключа" : "Подтвердить смену роли"}</button> :
+      pending && (!person.inviteExpiresAt || person.inviteExpiresAt <= Date.now()) &&
+      <button className="ts-btn ts-primary" disabled={s.busy} onClick={async () => {
+        if (await s.renew(person.login)) close();
+      }}>Создать ссылку</button>}
+    <button className="ts-text" disabled={s.busy} onClick={close}>{revoke || changed ? "Отмена" : "Готово"}</button>
+  </>;
+}

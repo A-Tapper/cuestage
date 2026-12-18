@@ -215,6 +215,19 @@ try {
 
   const memberSpec = { login: "Maker", displayName: "Участник", role: "member" };
   const adminAuth = { cookie: adminCookie };
+  const change = (login, body, status = 200, auth = adminAuth) =>
+    api("/api/admin/users/" + login, status, { ...auth, method: "PATCH", body });
+  await change("owner", {active:false}, 409);
+  await change("owner", {role:"member"}, 409);
+  await change("owner", {role:"member",active:false}, 400);
+  const pending = await post("/api/admin/users", 200, {...memberSpec, login:"pending"}, adminAuth);
+  assert.equal((await change("pending", {role:"admin"})).data.user.inviteExpiresAt, null);
+  await post("/api/auth/accept",403,{token:pending.data.token,password});
+  const updated = await post("/api/admin/users/pending/invite",200,{},adminAuth);
+  await change("pending",{active:false});
+  await change("pending",{role:"member"},409);
+  await change("pending",{active:true});
+  await post("/api/auth/accept",403,{token:updated.data.token,password});
   const invitation = await post("/api/admin/users", 200, memberSpec, adminAuth);
   assert.ok(invitation.data.user.inviteExpiresAt > Date.now());
   const replacement = await post("/api/admin/users/maker/invite", 200, {}, adminAuth);
@@ -226,6 +239,21 @@ try {
   await post("/api/auth/mcp-token", 403, {}, memberAuth);
   await onboard(memberCookie);
   await api("/api/admin/users", 403, memberAuth);
+  await change("maker", {role:"admin"}, 403, memberAuth);
+  await change("maker", {role:"manager"}, 400);
+  await change("maker", {role:"admin"});
+  await api("/api/admin/users", 200, memberAuth);
+  await change("maker", {role:"member"});
+  await api("/api/admin/users", 403, memberAuth);
+  const transient = (await post("/api/auth/mcp-token",200,{},memberAuth)).data.token;
+  const revoke = "/api/admin/users/maker/mcp-token";
+  await api(revoke,403,{...memberAuth,method:"DELETE"});
+  await api(revoke,401,{bearer:transient,method:"DELETE"});
+  await api("/api/design-packs",200,{bearer:transient});
+  const keyless = (await api(revoke,200,{...adminAuth,method:"DELETE"})).data.user;
+  assert(!keyless.hasMcpToken && !keyless.mcpLastUsedAt && keyless.active);
+  await api("/api/design-packs",401,{bearer:transient});
+  await api("/api/studio/decks",200,memberAuth);
   const actorSocket = openSocket({ role: "studio", login: "owner" }, { Cookie: memberCookie });
   await once(actorSocket, "connect", { signal: AbortSignal.timeout(5000) });
   const old = (await post("/api/auth/mcp-token",200,{},memberAuth)).data.token;
@@ -263,6 +291,22 @@ try {
   const imported = await post(route, 200, upload, adminAuth);
   assert.equal(imported.data.presets[0].shared, true);
   await post(route, 409, upload, adminAuth);
+  const recipe = imported.data.presets[0];
+  const editPreset = (id, body, status = 200, auth = adminAuth) =>
+    api("/api/admin/design-presets/" + id, status, { ...auth, method:"PATCH", body });
+  const definition = { ...upload.presets[0], description:"Сравнение трёх независимых изменений" };
+  await editPreset(recipe.id, definition, 403, memberAuth);
+  await editPreset(recipe.id, definition, 401, {bearer:token});
+  await editPreset(personal.data.preset.id, definition, 404);
+  await editPreset(recipe.id, {...definition, script:"blocked"},400);
+  await editPreset(recipe.id, {...definition,name:" ОБЛОЖКА "},409);
+  const changed = (await editPreset(recipe.id, definition)).data.preset;
+  assert.equal(changed.id,recipe.id);
+  assert.equal(changed.description,definition.description);
+  assert(changed.shared && changed.packVersion && changed.updatedAt);
+  assert.equal((await api("/api/design-packs", 200, {bearer:token})).data.presets
+    .find(p => p.id === recipe.id).description, definition.description);
+
   const packed = process.argv.includes("--packed");
   if (packed) {
     for (const name of ["mcp", "brand", "skill"]) {

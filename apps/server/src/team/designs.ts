@@ -4,22 +4,17 @@ import type { FastifyInstance } from "fastify";
 import type { AppDatabase } from "../db/database.js";
 import { z } from "zod";
 
+const definition = z.object({
+  name: z.string().trim().min(1).max(80),
+  packId: z.string(),
+  layout: z.string(),
+  description: z.string().trim().max(256).optional(),
+}).strict();
+
 const upload = z
   .object({
     format: z.literal("cuestage-presets-1"),
-    presets: z
-      .array(
-        z
-          .object({
-            name: z.string().trim().min(1).max(80),
-            packId: z.string(),
-            layout: z.string(),
-            description: z.string().trim().max(256).optional(),
-          })
-          .strict(),
-      )
-      .min(1)
-      .max(50),
+    presets: z.array(definition).min(1).max(50),
   })
   .strict();
 
@@ -127,6 +122,29 @@ export class DesignRegistry {
       return { presets: additions };
     });
 
+    app.patch<{ Params: { id: string } }>("/api/admin/design-presets/:id", { bodyLimit: 4096 }, async (req, reply) => {
+      const parsed = definition.safeParse(req.body);
+      if (!parsed.success) return reply.code(400).send({ error: "Укажите название, стиль и макет из каталога" });
+      const existing = this.presets("");
+      const index = existing.findIndex(p => p.id === req.params.id);
+      if (index < 0) return reply.code(404).send({ error: "Общий макет не найден" });
+      const item = parsed.data;
+      const pack = DESIGN_PACKS.find(p => p.id === item.packId && this.enabledPackIds().includes(p.id));
+      if (!pack?.layouts.some(l => l.id === item.layout)) {
+        return reply.code(400).send({ error: "Неизвестный макет или отключённый стиль" });
+      }
+      if (existing.some((p, i) => i !== index && p.name.toLowerCase() === item.name.toLowerCase())) {
+        return reply.code(409).send({ error: "В каталоге уже есть макет с таким названием" });
+      }
+      const preset: Preset = {
+        ...item, id: req.params.id, shared: true,
+        packId: pack.id, packVersion: pack.version, updatedAt: new Date().toISOString()
+      };
+      existing[index] = preset;
+      this.db.setKv("team:presets:", existing);
+      return { preset };
+    });
+
     app.post("/api/design-presets", { bodyLimit: 4096 }, async (req, reply) => {
       const { name, packId, layout, shared } = (req.body ?? {}) as Record<string, unknown>;
       const pack = DESIGN_PACKS.find(
@@ -144,7 +162,10 @@ export class DesignRegistry {
       }
       const key = shared === true ? "" : req.teamUser!.login;
       const presets = this.presets(key);
-      if (presets.length >= 50) return reply.code(409).send({ error: "Сохранено 50 личных пресетов" });
+      if (presets.length >= 50) return reply.code(409).send({ error: "В каталоге может быть до 50 макетов" });
+      if (shared === true && presets.some(p => p.name.toLowerCase() === cleanName.toLowerCase())) {
+        return reply.code(409).send({ error: "В каталоге уже есть макет с таким названием" });
+      }
       const preset = {
         id: randomUUID(),
         name: cleanName,
