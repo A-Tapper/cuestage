@@ -16,6 +16,7 @@ export function AudienceView() {
   const setAudienceName = usePresentationStore(s => s.setAudienceName);
   const [question, setQuestion] = useState<{text:string; topic:string|null}>({text:"", topic:null});
   const [tab, setTab] = useState<"interactive" | "qa">("interactive");
+  const [joinedDeck, setJoinedDeck] = useState("");
   const [editingName, setEditingName] = useState(false);
   const [draft, setDraft] = useState(audienceName);
   const {phase:status, retry, deck, snapshot, notice:lastNotice, ready} = useRoom({role:"audience", deckId, name:audienceName});
@@ -29,6 +30,25 @@ export function AudienceView() {
     setEditingName(false);
   }, [deckId]);
 
+  useEffect(() => {
+    if (ready && !joining && deckId) setJoinedDeck(deckId);
+  }, [ready, joining, deckId]);
+
+  const interactive = snapshot?.interactive;
+  const activeId = interactive?.activeQuizId || interactive?.activePollId;
+  const round = activeId && (interactive?.quizzes[activeId] ?? interactive?.polls[activeId]);
+  const hasOpen = !!round && round.phase === "open";
+  const results = !!round && round.phase === "revealed" &&
+    deck?.slides[snapshot?.currentSlideIndex ?? 0]?.layout === "interactive";
+  const ended = status === "waiting" && joinedDeck === deckId;
+  function selectTab(next:typeof tab) {
+    setTab(next);
+    window.scrollTo(0,0);
+  }
+  useEffect(() => {
+    if (hasOpen && tab === "interactive" && !editingName) window.scrollTo(0,0);
+  }, [activeId, hasOpen, tab, editingName]);
+
   if (!deckId) return <Navigate to="/studio" replace />;
 
   const nameForm = <form className="aud-form" onSubmit={e => {
@@ -41,7 +61,7 @@ export function AudienceView() {
     <label htmlFor="aud-name">Ваше имя</label>
     <input id="aud-name" autoComplete="name" maxLength={40} value={draft} placeholder="Имя и фамилия"
       onChange={e => setDraft(e.target.value)} />
-    <p>Так вас увидят в вопросах и рейтинге квиза.</p>
+    <p>{draft && clean.length < 2 ? "Введите хотя бы два символа." : "Так вас увидят в вопросах и рейтинге квиза."}</p>
     <button className="aud-primary" disabled={clean.length < 2 || status !== "ready"}>
       {joining ? "Войти и участвовать" : "Сохранить имя"}<ArrowRight size={19} />
     </button>
@@ -54,8 +74,8 @@ export function AudienceView() {
         <section className="aud-card">
           <div className="aud-art"><img alt="" src={artworkUrl("illus/rehearsal")} /></div>
           {failed ? <div role="status">
-            <h1>{status === "waiting" ? "Сейчас нет эфира" : "Соединение прервалось"}</h1>
-            <p>{status === "waiting" ? "Проверьте ссылку или уточните время начала у ведущего." : "Проверьте подключение к интернету. Принятые ответы сохранены."} Подключимся автоматически.</p>
+            <h1>{ended ? "Эфир завершён" : status === "waiting" ? "Сейчас нет эфира" : "Соединение прервалось"}</h1>
+            <p>{ended ? "Спасибо за участие! Если ведущий продолжит показ, оставьте эту страницу открытой." : status === "waiting" ? "Проверьте ссылку или уточните время начала у ведущего." : "Проверьте подключение к интернету. Принятые ответы сохранены."} Подключимся автоматически.</p>
             <button className="aud-primary" onClick={retry}><RefreshCw size={17}/>Подключиться снова</button>
           </div> : joining ? <>
             <div className="aud-kicker">Участие в эфире</div>
@@ -70,8 +90,6 @@ export function AudienceView() {
   const current = deck.slides[snapshot.currentSlideIndex];
   const product = deck.products.find(p => p.id === current?.productId);
   const live = snapshot.interactive;
-  const hasOpen = (live.activePollId && live.polls[live.activePollId]?.phase === "open") ||
-    (live.activeQuizId && live.quizzes[live.activeQuizId]?.phase === "open");
   const widget = renderActiveAudienceInteractive(deck, live, current);
   return <main className="audience">
     <div className="aud-shell">
@@ -88,15 +106,15 @@ export function AudienceView() {
         <p>{product?.name && product.name + " · "}Слайд {snapshot.currentSlideIndex + 1} из {deck.slides.length}</p>
       </header>
       <nav aria-label="Участие в эфире">
-        <button aria-pressed={tab === "interactive"} onClick={() => setTab("interactive")}>
-          <BarChart3 size={18} />{hasOpen ? "Голосование" : "Участие"}{hasOpen && <i aria-label="Идёт голосование" />}
+        <button aria-pressed={tab === "interactive"} onClick={() => selectTab("interactive")}>
+          <BarChart3 size={18} />{hasOpen ? "Голосование" : results ? "Итоги" : "Участие"}{hasOpen && <i aria-label="Идёт голосование" />}
         </button>
-        <button aria-pressed={tab === "qa"} onClick={() => setTab("qa")}>
+        <button aria-pressed={tab === "qa"} onClick={() => selectTab("qa")}>
           <MessageCircle size={18} />Вопросы {live.qa.filter(q => !q.hidden).length}
         </button>
       </nav>
-      {tab === "qa" && hasOpen && <button className="aud-now" onClick={() => setTab("interactive")}>
-        Идёт голосование <ArrowRight size={17}/>
+      {tab === "qa" && (hasOpen || results) && <button className="aud-now" onClick={() => selectTab("interactive")}>
+        {hasOpen ? "Идёт голосование" : "Посмотреть итоги"} <ArrowRight size={17}/>
       </button>}
       {lastNotice && <div className="aud-error" role="alert">{lastNotice.message}</div>}
       {/* Keep selections and unfinished questions when switching tabs. */}
@@ -105,7 +123,7 @@ export function AudienceView() {
           <img src={artworkUrl("illus/skill")} alt="" />
           <h2>Вы в зале</h2>
           <p>Когда ведущий откроет голосование, здесь появятся варианты ответа.</p>
-          <button className="aud-primary" onClick={() => setTab("qa")}>Задать вопрос</button>
+          <button className="aud-primary" onClick={() => selectTab("qa")}>Задать вопрос</button>
         </section>}
       </div>
       <div hidden={tab !== "qa"}>
