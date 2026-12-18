@@ -104,6 +104,14 @@ function StorySlide({ design, slide, stepIndex, story }: Props & {story: Story})
   const rows = quiz || (!!imageUrl && slide.designLayout !== "tiles") ||
     slide.designLayout === "list" || (slide.layout === "hero" && slide.designLayout !== "tiles") ||
     slide.layout === "timeline" || slide.layout === "showcase";
+  // A deliberate line break separates each label from its short comparison.
+  const lines = !rows && !imageUrl && !footer && slide.designLayout === "tiles" && items.length === 2 &&
+    items.every(item => !item.value && !item.detail)
+    ? items.map(item => item.title.split(/\r?\n/).map(line => line.trim()))
+    : null;
+  const pair = lines?.every(([label, value, ...rest]) =>
+    label && label.length <= 24 && value && value.length <= 12 && !rest.length
+  ) ? lines : null;
   const cols = rows ? 1 : items.length > 6 ? 4 : items.length > 4 ? 3 : items.length;
   const dense = items.length > 4 || (rows && items.length > 3) || (!!imageUrl && !rows);
   const active = spotlight && stepIndex > 0 && stepIndex <= items.length ? stepIndex - 1 : -1;
@@ -121,11 +129,13 @@ function StorySlide({ design, slide, stepIndex, story }: Props & {story: Story})
           const correct = reveal && i === quizCorrectIndex;
           const tag = item.tag || String(i + 1);
           return <div key={i} style={delay(i)} data-correct={correct || undefined}
-            className={"ho-item ho-up" + (correct || active === i ? " ho-on" : active !== -1 ? " ho-dim" : "")}>
+            className={"ho-item ho-up" + (pair ? " ho-pair" : "") + (correct || active === i ? " ho-on" : active !== -1 ? " ho-dim" : "")}>
             <span className={tag.length > 2 ? "ho-tag ho-long-tag" : "ho-tag"}>{tag}</span>
             <div className="ho-item-copy">
               {item.value && <strong>{item.value}</strong>}
-              <h3 style={item.title.length > 55 ? {fontSize: size(dense ? 29 : 34)} : undefined}>{item.title}</h3>
+              <h3 style={item.title.length > 55 ? {fontSize: size(dense ? 29 : 34)} : undefined}>
+                {pair ? <>{pair[i][0]}<span>{pair[i][1]}</span></> : item.title}
+              </h3>
               {item.detail && <p>{item.detail}</p>}
             </div>
             {correct && <Check aria-label="Правильный ответ" className="ho-check" strokeWidth={3} />}
@@ -157,6 +167,7 @@ function content(props: Props): ReactNode {
       return story({ ...slide.data, badge, lead: slide.data.subtitle, spotlight: slide.data.spotlightSteps !== false });
     case "anchor": {
       const d = slide.data;
+      const shortCaption = d.subtext && d.subtext.length <= 105 && !d.subtext.includes("\n");
       const length = Math.max(1, d.bigValue.length);
       const valueSize = Math.min(design === "brand" ? 370 : 300, (design === "juicy" ? 1540 : 2120) / length);
       return <div className="ho-metric">
@@ -167,7 +178,7 @@ function content(props: Props): ReactNode {
           <Heading text={d.headline} badge={d.eyebrow || badge}
             large={design === "juicy" && d.headline.length > 30 ? 78 : undefined} />
           <div className="ho-value ho-up" style={{fontSize: size(valueSize)}}>{d.bigValue || "—"}</div>
-          {d.subtext && <p className="ho-lead ho-up">{d.subtext}</p>}
+          {d.subtext && <p className="ho-lead ho-up" data-short={shortCaption || undefined}>{d.subtext}</p>}
         </div>
       </div>;
     }
