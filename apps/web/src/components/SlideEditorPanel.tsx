@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { activeOriginal, OriginalFields, originalValues } from "../local/OriginalPicker";
 import {ChartPaste} from "../local/ChartPaste";
 import {
@@ -18,7 +19,7 @@ import {
   type Slide,
   type ThemeId
 } from "@annual/shared";
-import { AlertTriangle, Plus, Trash2 } from "lucide-react";
+import { AlertTriangle, ImagePlus, Plus, Trash2 } from "lucide-react";
 import { ImageUploader } from "./ImageUploader";
 
 interface SlideEditorPanelProps {
@@ -46,6 +47,7 @@ export function SlideEditorPanel({
   onChangePoll,
   onChangeQuiz
 }: SlideEditorPanelProps) {
+  const [openBentoMedia, setOpenBentoMedia] = useState<Record<number, boolean>>({});
   const warnings = getSlideGuardrailWarnings(slide);
   const original = activeOriginal(slide);
   const uploadOriginalSlotImage = async (file: File): Promise<string> => {
@@ -249,51 +251,101 @@ export function SlideEditorPanel({
                   />
                 </div>
               </div>
-              <div className="flex items-center justify-between gap-2">
-                <label className="inline-flex items-center gap-2 text-xs text-slate-200 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={slide.data.spotlightSteps !== false}
-                    onChange={(e) =>
-                      onChangeSlide((s) =>
-                        s.layout === "bento"
-                          ? { ...s, data: { ...s.data, spotlightSteps: e.target.checked } }
-                          : s
-                      )
-                    }
-                  />
-                  <span>Пошаговый прожектор по карточкам (Spotlight)</span>
-                </label>
-                <div className="flex items-center gap-2">
-                  <span className="text-[11px] text-slate-400">Блоки ({slide.data.items.length}/8)</span>
-                  {slide.data.items.length < 8 && (
-                    <button
-                      type="button"
-                      onClick={() =>
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="inline-flex items-center gap-2 text-xs text-slate-200 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={slide.data.spotlightSteps !== false}
+                      onChange={(e) =>
                         onChangeSlide((s) =>
                           s.layout === "bento"
                             ? {
                                 ...s,
                                 data: {
                                   ...s.data,
-                                  items: [
-                                    ...s.data.items,
-                                    { tag: `0${s.data.items.length + 1}`, title: "Новая карточка", value: "100%", detail: "Описание" }
-                                  ]
+                                  spotlightSteps: e.target.checked,
+                                  revealImagesOnFocus: e.target.checked ? s.data.revealImagesOnFocus : false
                                 }
                               }
                             : s
                         )
                       }
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-amber-500/15 border border-amber-400/40 text-amber-200 hover:bg-amber-500/25"
-                    >
-                      <Plus className="w-3 h-3" /> Добавить блок
-                    </button>
+                    />
+                    <span>Пошаговый прожектор по карточкам (Spotlight)</span>
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <span className="text-[11px] text-slate-400">Блоки ({slide.data.items.length}/8)</span>
+                    {slide.data.items.length < 8 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onChangeSlide((s) =>
+                            s.layout === "bento"
+                              ? {
+                                  ...s,
+                                  data: {
+                                    ...s.data,
+                                    items: [
+                                      ...s.data.items,
+                                      { tag: `0${s.data.items.length + 1}`, title: "Новая карточка", value: "100%", detail: "Описание" }
+                                    ]
+                                  }
+                                }
+                              : s
+                          )
+                        }
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-amber-500/15 border border-amber-400/40 text-amber-200 hover:bg-amber-500/25"
+                      >
+                        <Plus className="w-3 h-3" /> Добавить блок
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 pl-1">
+                  <label className="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(slide.data.revealImagesOnFocus)}
+                      onChange={(e) =>
+                        onChangeSlide((s) =>
+                          s.layout === "bento"
+                            ? {
+                                ...s,
+                                data: {
+                                  ...s.data,
+                                  spotlightSteps: e.target.checked ? true : s.data.spotlightSteps,
+                                  revealImagesOnFocus: e.target.checked
+                                }
+                              }
+                            : s
+                        )
+                      }
+                    />
+                    <span>Показывать картинки только при выделении (по шагам)</span>
+                  </label>
+                  {slide.data.revealImagesOnFocus && (
+                    <label className="inline-flex items-center gap-2 text-xs text-amber-200 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={slide.data.revealAllAtEnd !== false}
+                        onChange={(e) =>
+                          onChangeSlide((s) =>
+                            s.layout === "bento"
+                              ? { ...s, data: { ...s.data, revealAllAtEnd: e.target.checked } }
+                              : s
+                          )
+                        }
+                      />
+                      <span>В конце показать всю сетку с картинками</span>
+                    </label>
                   )}
                 </div>
               </div>
-              <div className="grid grid-cols-2 gap-2.5">
-                {slide.data.items.map((item, idx) => (
+              <div className="space-y-2.5">
+                {slide.data.items.map((item, idx) => {
+                  const mediaOpen = Boolean(item.imageUrl) || Boolean(openBentoMedia[idx]);
+                  return (
                   <div key={idx} className="aurora-card-subtle p-2.5 space-y-1.5 relative">
                     <div className="flex items-center gap-1.5">
                       <input
@@ -324,6 +376,18 @@ export function SlideEditorPanel({
                         }
                         className="flex-1 rounded bg-white/5 border border-white/15 px-2 py-1 text-[11px] font-bold text-white"
                       />
+                      <button
+                        type="button"
+                        onClick={() => setOpenBentoMedia((prev) => ({ ...prev, [idx]: !mediaOpen }))}
+                        className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium border transition ${
+                          mediaOpen
+                            ? "bg-amber-500/20 border-amber-400/40 text-amber-200"
+                            : "bg-white/5 border-white/15 text-slate-300 hover:text-white"
+                        }`}
+                      >
+                        <ImagePlus className="w-3 h-3" />
+                        <span>{item.imageUrl ? "Картинка" : "+ Картинка / GIF"}</span>
+                      </button>
                       {slide.data.items.length > 1 && (
                         <button
                           type="button"
@@ -368,8 +432,43 @@ export function SlideEditorPanel({
                       }
                       className="w-full rounded bg-white/5 border border-white/15 px-2 py-1 text-[11px] text-slate-300"
                     />
+                    {mediaOpen && (
+                      <div className="pt-1.5 border-t border-white/10">
+                        <ImageUploader
+                          label={`Картинка / GIF для плашки #${idx + 1} (опционально)`}
+                          imageUrl={item.imageUrl}
+                          imageFit={item.imageFit ?? "contain"}
+                          showFitToggle
+                          authHeaders={authHeaders}
+                          onChangeUrl={(url) => {
+                            if (!url) {
+                              setOpenBentoMedia((prev) => ({ ...prev, [idx]: false }));
+                            }
+                            onChangeSlide((s) => {
+                              if (s.layout !== "bento") return s;
+                              const items = [...s.data.items];
+                              items[idx] = {
+                                ...items[idx],
+                                imageUrl: url,
+                                imageFit: url ? (items[idx].imageFit ?? "contain") : undefined
+                              };
+                              return { ...s, data: { ...s.data, items } };
+                            });
+                          }}
+                          onChangeFit={(fit) =>
+                            onChangeSlide((s) => {
+                              if (s.layout !== "bento") return s;
+                              const items = [...s.data.items];
+                              items[idx] = { ...items[idx], imageFit: fit };
+                              return { ...s, data: { ...s.data, items } };
+                            })
+                          }
+                        />
+                      </div>
+                    )}
                   </div>
-                ))}
+                  );
+                })}
               </div>
             </>
           )}

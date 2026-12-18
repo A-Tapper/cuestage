@@ -95,7 +95,7 @@ const AI_GUIDE_CORE = `# CueStage — Руководство по дизайну
 - \`anchor\`: \`{ "eyebrow"?: string, "bigValue": string, "headline": string, "subtext"?: string }\`
 - \`chapter\`: \`{ "milestone": string, "statusLabel"?: string, "imageUrl"?: string }\`
 - \`hero\`: \`{ "badge": string, "headline": string, "lead": string, "highlights": string[], "imageUrl"?: string, "templateValues"?: Record<string, string> }\`
-- \`bento\`: \`{ "headline": string, "subtitle"?: string, "items": [{ "tag"?: string, "title": string, "value"?: string, "detail": string }] }\`
+- \`bento\`: \`{ "headline": string, "subtitle"?: string, "spotlightSteps"?: boolean, "revealImagesOnFocus"?: boolean, "revealAllAtEnd"?: boolean, "items": [{ "tag"?: string, "title": string, "value"?: string, "detail": string, "imageUrl"?: string, "imageFit"?: "contain"|"cover"|"fill" }] }\`
 - \`kpi\`: \`{ "headline": string, "metrics": [{ "value": string, "label": string, "delta": string }], "summaryText"?: string, "quarters"?: [{ "label": string, "value": number }] }\`
 - \`media\`: \`{ "headline": string, "caption"?: string, "tag"?: string, "imageUrl": string }\`
 - \`showcase\`: \`{ "headline": string, "features": string[], "impact"?: string, "imageUrl"?: string }\`

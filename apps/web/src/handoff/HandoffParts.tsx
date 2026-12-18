@@ -67,6 +67,8 @@ export type Story = {
   imageUrl?: string;
   imageFit?: ImageFitMode;
   spotlight?: boolean;
+  revealImagesOnFocus?: boolean;
+  revealAllAtEnd?: boolean;
   quizCorrectIndex?: number | null;
   footer?: string;
 };

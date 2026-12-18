@@ -54,12 +54,16 @@ export interface BentoItem {
   title: string;
   value?: string;
   detail: string;
+  imageUrl?: string;
+  imageFit?: ImageFitMode;
 }
 
 export interface BentoData {
   headline: string;
   subtitle?: string;
   spotlightSteps?: boolean;
+  revealImagesOnFocus?: boolean;
+  revealAllAtEnd?: boolean;
   items: BentoItem[];
 }
 

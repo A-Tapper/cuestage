@@ -208,6 +208,51 @@ try {
   assert.equal((await req(usedUploadUrl)).status, 404);
   assert.equal((await req(usedUploadUrl, { cookie: memberCookie })).status, 200);
 
+  // 5b. Bento card image upload ACL + getSlideMaxStep reveal-on-focus checks
+  const { getSlideMaxStep } = await import("../packages/shared/dist/index.js");
+  const upBento = await req("/api/uploads", {
+    method: "POST",
+    cookie: memberCookie,
+    body: { filename: "bento-card.png", mimeType: "image/png", dataBase64: PNG_1X1_B64 }
+  });
+  assert.equal(upBento.status, 200);
+  const bentoUrl = upBento.json.url;
+  const bentoAdded = await req(`/api/studio/decks/${deckId}/slides`, {
+    method: "POST",
+    cookie: memberCookie,
+    body: {
+      productId: null,
+      slides: [
+        {
+          layout: "bento",
+          speakerNotes: "Bento с картинкой",
+          data: {
+            headline: "Флоу в Bento",
+            spotlightSteps: true,
+            revealImagesOnFocus: true,
+            revealAllAtEnd: true,
+            items: [
+              { tag: "01", title: "Шаг 1", detail: "Первый", imageUrl: bentoUrl, imageFit: "contain" },
+              { tag: "02", title: "Шаг 2", detail: "Второй" }
+            ]
+          }
+        }
+      ]
+    }
+  });
+  assert.equal(bentoAdded.status, 200);
+  const bentoSlide = bentoAdded.json.slides[0];
+  assert.equal(getSlideMaxStep(bentoSlide), 3); // 2 items + final revealAllAtEnd step
+  assert.equal(getSlideMaxStep({ ...bentoSlide, data: { ...bentoSlide.data, revealAllAtEnd: false } }), 2);
+  assert.equal(getSlideMaxStep({ ...bentoSlide, data: { ...bentoSlide.data, revealImagesOnFocus: false } }), 2);
+  assert.equal(getSlideMaxStep({ ...bentoSlide, data: { ...bentoSlide.data, spotlightSteps: false } }), 0);
+
+  assert.equal((await req(bentoUrl)).status, 404);
+  assert.equal((await req(`/api/studio/decks/${deckId}/broadcast/start`, { method: "POST", cookie: memberCookie })).status, 200);
+  assert.equal((await req(bentoUrl)).status, 200);
+  assert.equal((await req(`/api/studio/decks/${deckId}/broadcast/stop`, { method: "POST", cookie: memberCookie })).status, 200);
+  assert.equal((await req(bentoUrl)).status, 404);
+
   // 6. Interactive REST endpoint (poll, multi-quiz, quiz-results)
   const pollRes = await req(`/api/studio/decks/${deckId}/interactive`, {
     method: "POST",
@@ -262,7 +307,7 @@ try {
     "--min-age-hours", "0"
   ]);
   const dryJson = JSON.parse(dry.stdout.trim());
-  assert.equal(dryJson.referencedFiles, 1);
+  assert.equal(dryJson.referencedFiles, 2);
   assert.equal(dryJson.orphanFiles, 1);
   assert.equal(dryJson.deletedFiles, 0);
 

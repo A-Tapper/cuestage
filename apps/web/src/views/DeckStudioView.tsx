@@ -958,6 +958,7 @@ export function DeckStudioView() {
   }));
 
   const maxStep = getSlideMaxStep(selectedSlide);
+  const clampedPreviewStep = Math.min(previewStep, maxStep);
   const otherCollaborators: { socketId: string; login: string; color: string; activeSlideId: string | null }[] = [];
 
   const switchPanel = (showOutline: boolean) => {
@@ -2133,14 +2134,14 @@ export function DeckStudioView() {
               deck={draft}
               snapshot={previewSnapshot}
               overrideSlide={selectedSlide}
-              overrideStepIndex={previewStep}
+              overrideStepIndex={clampedPreviewStep}
               enableCurtain={false}
             >
               <SlideRenderer
                 deck={draft}
                 snapshot={previewSnapshot}
                 overrideSlide={selectedSlide}
-                overrideStepIndex={previewStep}
+                overrideStepIndex={clampedPreviewStep}
                 animate={false}
                 canvasInteractive={selectedSlide?.layout === "canvas" && !selectedSlide.data.fullBleed}
                 selectedCanvasElementId={selectedCanvasElementId}
@@ -2155,21 +2156,28 @@ export function DeckStudioView() {
               <span className="text-xs font-semibold text-amber-300">
                 Шаги показа
               </span>
-              <div className="flex items-center gap-1.5">
-                {Array.from({ length: maxStep + 1 }, (_, i) => (
-                  <button
-                    key={i}
-                    type="button"
-                    onClick={() => setPreviewStep(i)}
-                    className={`px-3 py-1 rounded-lg text-xs font-bold transition ${
-                      previewStep === i
-                        ? "aurora-accent-gradient text-slate-950"
-                        : "bg-white/5 border border-white/15 text-slate-300 hover:text-white"
-                    }`}
-                  >
-                    {i === 0 ? "Обзор" : `Шаг ${i}`}
-                  </button>
-                ))}
+              <div className="flex flex-wrap items-center gap-1.5">
+                {Array.from({ length: maxStep + 1 }, (_, i) => {
+                  const isFinalBentoReveal =
+                    selectedSlide?.layout === "bento" &&
+                    Boolean(selectedSlide.data.revealImagesOnFocus) &&
+                    selectedSlide.data.revealAllAtEnd !== false &&
+                    i === selectedSlide.data.items.length + 1;
+                  return (
+                    <button
+                      key={i}
+                      type="button"
+                      onClick={() => setPreviewStep(i)}
+                      className={`px-3 py-1 rounded-lg text-xs font-bold transition ${
+                        clampedPreviewStep === i
+                          ? "aurora-accent-gradient text-slate-950"
+                          : "bg-white/5 border border-white/15 text-slate-300 hover:text-white"
+                      }`}
+                    >
+                      {i === 0 ? "Обзор" : isFinalBentoReveal ? "Вся картинка" : `Шаг ${i}`}
+                    </button>
+                  );
+                })}
               </div>
             </div>
           )}

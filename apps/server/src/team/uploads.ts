@@ -25,6 +25,8 @@ function mediaUrls(slide: Slide): unknown[] {
       return slide.data.mode === "image" || slide.data.mode === "video" ? [slide.data.mediaUrl] : [];
     case "gallery":
       return Array.isArray(slide.data.items) ? slide.data.items.map(item => item?.url) : [];
+    case "bento":
+      return Array.isArray(slide.data.items) ? slide.data.items.map(item => item?.imageUrl) : [];
     case "canvas":
       return [slide.data.backgroundImageUrl, ...(Array.isArray(slide.data.elements)
         ? slide.data.elements.filter(el => el?.type === "image").map(el => el.imageUrl)

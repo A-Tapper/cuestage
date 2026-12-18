@@ -37,7 +37,14 @@ function content(props: Props): ReactNode {
       return story({ ...d, badge: d.badge || badge, items, spotlight: !quiz && d.progressiveSteps });
     }
     case "bento":
-      return story({ ...slide.data, badge, lead: slide.data.subtitle, spotlight: slide.data.spotlightSteps !== false });
+      return story({
+        ...slide.data,
+        badge,
+        lead: slide.data.subtitle,
+        spotlight: slide.data.spotlightSteps !== false,
+        revealImagesOnFocus: slide.data.revealImagesOnFocus,
+        revealAllAtEnd: slide.data.revealAllAtEnd
+      });
     case "anchor":
       return <Metric slide={slide} design={design} badge={badge} />;
     case "chart":

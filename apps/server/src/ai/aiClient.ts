@@ -645,16 +645,34 @@ function sanitizeNativeSlide(
   }
 
   if (layout === "bento" && Array.isArray(rawData.items) && rawData.items.length > 0) {
-    const items = rawData.items.slice(0, 6).map((it: any, i: number) => ({
-      tag: clampStr(it?.tag, `0${i + 1}`, 24),
-      title: clampStr(it?.title, `Блок ${i + 1}`, 90),
-      value: clampStr(it?.value, "", 40) || undefined,
-      detail: clampStr(it?.detail, "", 220)
-    }));
+    const items = rawData.items.slice(0, 8).map((it: any, i: number) => {
+      const imageUrl = it?.imageUrl
+        ? pickSafeImageUrl(it.imageUrl, { allowedImageUrls: opts?.allowedImageUrls })
+        : undefined;
+      const rawFit = it?.imageFit;
+      const imageFit: "contain" | "cover" | "fill" | undefined = imageUrl
+        ? rawFit === "cover" || rawFit === "fill" || rawFit === "contain"
+          ? rawFit
+          : "contain"
+        : undefined;
+      return {
+        tag: clampStr(it?.tag, `0${i + 1}`, 24),
+        title: clampStr(it?.title, `Блок ${i + 1}`, 90),
+        value: clampStr(it?.value, "", 40) || undefined,
+        detail: clampStr(it?.detail, "", 220),
+        ...(imageUrl ? { imageUrl, imageFit } : {})
+      };
+    });
     const data: BentoData = {
       headline,
       subtitle: clampStr(rawData.subtitle, "", 180) || undefined,
-      spotlightSteps: true,
+      spotlightSteps: rawData.spotlightSteps === false ? false : true,
+      ...(typeof rawData.revealImagesOnFocus === "boolean"
+        ? { revealImagesOnFocus: rawData.revealImagesOnFocus }
+        : {}),
+      ...(typeof rawData.revealAllAtEnd === "boolean"
+        ? { revealAllAtEnd: rawData.revealAllAtEnd }
+        : {}),
       items
     };
     return { id, productId, layout: "bento", speakerNotes, data };
@@ -960,6 +978,23 @@ function mergeImprovedSlideData(currentSlide: Slide, nextData: Record<string, un
         ...origItem,
         caption: typeof updatedItem?.caption === "string" ? updatedItem.caption : origItem.caption,
         tag: typeof updatedItem?.tag === "string" ? updatedItem.tag : origItem.tag
+      };
+    });
+  }
+
+  // Ensure existing bento card images & fits are preserved when AI improves card copy
+  if (currentSlide.layout === "bento" && Array.isArray(prev.items) && Array.isArray(merged.items)) {
+    merged.items = (merged.items as any[]).map((updatedItem: any, idx: number) => {
+      const origItem = (prev.items as any[])[idx];
+      if (!origItem || typeof origItem !== "object") return updatedItem;
+      const itemImg =
+        typeof updatedItem?.imageUrl === "string" && updatedItem.imageUrl.trim()
+          ? updatedItem.imageUrl
+          : origItem.imageUrl;
+      const itemFit = updatedItem?.imageFit || origItem.imageFit;
+      return {
+        ...(updatedItem && typeof updatedItem === "object" ? updatedItem : origItem),
+        ...(itemImg ? { imageUrl: itemImg, imageFit: itemFit || "contain" } : {})
       };
     });
   }

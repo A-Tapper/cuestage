@@ -35,8 +35,11 @@ function useGridFit(story: Story, design: Props["design"], stepIndex: number) {
   return ref;
 }
 
-export function StorySlide({ design, slide, stepIndex, story, ordinal = 1 }: Props & {story: Story}) {
-  const { items, headline, badge, lead, imageUrl, imageFit, spotlight, quizCorrectIndex, footer } = story;
+export function StorySlide({ design, slide, stepIndex, story, ordinal = 1, showAllSteps }: Props & {story: Story}) {
+  const {
+    items, headline, badge, lead, imageUrl, imageFit,
+    spotlight, revealImagesOnFocus, revealAllAtEnd, quizCorrectIndex, footer
+  } = story;
   const grid = useGridFit(story, design, stepIndex);
   const quiz = quizCorrectIndex !== undefined;
   const count = items.length;
@@ -48,29 +51,33 @@ export function StorySlide({ design, slide, stepIndex, story, ordinal = 1 }: Pro
       poster={slide.designLayout === "poster"} statement={slide.designLayout === "statement"} />;
   }
 
+  const hasItemImages = items.some((it) => Boolean(it.imageUrl));
+  const hideUntilFocus = Boolean(revealImagesOnFocus) && hasItemImages && Boolean(spotlight);
+  const isFinalAll = hideUntilFocus && revealAllAtEnd !== false && stepIndex === count + 1;
+
   const rows = quiz || slide.designLayout === "list" || slide.layout === "timeline" || slide.layout === "showcase" ||
     (slide.designLayout !== "tiles" && (!!imageUrl || slide.layout === "hero"));
   const lines = items.map(item => item.title.split(/\r?\n/).map(line => line.trim()));
-  const pair = !rows && !imageUrl && count === 2 && items.every(({ value, detail }) => !value && !detail) &&
+  const pair = !rows && !imageUrl && !hasItemImages && count === 2 && items.every(({ value, detail }) => !value && !detail) &&
     lines.every(([label, value, ...rest]) => label && label.length <= 24 && value && value.length <= 12 && !rest.length);
   const brand = design === "brand";
   const juicy = design === "juicy";
   const sideArt = imageUrl || (quiz ? artworkUrl(juicy ? "illus/rehearsal" : "spot/question") : undefined);
-  const illustrated = juicy && rows && !sideArt && count <= agenda.length;
+  const illustrated = juicy && rows && !sideArt && !hasItemImages && count <= agenda.length;
   const split = brand && rows && !quiz && !footer && !sideArt && count <= 5 && headline.length <= 48 && (lead?.length ?? 0) <= 100;
   const banner = !rows && design === "bets" && count === 5 && !sideArt;
   const dense = count > 4 || (!rows && !!imageUrl) || (!!footer && !!lead);
-  const windows = juicy && !rows && !sideArt && !footer && count === 4 &&
+  const windows = juicy && !rows && !sideArt && !hasItemImages && !footer && count === 4 &&
     items.every((t, i) => !t.value && (!t.tag || t.tag === "0" + (i + 1)) && t.title.length <= 32 && t.detail.length <= 65);
-  const shortTiles = !rows && !pair && !windows && items.every(t => !t.value && !t.detail && t.title.length <= 65);
+  const shortTiles = !rows && !pair && !windows && !hasItemImages && items.every(t => !t.value && !t.detail && t.title.length <= 65);
   const cols = rows ? 1 : banner || count > 6 ? 4 : count === 5 ? 6 : count === 6 ? 3 : count;
   const tileHeight = windows ? 650 : shortTiles ? 450 : 560;
-  const active = spotlight && stepIndex > 0 && stepIndex <= count ? stepIndex - 1 : -1;
+  const active = spotlight && !isFinalAll && stepIndex > 0 && stepIndex <= count ? stepIndex - 1 : -1;
   const reveal = quiz && typeof quizCorrectIndex === "number" && stepIndex > 0;
   const focus = rows && !quiz && !brand && active === -1 ? (juicy ? 0 : count - 1) : -1;
 
   return <div className={"ho-content ho-story" + (quiz ? " ho-quiz" : "") + (dense ? " ho-dense" : "") +
-    (split ? " ho-plan" : "") + (pair ? " ho-combo" : "")}>
+    (hasItemImages ? " ho-has-media" : "") + (split ? " ho-plan" : "") + (pair ? " ho-combo" : "")}>
     <Heading text={headline} badge={badge} lead={lead} large={split ? 76 : undefined} />
     <div className="ho-main">
       <div ref={grid} className={rows ? "ho-rows" : "ho-tiles"} data-banner={banner || undefined}
@@ -83,6 +90,8 @@ export function StorySlide({ design, slide, stepIndex, story, ordinal = 1 }: Pro
           const tag = item.tag || String(i + 1);
           const on = correct || active === i;
           const arrow = rows && brand && !quiz && !item.tag;
+          const showItemImage =
+            Boolean(item.imageUrl) && (!hideUntilFocus || Boolean(showAllSteps) || active === i || isFinalAll);
           return <div key={i} style={delay(i)} data-correct={correct || undefined} data-focus={focus === i || undefined}
             className={"ho-item ho-up" + (pair ? " ho-pair" : "") + (on ? " ho-on" : active !== -1 ? " ho-dim" : "")}>
             {windows ? <div className="ho-window">
@@ -91,12 +100,22 @@ export function StorySlide({ design, slide, stepIndex, story, ordinal = 1 }: Pro
             </div> :
               arrow ? <ArrowRight className="ho-arrow" aria-hidden /> :
               <span className={tag.length > 2 ? "ho-tag ho-long-tag" : "ho-tag"}>{tag}</span>}
+            {!rows && showItemImage && item.imageUrl && (
+              <div className="ho-item-media ho-pop">
+                <img src={item.imageUrl} alt="" style={{ objectFit: item.imageFit ?? "contain" }} />
+              </div>
+            )}
             <div className="ho-item-copy">
               {item.value && <strong>{item.value}</strong>}
               <h3>{pair ? <>{lines[i][0]}<span style={{fontSize:"calc(" + Math.min(108, 1240 / lines[i][1].length) + " * var(--em))"}}>
                 {lines[i][1]}</span></> : item.title}</h3>
               {item.detail && <p>{item.detail}</p>}
             </div>
+            {rows && showItemImage && item.imageUrl && (
+              <div className="ho-item-media ho-pop">
+                <img src={item.imageUrl} alt="" style={{ objectFit: item.imageFit ?? "contain" }} />
+              </div>
+            )}
             {illustrated && <img className="ho-row-icon" src={artworkUrl(agenda[i])} alt="" />}
             {correct && <Check aria-label="Правильный ответ" className="ho-check" strokeWidth={3} />}
           </div>;

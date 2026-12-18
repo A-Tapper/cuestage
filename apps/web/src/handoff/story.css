@@ -147,3 +147,15 @@
 .ho-slide .ho-story .ho-main .ho-item:is(.ho-on,[data-focus]) {background:var(--yellow); color:var(--ink)}
 .ho-slide .ho-story .ho-main .ho-item:is(.ho-on,[data-focus]) .ho-tag {background:var(--ink); color:var(--y); justify-content:center; padding-inline:calc(12 * var(--em))}
 .ho-brand .ho-story .ho-main .ho-tiles .ho-item.ho-on .ho-tag:not(.ho-long-tag) {background:none; color:var(--ink); padding:0; justify-content:flex-start}
+
+.ho-story .ho-item-media {
+  position:relative; flex:1 1 0%; width:100%; min-height:0;
+  border-radius:calc(16 * var(--em)); overflow:hidden; background:rgb(0 0 0 / .08);
+}
+.ho-story .ho-item-media img {position:absolute; inset:0; width:100%; height:100%}
+.ho-rows .ho-item-media {flex:none; width:calc(220 * var(--em)); height:calc(120 * var(--em)); margin-left:auto}
+.ho-has-media .ho-tiles .ho-item {padding:calc(24 * var(--em)) calc(28 * var(--em)); gap:calc(14 * var(--em))}
+.ho-has-media .ho-tiles .ho-item .ho-tag {min-width:calc(48 * var(--em)); min-height:calc(48 * var(--em)); font-size:calc(22 * var(--em))}
+.ho-frame .ho-has-media .ho-tiles h3 {font-size:calc(36 * var(--em))}
+.ho-frame .ho-has-media .ho-tiles .ho-item p {font-size:calc(24 * var(--em)); margin-top:calc(8 * var(--em))}
+.ho-has-media .ho-tiles .ho-item strong {font-size:calc(48 * var(--em)); margin-bottom:calc(8 * var(--em))}

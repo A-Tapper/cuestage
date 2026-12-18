@@ -142,8 +142,13 @@ export function getSlideMaxStep(slide: Slide | undefined): number {
   if (!slide) return 0;
 
   switch (slide.layout) {
-    case "bento":
-      return slide.data.spotlightSteps !== false ? slide.data.items.length : 0;
+    case "bento": {
+      if (slide.data.spotlightSteps === false) return 0;
+      const hasRevealFlow =
+        Boolean(slide.data.revealImagesOnFocus) &&
+        slide.data.items.some((item) => Boolean(item.imageUrl));
+      return slide.data.items.length + (hasRevealFlow && slide.data.revealAllAtEnd !== false ? 1 : 0);
+    }
     case "comparison":
       return slide.data.displayMode === "toggle" ? 1 : 0;
     case "media":

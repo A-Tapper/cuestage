@@ -694,8 +694,10 @@ function extractSlideMediaUrls(slide: Slide): string[] {
   if (typeof d.backgroundImageUrl === "string" && d.backgroundImageUrl) urls.push(d.backgroundImageUrl);
   if (Array.isArray(d.items)) {
     for (const it of d.items) {
-      if (it && typeof it === "object" && typeof (it as { url?: unknown }).url === "string") {
-        urls.push((it as { url: string }).url);
+      if (it && typeof it === "object") {
+        const rec = it as { url?: unknown; imageUrl?: unknown };
+        if (typeof rec.url === "string" && rec.url) urls.push(rec.url);
+        if (typeof rec.imageUrl === "string" && rec.imageUrl) urls.push(rec.imageUrl);
       }
     }
   }
