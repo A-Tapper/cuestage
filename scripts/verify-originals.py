@@ -98,7 +98,9 @@ with sync_playwright() as pw:
             assert viewer.evaluate(REPLAY, args.sample) == project["slides"][index]["id"]
         viewer.set_viewport_size({"width": 390, "height": 844})
         viewer.locator("#pick").select_option("0")
-        viewer.wait_for_function("document.getElementById('frame').getBoundingClientRect().width <= innerWidth + 1")
+        # Give the resize handler a paint cycle. REPLAY checks both dimensions.
+        # The offline file's CSP disallows the string eval used by wait_for_function.
+        viewer.evaluate("() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))")
         for pos, index in enumerate(frames):
             if pos:
                 viewer.locator("#next").click()
