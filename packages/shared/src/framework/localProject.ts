@@ -1,5 +1,10 @@
 import { MOOD_THEME_LIST, type ThemeId } from "./themes.js";
 import type { Slide, PublicPresentationConfig } from "../types/deck.js";
+import {
+  ALL_QUIZ_GROUPS_ID,
+  DEFAULT_QUIZ_GROUP_TITLE,
+  quizGroupIdForTitle
+} from "../types/interactive.js";
 import { DESIGN_IDS, DESIGN_LAYOUTS, type DesignId } from "./designPacks.js";
 import { z } from "zod";
 
@@ -41,6 +46,14 @@ const slideSchema = z.discriminatedUnion("kind", [
       kind: z.literal("question"),
       choices: z.array(text).min(2).max(4),
       correct: z.number().int().nullable(),
+      quizGroup: text.optional(),
+    })
+    .strict(),
+  base
+    .extend({
+      kind: z.literal("quiz-results"),
+      quizGroup: text.optional(),
+      caption: text.optional(),
     })
     .strict(),
 ]);
@@ -118,9 +131,25 @@ export function toSlide(s: LocalPage, themeOverride: ThemeId, prefix: string, de
         data: {
           headline,
           quizCorrectIndex: s.correct,
-          badge: s.correct === null ? "Обсуждение" : "Квиз",
+          badge: s.correct === null ? "Обсуждение" : s.quizGroup?.trim() || "Квиз",
           lead: "",
           highlights: s.choices.map((x, i) => i + 1 + ". " + x),
+        },
+      };
+    case "quiz-results":
+      return {
+        ...common,
+        layout: "hero",
+        data: {
+          headline: headline || "Итоги квиза",
+          badge:
+            s.quizGroup?.trim() && s.quizGroup.trim() !== ALL_QUIZ_GROUPS_ID
+              ? `Итоги · ${s.quizGroup.trim()}`
+              : "Итоги квиза",
+          lead:
+            s.caption?.trim() ||
+            "Рейтинг участников и набранные баллы по вопросам квиза появятся в эфире Studio.",
+          highlights: [],
         },
       };
   }
@@ -142,13 +171,41 @@ export function toStudioDeck(input: LocalProject, includeNotes = false, live = t
       const id = live ? "activity-"+page.id : page.id;
       const question = {id,productId:null,question:page.title,options:page.choices};
       if(page.correct === null) deck.polls[id] = question;
-      else deck.quizzes[id]={...question,correctIndex:page.correct,durationSec:30};
+      else {
+        const quizGroupTitle = page.quizGroup?.trim() || DEFAULT_QUIZ_GROUP_TITLE;
+        deck.quizzes[id] = {
+          ...question,
+          correctIndex: page.correct,
+          durationSec: 30,
+          quizGroupId: quizGroupIdForTitle(quizGroupTitle),
+          quizGroupTitle
+        };
+      }
       if(live) {
         deck.slides.push({ id:slide.id, productId:null, design:project.design,
           layout:"interactive",themeOverride:project.theme,speakerNotes:slide.speakerNotes,
           data:{interactiveType: page.correct === null?"poll":"quiz",interactiveId:id,headline:page.title,subtitle:""} });
         continue;
       }
+    }
+    if(page.kind === "quiz-results" && live) {
+      const rawGroup = page.quizGroup?.trim();
+      const groupId = rawGroup === ALL_QUIZ_GROUPS_ID ? ALL_QUIZ_GROUPS_ID : quizGroupIdForTitle(rawGroup);
+      deck.slides.push({
+        id: slide.id,
+        productId: null,
+        design: project.design,
+        layout: "interactive",
+        themeOverride: project.theme,
+        speakerNotes: slide.speakerNotes,
+        data: {
+          interactiveType: "quiz-results",
+          interactiveId: groupId,
+          headline: page.title || "Итоги квиза",
+          subtitle: page.caption?.trim() || (rawGroup && rawGroup !== ALL_QUIZ_GROUPS_ID ? rawGroup : "Таблица лидеров")
+        }
+      });
+      continue;
     }
     deck.slides.push(slide);
   }

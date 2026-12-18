@@ -13,12 +13,32 @@ export class InteractiveEngine {
 
   private activePollId: string | null = null;
   private activeQuizId: string | null = null;
+  private orderedQuizIds: string[] = [];
+
+  private static extractOrderedQuizIds(config: PresentationConfig): string[] {
+    const ids: string[] = [];
+    const seen = new Set<string>();
+    for (const slide of config.slides ?? []) {
+      if (slide.layout === "interactive" && slide.data.interactiveType === "quiz") {
+        const qid = slide.data.interactiveId;
+        if (config.quizzes?.[qid] && !seen.has(qid)) {
+          seen.add(qid);
+          ids.push(qid);
+        }
+      }
+    }
+    for (const qid of Object.keys(config.quizzes ?? {})) {
+      if (!seen.has(qid)) ids.push(qid);
+    }
+    return ids;
+  }
 
   constructor(
     private readonly db: AppDatabase,
     config: PresentationConfig,
     scopeKey = ""
   ) {
+    this.orderedQuizIds = InteractiveEngine.extractOrderedQuizIds(config);
     this.poll = new PollPlugin(db, config.polls, scopeKey);
     this.qa = new QaPlugin(db, scopeKey);
     this.quiz = new QuizPlugin(db, config.quizzes, scopeKey);
@@ -31,6 +51,7 @@ export class InteractiveEngine {
   }
 
   syncConfig(config: PresentationConfig): void {
+    this.orderedQuizIds = InteractiveEngine.extractOrderedQuizIds(config);
     this.poll.syncConfigs(config.polls);
     this.quiz.syncConfigs(config.quizzes);
   }
@@ -43,6 +64,9 @@ export class InteractiveEngine {
       this.setActivePoll(slide.data.interactiveId);
     } else if (slide.data.interactiveType === "quiz") {
       this.setActiveQuiz(slide.data.interactiveId);
+    } else {
+      this.activePollId = null;
+      this.activeQuizId = null;
     }
   }
 
@@ -74,9 +98,12 @@ export class InteractiveEngine {
       if (currentSlide.data.interactiveType === "poll") {
         slidePollId = currentSlide.data.interactiveId;
         slideQuizId = null;
-      } else {
+      } else if (currentSlide.data.interactiveType === "quiz") {
         slideQuizId = currentSlide.data.interactiveId;
         slidePollId = null;
+      } else {
+        slidePollId = null;
+        slideQuizId = null;
       }
     }
 
@@ -86,6 +113,7 @@ export class InteractiveEngine {
       activeQuizId: slideQuizId,
       quizzes: this.quiz.getStates(),
       leaderboard: this.quiz.getLeaderboard(true),
+      leaderboardsByGroup: this.quiz.getLeaderboardsByGroup(true, this.orderedQuizIds),
       qa: qaData.list,
       featuredQaId: qaData.featuredQaId,
       reactionsEnabled: this.reactions.isEnabled()

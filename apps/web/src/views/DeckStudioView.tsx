@@ -15,6 +15,7 @@ import {
   MOOD_THEMES,
   QUICK_ACCENT_COLORS,
   createDefaultSlide,
+  getQuizGroupsFromDeck,
   getSlideMaxStep,
   resolveMoodTheme,
   type BgStyle,
@@ -449,6 +450,21 @@ export function DeckStudioView() {
         totalAnswers: 54
       };
     }
+    const sampleLeaderboard = [
+      { audienceId: "1", name: "Анна", score: 940, correctCount: 2 },
+      { audienceId: "2", name: "Дмитрий", score: 880, correctCount: 2 }
+    ];
+    const leaderboardsByGroup: NonNullable<PresentationSnapshot["interactive"]["leaderboardsByGroup"]> = {};
+    for (const g of getQuizGroupsFromDeck(draft)) {
+      leaderboardsByGroup[g.groupId] = {
+        groupId: g.groupId,
+        title: g.title,
+        questionIds: g.questionIds,
+        completedCount: g.questionIds.length,
+        revealedCount: g.questionIds.length,
+        leaderboard: sampleLeaderboard
+      };
+    }
     return {
       activeDeckId: draft.id || "studio-preview",
       currentSlideIndex: selectedSlideIdx,
@@ -466,10 +482,8 @@ export function DeckStudioView() {
         polls: pollsState,
         activeQuizId: null,
         quizzes: quizzesState,
-        leaderboard: [
-          { audienceId: "1", name: "Анна", score: 940, correctCount: 1 },
-          { audienceId: "2", name: "Дмитрий", score: 880, correctCount: 1 }
-        ],
+        leaderboard: sampleLeaderboard,
+        leaderboardsByGroup,
         qa: [],
         featuredQaId: null,
         reactionsEnabled: true
@@ -783,7 +797,7 @@ export function DeckStudioView() {
     setShowPicker(true);
   };
 
-  const handleAddSlide = (layout: SlideLayout, kind?: "poll" | "quiz") => {
+  const handleAddSlide = (layout: SlideLayout, kind?: "poll" | "quiz" | "quiz-results") => {
     const targetProductId =
       pickerTargetProductId !== undefined
         ? pickerTargetProductId
@@ -1670,6 +1684,7 @@ export function DeckStudioView() {
           {selectedSlide && (
             <SlideEditorPanel
               slide={selectedSlide}
+              allSlides={draft.slides}
               authHeaders={authHeaders}
               polls={draft.polls}
               quizzes={draft.quizzes}

@@ -740,7 +740,30 @@ export default function LocalEditor() {
                   {w}
                 </p>
               ))}
-              <Fields page={page} update={edit} loadImage={loadImage} design={project.design} />
+              <Fields
+                page={page}
+                update={edit}
+                loadImage={loadImage}
+                design={project.design}
+                quizGroups={Array.from(
+                  new Set(
+                    project.slides
+                      .filter((s): s is Extract<Page, { kind: "question" }> => s.kind === "question" && s.correct !== null)
+                      .map((s) => s.quizGroup?.trim() || "Квиз"),
+                  ),
+                )}
+                onAddQuizResults={(groupName) =>
+                  insert({
+                    id: crypto.randomUUID(),
+                    kind: "quiz-results",
+                    title: groupName === "__all__" ? "Итоги квизов" : `Итоги · ${groupName}`,
+                    quizGroup: groupName,
+                    caption: "",
+                    notes: "",
+                    comment: "",
+                  })
+                }
+              />
             </>
           )}
           {tab === "Заметки" && notes}

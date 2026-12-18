@@ -11,9 +11,10 @@ type Props = {
   joinUrl?: string;
   leaderboard?: LeaderboardEntry[];
   seconds?: number;
+  metaLabel?: string;
 };
 
-export function LiveStage({ config, state, design = "bets", joinUrl, leaderboard, seconds }: Props) {
+export function LiveStage({ config, state, design = "bets", joinUrl, leaderboard, seconds, metaLabel }: Props) {
   const quiz = "totalAnswers" in state;
   const total = quiz ? state.totalAnswers : state.totalVotes;
   const showResults = state.phase === "revealed";
@@ -26,7 +27,7 @@ export function LiveStage({ config, state, design = "bets", joinUrl, leaderboard
     <div className={"live-slide live-" + design + (quiz ? " live-quiz" : "")}>
       <div className="live-body">
         <div className="live-meta">
-          <span>{quiz ? "Квиз" : "Опрос"}</span>
+          <span>{metaLabel || (quiz ? "Квиз" : "Опрос")}</span>
           <strong>{meta}</strong>
           <span>Ответов {total}</span>
         </div>

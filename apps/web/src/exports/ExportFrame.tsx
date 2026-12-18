@@ -32,20 +32,33 @@ export function ExportFrame({ deck, frame }: { deck: PublicPresentationConfig; f
   // join links belong to the broadcast, and can be missing during authoring.
   if (slide.layout === "interactive" && slide.design) {
     const { interactiveType, interactiveId, headline, subtitle } = slide.data;
-    const round = interactiveType === "quiz" ? deck.quizzes[interactiveId] : undefined;
-    const config = interactiveType === "quiz" ? round : deck.polls[interactiveId];
-    if (config) {
+    if (interactiveType === "quiz-results") {
       slide = {
         ...slide,
         layout: "hero",
         data: {
-          headline: config.question || headline,
-          badge: round ? "Квиз" : "Обсуждение",
-          lead: subtitle,
-          highlights: config.options.map((option, index) => (index + 1) + ". " + option),
-          quizCorrectIndex: round && round.options[round.correctIndex] !== undefined ? round.correctIndex : null,
+          headline: headline || "Итоги квиза",
+          badge: "Итоги квиза",
+          lead: subtitle || "Таблица лидеров и набранные баллы доступны в эфире CueStage.",
+          highlights: [],
         },
       };
+    } else {
+      const round = interactiveType === "quiz" ? deck.quizzes[interactiveId] : undefined;
+      const config = interactiveType === "quiz" ? round : deck.polls[interactiveId];
+      if (config) {
+        slide = {
+          ...slide,
+          layout: "hero",
+          data: {
+            headline: config.question || headline,
+            badge: round ? round.quizGroupTitle || "Квиз" : "Обсуждение",
+            lead: subtitle,
+            highlights: config.options.map((option, index) => (index + 1) + ". " + option),
+            quizCorrectIndex: round && round.options[round.correctIndex] !== undefined ? round.correctIndex : null,
+          },
+        };
+      }
     }
   }
   if (slide.layout === "hero" && quiz && frame.step > 0 && !slide.design) {
@@ -76,7 +89,19 @@ export function ExportFrame({ deck, frame }: { deck: PublicPresentationConfig; f
   };
 
   let content = <SlideRenderer deck={deck} snapshot={snapshot} overrideSlide={slide} animate={false} />;
-  if (slide.layout === "interactive") {
+  if (slide.layout === "interactive" && slide.data.interactiveType === "quiz-results") {
+    content = (
+      <div className="flex-1 flex flex-col justify-center gap-6 px-16 py-12">
+        <div className="flex flex-col items-start gap-3">
+          <span className="st-pill px-3.5 py-1 text-xs font-semibold uppercase tracking-wider">Итоги квиза</span>
+          <h2 className="text-[36px] font-extrabold tracking-tight st-text">{slide.data.headline || "Итоги квиза"}</h2>
+          <p className="text-lg st-muted">
+            {slide.data.subtitle || "Итоговая таблица лидеров формируется в живом эфире CueStage."}
+          </p>
+        </div>
+      </div>
+    );
+  } else if (slide.layout === "interactive") {
     const isQuiz = slide.data.interactiveType === "quiz";
     const quiz = isQuiz ? deck.quizzes[slide.data.interactiveId] : undefined;
     const config = quiz ?? deck.polls[slide.data.interactiveId];

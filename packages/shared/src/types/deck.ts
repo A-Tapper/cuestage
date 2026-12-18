@@ -170,7 +170,7 @@ export interface SandboxData {
 }
 
 export interface InteractiveStageData {
-  interactiveType: "poll" | "quiz";
+  interactiveType: "poll" | "quiz" | "quiz-results";
   interactiveId: string;
   headline: string;
   subtitle: string;

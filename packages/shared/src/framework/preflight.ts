@@ -1,3 +1,4 @@
+import { ALL_QUIZ_GROUPS_ID, getQuizGroupMeta } from "../types/interactive.js";
 import { getSlideGuardrailWarnings } from "./archetypes.js";
 import type { PublicPresentationConfig } from "../types/deck.js";
 
@@ -67,6 +68,15 @@ export function checkPresentation(deck: PublicPresentationConfig): PresentationI
             else {
               checkQuestion(q.question,q.options,q.correctIndex);
               if (!(q.durationSec>0 && Number.isFinite(q.durationSec))) error("timer","Задайте длительность раунда в секундах.");
+            }
+          } else if (interactiveType === "quiz-results") {
+            const quizzes = Object.values(deck.quizzes);
+            const hasTarget =
+              interactiveId === ALL_QUIZ_GROUPS_ID
+                ? quizzes.length > 0
+                : quizzes.some((q) => getQuizGroupMeta(q).groupId === interactiveId);
+            if (!hasTarget) {
+              issue("missing-quiz-results", "Для слайда итогов пока нет вопросов выбранного квиза.");
             }
           } else {
             const q = deck.polls[interactiveId];

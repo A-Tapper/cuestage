@@ -5,7 +5,7 @@ import { usePresentationStore } from "../store/presentationStore";
 import { getSocket } from "../app/socketClient";
 import { DirectorDialog } from "./DirectorDialog";
 
-export function RoundControls({state,seconds}: {state: PollState | QuizState; seconds?:number}) {
+export function RoundControls({state,seconds,metaLabel}: {state: PollState | QuizState; seconds?:number; metaLabel?: string}) {
   const deckId = usePresentationStore(s=>s.deck?.id);
   const [confirm, setConfirm] = useState(false);
   const {phase, id} = state;
@@ -24,7 +24,7 @@ export function RoundControls({state,seconds}: {state: PollState | QuizState; se
   }
   return <section className="dc-round">
     <div>
-      <strong>{quiz ? <><Timer size={17}/>Квиз</> : <><BarChart3 size={17}/>Опрос</>}
+      <strong>{quiz ? <><Timer size={17}/>{metaLabel || "Квиз"}</> : <><BarChart3 size={17}/>{metaLabel || "Опрос"}</>}
         {phase === "revealed" ? " · Итоги" : phase === "locked" ? " · Приём закрыт" : expired ? " · Время вышло"
           : quiz ? " · " + seconds + " с" : phase === "open" ? " · Открыт" : ""}</strong>
       <span>{quiz ? "Ответов: " + state.totalAnswers : "Голосов: " + state.totalVotes}</span>

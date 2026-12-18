@@ -37,6 +37,8 @@ export interface ClientToServerEvents {
 
   "quiz:setPhase": (payload: { quizId: string; phase: InteractivePhase }) => void;
   "quiz:answer": (payload: { quizId: string; optionIndex: number; audienceId: string; name: string }, ack?: ActivityAck) => void;
+  "quiz:revealGroup": (payload: { groupId: string }) => void;
+  "quiz:resetGroup": (payload: { groupId: string }) => void;
 
   "reactions:toggle": (payload: { enabled: boolean }) => void;
   "reactions:send": (payload: { emoji: ReactionEmoji }) => void;

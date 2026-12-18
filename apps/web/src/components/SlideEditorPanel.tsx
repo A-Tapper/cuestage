@@ -1,10 +1,15 @@
 import {ChartPaste} from "../local/ChartPaste";
 import {
+  ALL_QUIZ_GROUPS_ID,
   SLIDE_ARCHETYPES,
   BG_STYLE_OPTIONS,
   MOOD_THEME_LIST,
   QUICK_ACCENT_COLORS,
+  getQuizGroupMeta,
+  getQuizGroupsFromDeck,
+  getQuizQuestionPosition,
   getSlideGuardrailWarnings,
+  quizGroupIdForTitle,
   type BgStyle,
   type CanvasElement,
   type PollConfig,
@@ -17,6 +22,7 @@ import { ImageUploader } from "./ImageUploader";
 
 interface SlideEditorPanelProps {
   slide: Slide;
+  allSlides?: Slide[];
   authHeaders: Record<string, string>;
   polls: Record<string, PollConfig>;
   quizzes: Record<string, QuizConfig>;
@@ -29,6 +35,7 @@ interface SlideEditorPanelProps {
 
 export function SlideEditorPanel({
   slide,
+  allSlides = [],
   authHeaders,
   polls,
   quizzes,
@@ -1642,47 +1649,209 @@ export function SlideEditorPanel({
 
           {slide.layout === "interactive" &&
             slide.data.interactiveType === "quiz" &&
-            quizzes[slide.data.interactiveId] && (
-              <div className="space-y-2.5">
-                <label className="text-xs text-slate-300">Вопрос викторины</label>
-                <input
-                  type="text"
-                  value={quizzes[slide.data.interactiveId].question}
-                  onChange={(e) =>
-                    onChangeQuiz(slide.data.interactiveId, (q) => ({ ...q, question: e.target.value }))
-                  }
-                  className="w-full rounded-lg bg-white/5 border border-white/15 px-3 py-2 text-xs text-white"
-                />
-                <label className="text-xs text-slate-300 block">Варианты и правильный ответ</label>
-                <div className="space-y-1.5">
-                  {quizzes[slide.data.interactiveId].options.map((opt, idx) => {
-                    const qid = slide.data.interactiveId;
-                    const isCorrect = quizzes[qid].correctIndex === idx;
-                    return (
-                      <div key={idx} className="flex items-center gap-2">
-                        <input
-                          type="radio"
-                          checked={isCorrect}
-                          onChange={() => onChangeQuiz(qid, (q) => ({ ...q, correctIndex: idx }))}
-                        />
-                        <input
-                          type="text"
-                          value={opt}
-                          onChange={(e) =>
-                            onChangeQuiz(qid, (q) => {
-                              const nextOpts = [...q.options];
-                              nextOpts[idx] = e.target.value;
-                              return { ...q, options: nextOpts };
-                            })
-                          }
-                          className="flex-1 rounded bg-white/5 border border-white/15 px-2.5 py-1.5 text-xs text-white"
-                        />
+            quizzes[slide.data.interactiveId] && (() => {
+              const qid = slide.data.interactiveId;
+              const quizCfg = quizzes[qid];
+              const deckGroups = getQuizGroupsFromDeck({ slides: allSlides, quizzes });
+              const currentMeta = getQuizGroupMeta(quizCfg);
+              const pos = getQuizQuestionPosition({ slides: allSlides, quizzes }, qid);
+              return (
+                <div className="space-y-3">
+                  <div className="p-3 rounded-xl bg-white/[0.03] border border-white/10 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="text-xs font-semibold text-amber-300">
+                        Квиз (серия вопросов)
+                      </label>
+                      {pos && pos.total > 1 && (
+                        <span className="text-[11px] text-slate-300">
+                          Вопрос {pos.index} из {pos.total}
+                        </span>
+                      )}
+                    </div>
+                    <input
+                      type="text"
+                      value={quizCfg.quizGroupTitle ?? currentMeta.title}
+                      placeholder="Например: Большой квиз"
+                      onChange={(e) => {
+                        const rawTitle = e.target.value;
+                        const nextId = quizGroupIdForTitle(rawTitle);
+                        onChangeQuiz(qid, (q) => ({
+                          ...q,
+                          quizGroupId: nextId,
+                          quizGroupTitle: rawTitle
+                        }));
+                      }}
+                      className="w-full rounded-lg bg-white/5 border border-white/15 px-3 py-1.5 text-xs text-white"
+                    />
+                    {deckGroups.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {deckGroups.map((g) => (
+                          <button
+                            key={g.groupId}
+                            type="button"
+                            onClick={() =>
+                              onChangeQuiz(qid, (q) => ({
+                                ...q,
+                                quizGroupId: g.groupId,
+                                quizGroupTitle: g.title
+                              }))
+                            }
+                            className={`px-2.5 py-1 rounded-lg text-[11px] border transition ${
+                              currentMeta.groupId === g.groupId
+                                ? "bg-amber-400/20 border-amber-400/60 text-amber-200 font-semibold"
+                                : "bg-white/5 border-white/10 text-slate-300 hover:bg-white/10"
+                            }`}
+                          >
+                            {g.title} ({g.questionIds.length})
+                          </button>
+                        ))}
                       </div>
-                    );
-                  })}
+                    )}
+                    <div className="flex items-center gap-2 pt-1">
+                      <label className="text-[11px] text-slate-400">Таймер раунда (сек):</label>
+                      <input
+                        type="number"
+                        min={5}
+                        max={300}
+                        value={quizCfg.durationSec}
+                        onChange={(e) => {
+                          const sec = Math.max(5, Math.min(300, Number(e.target.value) || 25));
+                          onChangeQuiz(qid, (q) => ({ ...q, durationSec: sec }));
+                        }}
+                        className="w-20 rounded bg-white/5 border border-white/15 px-2 py-1 text-xs text-white"
+                      />
+                    </div>
+                  </div>
+
+                  <label className="text-xs text-slate-300 block">Вопрос викторины</label>
+                  <input
+                    type="text"
+                    value={quizCfg.question}
+                    onChange={(e) =>
+                      onChangeQuiz(qid, (q) => ({ ...q, question: e.target.value }))
+                    }
+                    className="w-full rounded-lg bg-white/5 border border-white/15 px-3 py-2 text-xs text-white"
+                  />
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs text-slate-300 block">Варианты и правильный ответ</label>
+                    {quizCfg.options.length < 6 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onChangeQuiz(qid, (q) => ({
+                            ...q,
+                            options: [...q.options, `Вариант ${q.options.length + 1}`]
+                          }))
+                        }
+                        className="text-[11px] text-amber-300 hover:text-amber-200 inline-flex items-center gap-1"
+                      >
+                        <Plus className="w-3 h-3" /> Вариант
+                      </button>
+                    )}
+                  </div>
+                  <div className="space-y-1.5">
+                    {quizCfg.options.map((opt, idx) => {
+                      const isCorrect = quizCfg.correctIndex === idx;
+                      return (
+                        <div key={idx} className="flex items-center gap-2">
+                          <input
+                            type="radio"
+                            checked={isCorrect}
+                            onChange={() => onChangeQuiz(qid, (q) => ({ ...q, correctIndex: idx }))}
+                          />
+                          <input
+                            type="text"
+                            value={opt}
+                            onChange={(e) =>
+                              onChangeQuiz(qid, (q) => {
+                                const nextOpts = [...q.options];
+                                nextOpts[idx] = e.target.value;
+                                return { ...q, options: nextOpts };
+                              })
+                            }
+                            className="flex-1 rounded bg-white/5 border border-white/15 px-2.5 py-1.5 text-xs text-white"
+                          />
+                          {quizCfg.options.length > 2 && !isCorrect && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onChangeQuiz(qid, (q) => ({
+                                  ...q,
+                                  options: q.options.filter((_, j) => j !== idx),
+                                  correctIndex: q.correctIndex > idx ? q.correctIndex - 1 : q.correctIndex
+                                }))
+                              }
+                              className="p-1 text-slate-400 hover:text-rose-300"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
-              </div>
-            )}
+              );
+            })()}
+
+          {slide.layout === "interactive" &&
+            slide.data.interactiveType === "quiz-results" && (() => {
+              const groups = getQuizGroupsFromDeck({ slides: allSlides, quizzes });
+              return (
+                <div className="space-y-3">
+                  <div>
+                    <label className="text-xs text-slate-300 block mb-1">Чьи итоги показывать</label>
+                    <select
+                      value={slide.data.interactiveId}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        const matched = groups.find((g) => g.groupId === val);
+                        onChangeSlide((s) =>
+                          s.layout === "interactive"
+                            ? {
+                                ...s,
+                                data: {
+                                  ...s.data,
+                                  interactiveId: val,
+                                  subtitle:
+                                    val === ALL_QUIZ_GROUPS_ID
+                                      ? "Общий рейтинг всех квизов"
+                                      : matched?.title || s.data.subtitle
+                                }
+                              }
+                            : s
+                        );
+                      }}
+                      className="w-full rounded-lg bg-white/5 border border-white/15 px-3 py-2 text-xs text-white"
+                    >
+                      <option value={ALL_QUIZ_GROUPS_ID} className="bg-[#0B1121]">
+                        Все квизы презентации (общий рейтинг)
+                      </option>
+                      {groups.map((g) => (
+                        <option key={g.groupId} value={g.groupId} className="bg-[#0B1121]">
+                          {g.title} ({g.questionIds.length} вопр.)
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-xs text-slate-300 block mb-1">Заголовок слайда</label>
+                    <input
+                      type="text"
+                      value={slide.data.headline}
+                      onChange={(e) =>
+                        onChangeSlide((s) =>
+                          s.layout === "interactive"
+                            ? { ...s, data: { ...s.data, headline: e.target.value } }
+                            : s
+                        )
+                      }
+                      className="w-full rounded-lg bg-white/5 border border-white/15 px-3 py-2 text-xs text-white"
+                    />
+                  </div>
+                </div>
+              );
+            })()}
 
           {slide.layout === "quote" && (
             <>

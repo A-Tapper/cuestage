@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ArrowLeft, CheckCircle2, Download, RefreshCw, Trophy } from "lucide-react";
-import type { LeaderboardEntry, QaQuestion } from "@annual/shared";
+import type { LeaderboardEntry, QaQuestion, QuizGroupLeaderboard } from "@annual/shared";
 import { Logo } from "../team/Logo";
 import "../interactive/director.css";
 import "../interactive/results.css";
@@ -12,8 +12,16 @@ type Report = {
   title:string; deckId:string;
   polls: (Question & { totalVotes:number; options:Option[] })[];
   quiz: {
-    quizzes: (Question & { totalAnswers:number; counts:number[]; options:string[]; correctIndex:number })[];
+    quizzes: (Question & {
+      quizGroupId?: string;
+      quizGroupTitle?: string;
+      totalAnswers: number;
+      counts: number[];
+      options: string[];
+      correctIndex: number;
+    })[];
     leaderboard: LeaderboardEntry[];
+    groups?: QuizGroupLeaderboard[];
   };
   qa: QaQuestion[];
   reactions: { totalSent:number; byEmoji:Partial<Record<string,number>> };
@@ -33,7 +41,8 @@ function Distribution({options,total,correct}:{options:Option[];total:number;cor
 }
 
 function Summary({data}:{data:Report}) {
-  const {polls,quiz:{quizzes,leaderboard},qa,reactions} = data;
+  const {polls,quiz:{quizzes,leaderboard,groups},qa,reactions} = data;
+  const quizGroups = groups && groups.length > 0 ? groups : undefined;
   const hidden = qa.filter(q=>q.hidden);
   const visible = qa.filter(q=>!q.hidden).sort((a,b)=>Number(a.answered)-Number(b.answered)||b.upvotes-a.upvotes);
   const stats = [
@@ -63,22 +72,81 @@ function Summary({data}:{data:Report}) {
         {quizzes.map(q=>{
           const options = q.counts.map((votes,i)=>({label:q.options?.[i] ?? "Вариант "+(i+1),votes}));
           return <section key={"quiz-"+q.id}>
-            <small>Квиз · Ответов {q.totalAnswers}</small>
+            <small>{q.quizGroupTitle || "Квиз"} · Ответов {q.totalAnswers}</small>
             <h2>{q.question}</h2>
             <Distribution options={options} total={q.totalAnswers} correct={q.correctIndex}/>
           </section>;
         })}
       </div>
       <div>
-        {!!quizzes.length && <section>
-          <h2><Trophy size={20}/>Рейтинг квиза</h2>
-          {!leaderboard.length ? <p>Здесь появятся баллы участников после первых ответов.</p> :
-            <table><thead><tr><th>Топ-10</th><th>Верно</th><th>Баллы</th></tr></thead>
-              <tbody>{leaderboard.map((entry,i)=><tr key={entry.audienceId}>
-                <td>{i+1}. {entry.name}</td><td>{entry.correctCount}</td><td>{entry.score}</td>
-              </tr>)}</tbody>
-            </table>}
-        </section>}
+        {quizGroups ? (
+          quizGroups.map((group) => (
+            <section key={"group-" + group.groupId}>
+              <small>Вопросов: {group.questionIds.length} · Раскрыто: {group.revealedCount}</small>
+              <h2>
+                <Trophy size={20} />
+                {group.title}
+              </h2>
+              {!group.leaderboard.length ? (
+                <p>Здесь появятся баллы участников после первых ответов.</p>
+              ) : (
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Топ-10</th>
+                      <th>Верно</th>
+                      <th>Баллы</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {group.leaderboard.map((entry, i) => (
+                      <tr key={entry.audienceId}>
+                        <td>
+                          {i + 1}. {entry.name}
+                        </td>
+                        <td>{entry.correctCount}</td>
+                        <td>{entry.score}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </section>
+          ))
+        ) : (
+          !!quizzes.length && (
+            <section>
+              <h2>
+                <Trophy size={20} />
+                Рейтинг квиза
+              </h2>
+              {!leaderboard.length ? (
+                <p>Здесь появятся баллы участников после первых ответов.</p>
+              ) : (
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Топ-10</th>
+                      <th>Верно</th>
+                      <th>Баллы</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {leaderboard.map((entry, i) => (
+                      <tr key={entry.audienceId}>
+                        <td>
+                          {i + 1}. {entry.name}
+                        </td>
+                        <td>{entry.correctCount}</td>
+                        <td>{entry.score}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </section>
+          )
+        )}
         <section>
           <h2>Вопросы из зала</h2>
           {!qa.length && <p>Пока никто не задал вопрос.</p>}
