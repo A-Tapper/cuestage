@@ -193,6 +193,48 @@ export class TeamAccess {
     return current?.active === 1 && current.password === user.password;
   }
 
+  async changePassword(
+    login: string,
+    currentPassword: string,
+    newPassword: string,
+    keepSessionToken?: string
+  ): Promise<boolean> {
+    if (!(await this.checkPassword(login, currentPassword))) return false;
+    const hash = await hashPassword(newPassword);
+    const result = this.db.prepare("UPDATE team_users SET password = ? WHERE login = ? AND active = 1").run(hash, login);
+    if (Number(result.changes) !== 1) return false;
+    if (keepSessionToken && TOKEN_PATTERN.test(keepSessionToken)) {
+      this.db.prepare("DELETE FROM team_sessions WHERE login = ? AND digest <> ?").run(login, digest(keepSessionToken));
+    } else {
+      this.db.prepare("DELETE FROM team_sessions WHERE login = ?").run(login);
+    }
+    return true;
+  }
+
+  resetPassword(login: string): { user: TeamUser; token: string } | undefined {
+    const token = issueToken();
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      const result = this.db.prepare(`
+        UPDATE team_users SET password = NULL, invite_digest = ?, invite_expires = ?
+        WHERE login = ? AND active = 1 AND (role = 'member' OR password IS NULL OR EXISTS (
+          SELECT 1 FROM team_users
+          WHERE login <> ? AND role = 'admin' AND active = 1 AND password IS NOT NULL AND step = 3
+        ))
+      `).run(digest(token), Date.now() + INVITE_AGE, login, login);
+      if (Number(result.changes) !== 1) {
+        this.db.exec("ROLLBACK");
+        return;
+      }
+      this.db.prepare("DELETE FROM team_sessions WHERE login = ?").run(login);
+      this.db.exec("COMMIT");
+      return { user: toTeamUser(this.getUser(login)!), token };
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+
   createSession(login: string): { token: string; user: TeamUser } | undefined {
     const token = issueToken();
     const now = Date.now();

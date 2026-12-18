@@ -135,7 +135,7 @@ export function renderNeutral(root: HTMLElement, id: string, slots: Field[], ste
       const img = document.createElement("img");
       img.alt = "";
       img.dataset.field = field.key;
-      img.src = /^data:image\/(png|jpeg|webp);base64,/i.test(field.value)
+      img.src = /^(data:image\/(png|jpeg|webp);base64,|\/uploads\/[a-zA-Z0-9_-]+\.[a-zA-Z0-9]+$)/i.test(field.value)
         ? field.value : "/brand/" + samples[tone] + ".svg";
       img.style.borderRadius = px(p[1]);
       if (tone===8 && !field.value) img.style.objectFit="cover";

@@ -48,6 +48,22 @@ export function SlideEditorPanel({
 }: SlideEditorPanelProps) {
   const warnings = getSlideGuardrailWarnings(slide);
   const original = activeOriginal(slide);
+  const uploadOriginalSlotImage = async (file: File): Promise<string> => {
+    const dataBase64 = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ""));
+      reader.onerror = () => reject(new Error("Не удалось прочитать файл"));
+      reader.readAsDataURL(file);
+    });
+    const res = await fetch("/api/uploads", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...authHeaders },
+      body: JSON.stringify({ filename: file.name, mimeType: file.type, dataBase64 })
+    });
+    const json = (await res.json()) as { url?: string; error?: string };
+    if (!res.ok || !json.url) throw new Error(json.error || "Ошибка загрузки файла");
+    return json.url;
+  };
 
   return (
     <div className="aurora-card p-5 space-y-4">
@@ -824,6 +840,7 @@ export function SlideEditorPanel({
           {slide.layout === "hero" && original && (
             <OriginalFields key={slide.id + ":" + original.id} item={original}
               title={slide.data.headline} values={slide.data.templateValues}
+              uploadImage={uploadOriginalSlotImage}
               change={(key, value) => onChangeSlide(s => {
                 if (s.layout !== "hero" || s.designLayout !== original.id || s.id !== slide.id) return s;
                 const data = { ...s.data };

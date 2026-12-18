@@ -111,22 +111,57 @@ export function OriginalPicker({design, slide, title, choose}: {
   </section>;
 }
 
-function Picture({label, value, change}: {label: string; value?: string; change: (value: string) => void}) {
+function Picture({
+  label,
+  value,
+  change,
+  uploadImage,
+}: {
+  label: string;
+  value?: string;
+  change: (value: string) => void;
+  uploadImage?: (file: File) => Promise<string>;
+}) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const latest = useRef(change);
   const reader = useRef<FileReader | undefined>(undefined);
+  const alive = useRef(true);
   useLayoutEffect(() => { latest.current = change; });
   useLayoutEffect(() => { setError(""); }, [value]);
-  useLayoutEffect(() => () => {
-    reader.current?.abort();
-    reader.current = undefined;
+  useLayoutEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+      reader.current?.abort();
+      reader.current = undefined;
+    };
   }, []);
-  function load(file: File) {
+  async function load(file: File) {
+    if (!["image/jpeg","image/png","image/webp"].includes(file.type)) {
+      setError("Выберите PNG, JPEG или WebP.");
+      return;
+    }
+    if (uploadImage) {
+      if (file.size > 15 * 1024 * 1024) {
+        setError("Выберите PNG, JPEG или WebP меньше 15 МБ.");
+        return;
+      }
+      setError("");
+      setBusy(true);
+      try {
+        const url = await uploadImage(file);
+        if (alive.current) latest.current(url);
+      } catch (err) {
+        if (alive.current) setError(err instanceof Error ? err.message : "Не удалось загрузить изображение.");
+      } finally {
+        if (alive.current) setBusy(false);
+      }
+      return;
+    }
     // The project accepts at most 12,000,000 characters including the data URL header.
     const prefix = "data:" + file.type + ";base64,";
-    if (!["image/jpeg","image/png","image/webp"].includes(file.type) ||
-        prefix.length + 4 * Math.ceil(file.size / 3) > 12000000) {
+    if (prefix.length + 4 * Math.ceil(file.size / 3) > 12000000) {
       setError("Выберите PNG, JPEG или WebP меньше 9 МБ.");
       return;
     }
@@ -150,10 +185,10 @@ function Picture({label, value, change}: {label: string; value?: string; change:
   }
   return <>
     <label className="op-upload">
-      {/^(data:image\/(png|jpeg|webp);base64,|\/brand\/originals\/[\w.-]+$)/.test(value ?? "") ? <img alt="" src={value}/> : <ImagePlus size={18} />}
-      {busy ? "Читаем файл…" : value ? "Заменить изображение" : "Загрузить изображение"}
+      {/^(data:image\/(png|jpeg|webp);base64,|\/brand\/originals\/[\w.-]+$|\/uploads\/[a-zA-Z0-9_-]+\.[a-zA-Z0-9]+$)/.test(value ?? "") ? <img alt="" src={value}/> : <ImagePlus size={18} />}
+      {busy ? "Загружаем…" : value ? "Заменить изображение" : "Загрузить изображение"}
       <input type="file" aria-label={label} accept="image/png,image/jpeg,image/webp" disabled={busy}
-        onChange={e => { const file = e.target.files?.[0]; e.target.value = ""; if (file) load(file); }} />
+        onChange={e => { const file = e.target.files?.[0]; e.target.value = ""; if (file) void load(file); }} />
     </label>
     {error && <p role="alert">{error}</p>}
   </>;
@@ -187,11 +222,12 @@ function SlotText({label, value, numeric, title, change}: {
   </>;
 }
 
-export function OriginalFields({item, title, values, change}: {
+export function OriginalFields({item, title, values, change, uploadImage}: {
   item: Original;
   title: string;
   values?: Values;
   change: (key: string, value?: string) => void;
+  uploadImage?: (file: File) => Promise<string>;
 }) {
   const slots = getOriginalSlots(item.id);
   const hasTitle = slots.some(slot => slot.key === "title");
@@ -217,7 +253,7 @@ export function OriginalFields({item, title, values, change}: {
           {key !== "title" && custom !== undefined && <button type="button" title="Вернуть исходное значение"
             aria-label={"Сбросить поле «" + label + "»"} onClick={() => change(key)}><Undo2 size={15}/></button>}
         </div>
-        {type === "image" ? <Picture label={label} value={value} change={source => change(key, source)} />
+        {type === "image" ? <Picture label={label} value={value} change={source => change(key, source)} uploadImage={uploadImage} />
           : <SlotText label={label} value={value} numeric={type === "number"}
               change={next => change(key, next)} title={key === "title"}/>}
         {isSeries && hasSeries && (invalidNumber || numbers.length !== points) &&

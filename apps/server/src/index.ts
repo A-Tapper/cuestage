@@ -11,20 +11,24 @@ import multipart from "@fastify/multipart";
 import fastifyStatic from "@fastify/static";
 import { Server } from "socket.io";
 import {
+  ALL_QUIZ_GROUPS_ID,
   MOOD_THEMES,
   MOOD_THEME_LIST,
   PRESENTATION_CONFIG,
   SLIDE_ARCHETYPES,
   buildDesignGuideMarkdown,
+  quizGroupIdForTitle,
   type AiProviderType,
   type BgStyle,
-  type ClientToServerEvents,
   type CurtainConfig,
   type DeckSummary,
+  type PollConfig,
   type PresentationConfig,
   type Product,
   type PublicPresentationConfig,
+  type QuizConfig,
   type ServerToClientEvents,
+  type ClientToServerEvents,
   type Slide,
   type StudioSavePayload,
   type ThemeId
@@ -108,7 +112,7 @@ export async function startPresentationServer(options: ServerOptions = {}) {
   const deckStore = new DeckStore(db, teamMode ? designs : undefined, uploads);
   const broadcastManager = new BroadcastManager(db, deckStore);
 
-  const app = Fastify({ logger: false, bodyLimit: 65 * 1024 * 1024 });
+  const app = Fastify({ logger: false, bodyLimit: 65 * 1024 * 1024, trustProxy: "loopback" });
   if (!teamMode) await app.register(cors, { origin: true });
   await app.register(multipart, {
     limits: {
@@ -127,6 +131,7 @@ export async function startPresentationServer(options: ServerOptions = {}) {
         callback(null, !origin || origin === teamRequestOrigin(req.headers.host, protocol));
       }
     } : { cors: { origin: true, credentials: true } }),
+    maxHttpBufferSize: 5 * 1024 * 1024,
     pingInterval: 25000,
     pingTimeout: 20000,
     perMessageDeflate: false
@@ -944,6 +949,178 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     }
     syncActiveDeckIfMatched(req.params.deckId);
     return { ok: true, version: res.version };
+  });
+
+  app.post<{ Params: { deckId: string } }>("/api/studio/decks/:deckId/interactive", async (req, reply) => {
+    const login = getStudioLogin(req);
+    const isDirector = isDirectorHeader(req);
+    if (login.length < 2 && !isDirector) {
+      return reply.code(401).send({ error: "Введите логин" });
+    }
+    if (!deckStore.canAccessDeck(req.params.deckId, login, isDirector)) {
+      return reply.code(403).send({ error: "Нет доступа к презентации" });
+    }
+    const existing = deckStore.getDeckForStudio(req.params.deckId, login, isDirector, process.env.PUBLIC_URL);
+    if (!existing.ok) {
+      return reply.code(existing.status).send({ error: existing.message });
+    }
+    const body = (req.body ?? {}) as {
+      kind?: "poll" | "quiz" | "quiz-results";
+      productId?: string | null;
+      slideId?: string;
+      pollId?: string;
+      quizId?: string;
+      question?: string;
+      options?: string[];
+      multiSelect?: boolean;
+      correctIndex?: number;
+      durationSec?: number;
+      quizGroupId?: string;
+      quizGroupTitle?: string;
+      headline?: string;
+      subtitle?: string;
+      speakerNotes?: string;
+    };
+    const kind = body.kind;
+    if (kind !== "poll" && kind !== "quiz" && kind !== "quiz-results") {
+      return reply.code(400).send({ error: "Укажите kind: poll, quiz или quiz-results" });
+    }
+
+    const deck: PublicPresentationConfig = JSON.parse(JSON.stringify(existing.payload.deck)) as PublicPresentationConfig;
+    const existingSlideIdx = body.slideId ? deck.slides.findIndex((s) => s.id === body.slideId) : -1;
+    if (body.slideId && existingSlideIdx < 0) {
+      return reply.code(404).send({ error: "Слайд не найден" });
+    }
+    const existingSlide = existingSlideIdx >= 0 ? deck.slides[existingSlideIdx] : undefined;
+    const targetProductId =
+      body.productId !== undefined ? body.productId : (existingSlide?.productId ?? null);
+    const targetSlideId = existingSlide?.id || `slide-int-${crypto.randomUUID().slice(0, 8)}`;
+
+    let savedPoll: PollConfig | undefined;
+    let savedQuiz: QuizConfig | undefined;
+    let interactiveId = "";
+
+    if (kind === "poll") {
+      const question = (body.question || "").trim();
+      const options = Array.isArray(body.options) ? body.options.map((o) => String(o).trim()).filter(Boolean) : [];
+      if (!question || options.length < 2 || options.length > 8) {
+        return reply.code(400).send({ error: "Для опроса нужен вопрос и от 2 до 8 непустых вариантов" });
+      }
+      interactiveId =
+        (body.pollId || "").trim() ||
+        (existingSlide?.layout === "interactive" && existingSlide.data.interactiveType === "poll"
+          ? existingSlide.data.interactiveId
+          : `poll-${crypto.randomUUID().slice(0, 8)}`);
+      savedPoll = {
+        id: interactiveId,
+        productId: targetProductId,
+        question,
+        options,
+        multiSelect: Boolean(body.multiSelect)
+      };
+      deck.polls = { ...deck.polls, [interactiveId]: savedPoll };
+    } else if (kind === "quiz") {
+      const question = (body.question || "").trim();
+      const options = Array.isArray(body.options) ? body.options.map((o) => String(o).trim()).filter(Boolean) : [];
+      if (!question || options.length < 2 || options.length > 6) {
+        return reply.code(400).send({ error: "Для квиза нужен вопрос и от 2 до 6 непустых вариантов" });
+      }
+      interactiveId =
+        (body.quizId || "").trim() ||
+        (existingSlide?.layout === "interactive" && existingSlide.data.interactiveType === "quiz"
+          ? existingSlide.data.interactiveId
+          : `quiz-${crypto.randomUUID().slice(0, 8)}`);
+      const rawCorrect = Number(body.correctIndex ?? 0);
+      const correctIndex = Number.isFinite(rawCorrect)
+        ? Math.max(0, Math.min(options.length - 1, Math.trunc(rawCorrect)))
+        : 0;
+      const rawDuration = Number(body.durationSec ?? 30);
+      const durationSec = Number.isFinite(rawDuration)
+        ? Math.max(10, Math.min(300, Math.trunc(rawDuration)))
+        : 30;
+      const quizGroupTitle = (body.quizGroupTitle || "").trim() || "Квиз";
+      const quizGroupId = (body.quizGroupId || "").trim() || quizGroupIdForTitle(quizGroupTitle);
+      savedQuiz = {
+        id: interactiveId,
+        productId: targetProductId,
+        question,
+        options,
+        correctIndex,
+        durationSec,
+        quizGroupId,
+        quizGroupTitle
+      };
+      deck.quizzes = { ...deck.quizzes, [interactiveId]: savedQuiz };
+    } else {
+      const groupTitle = (body.quizGroupTitle || "").trim();
+      interactiveId =
+        (body.quizGroupId || "").trim() || (groupTitle ? quizGroupIdForTitle(groupTitle) : ALL_QUIZ_GROUPS_ID);
+    }
+
+    const defaultHeadline =
+      kind === "poll"
+        ? "Интерактивный опрос"
+        : kind === "quiz"
+          ? "Быстрый квиз"
+          : "Итоги квиза";
+    const defaultSubtitle =
+      kind === "poll"
+        ? "Голосуйте со смартфона в реальном времени"
+        : kind === "quiz"
+          ? "Баллы начисляются за правильный и быстрый ответ"
+          : body.quizGroupTitle?.trim() || "Таблица лидеров";
+
+    const slide: Slide = {
+      id: targetSlideId,
+      productId: targetProductId,
+      layout: "interactive",
+      speakerNotes:
+        body.speakerNotes !== undefined
+          ? String(body.speakerNotes)
+          : (existingSlide?.speakerNotes ?? "Интерактивный раунд со зрителями."),
+      data: {
+        interactiveType: kind,
+        interactiveId,
+        headline: (body.headline || "").trim() || defaultHeadline,
+        subtitle: body.subtitle !== undefined ? String(body.subtitle).trim() : defaultSubtitle
+      }
+    };
+
+    if (existingSlideIdx >= 0) {
+      deck.slides[existingSlideIdx] = slide;
+    } else {
+      deck.slides.push(slide);
+    }
+
+    const saved = deckStore.saveStudioMerge(
+      req.params.deckId,
+      login,
+      isDirector,
+      {
+        baseVersion: existing.payload.version,
+        deck,
+        dirtySlideIds: [targetSlideId],
+        deletedSlideIds: [],
+        dirtyProductIds: [],
+        deletedProductIds: [],
+        metaDirty: false,
+        structureDirty: true,
+        interactiveDirty: true
+      },
+      process.env.PUBLIC_URL
+    );
+    if (!saved.ok) {
+      return reply.code(saved.status).send({ error: saved.message });
+    }
+    syncActiveDeckIfMatched(req.params.deckId);
+    const savedSlide = saved.payload.deck.slides.find((s) => s.id === targetSlideId) || slide;
+    return {
+      ok: true,
+      slide: savedSlide,
+      poll: savedPoll,
+      quiz: savedQuiz,
+      version: saved.payload.version
+    };
   });
 
   app.post("/api/studio/ai/models", async (req, reply) => {

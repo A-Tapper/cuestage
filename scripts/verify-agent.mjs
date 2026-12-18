@@ -5,7 +5,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdtemp, mkdir, rm, readFile, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import JSZip from "jszip";
 import { startPresentationServer } from "../apps/server/dist/index.js";
@@ -44,9 +44,12 @@ try {
   const zip = await JSZip.loadAsync(await archive.arrayBuffer());
   const bundle = join(dir, "Архив CueStage");
   await mkdir(bundle);
-  const archiveFile = join(dir, "agent.zip");
-  await writeFile(archiveFile, await zip.generateAsync({type:"nodebuffer"}));
-  await run("unzip", ["-q",archiveFile,"-d",bundle]);
+  for (const [entryPath, entry] of Object.entries(zip.files)) {
+    if (entry.dir) continue;
+    const outPath = join(bundle, entryPath);
+    await mkdir(dirname(outPath), { recursive: true });
+    await writeFile(outPath, await entry.async("nodebuffer"));
+  }
   for (const client of clients) {
     const home = join(dir, "home " + client);
     const env = {

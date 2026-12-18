@@ -1,6 +1,7 @@
 import { artworkUrl } from "../handoff/artwork";
-import { useEffect, useState } from "react";
-import { Check, Copy, Download, FileArchive, KeyRound, Radio, RotateCw } from "lucide-react";
+import { useEffect, useState, type FormEvent } from "react";
+import { useLocation } from "react-router-dom";
+import { Check, Copy, Download, FileArchive, KeyRound, Lock, Radio, RotateCw } from "lucide-react";
 import { AgentFileCheck } from "./AgentFileCheck";
 import "./agentSetup.css";
 import { api, useTeam, type Session } from "./api";
@@ -93,8 +94,39 @@ function Connection() {
 
 export function AgentSetup({s}:{s:ReturnType<typeof useTeamSettings>}) {
   const active = !!s.user?.hasMcpToken;
+  const { hash } = useLocation();
   const [studio,setStudio] = useState(active);
   const [client,setClient] = useState("codex");
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [pwError, setPwError] = useState("");
+  const [pwSuccess, setPwSuccess] = useState("");
+  useEffect(() => {
+    if (hash === "#security") {
+      document.getElementById("security")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }, [hash]);
+  const handlePasswordSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setPwError("");
+    setPwSuccess("");
+    if (newPassword.length < 12 || newPassword.length > 256) {
+      setPwError("Новый пароль должен содержать от 12 до 256 символов.");
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setPwError("Новые пароли не совпадают.");
+      return;
+    }
+    const ok = await s.changePassword(currentPassword, newPassword);
+    if (ok) {
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+      setPwSuccess("Пароль обновлён. Остальные активные сеансы завершены.");
+    }
+  };
   const install = "python3 install.py --client " + client;
   const config = JSON.stringify({command:"node",args:["/путь/к/server.mjs"],env:{CUESTAGE_URL:location.origin}}, null, 2);
   return <div className="ts-agent">
@@ -199,5 +231,31 @@ export function AgentSetup({s}:{s:ReturnType<typeof useTeamSettings>}) {
         <AgentFileCheck/>
       </section>
     </div>}
+    <section id="security">
+      <h2><Lock size={22} style={{ display: "inline", verticalAlign: "-3px", marginRight: "8px" }} />Пароль и безопасность</h2>
+      <p>Обновите пароль учётной записи. После смены пароля все остальные ваши сеансы будут завершены.</p>
+      <form onSubmit={e => void handlePasswordSubmit(e)} style={{ display: "grid", gap: "12px", maxWidth: "420px", marginTop: "16px" }}>
+        <label style={{ display: "grid", gap: "6px", fontSize: "14px", fontWeight: 500 }}>
+          Текущий пароль
+          <input type="password" autoComplete="current-password" required value={currentPassword}
+            onChange={e => setCurrentPassword(e.target.value)} disabled={s.busy} />
+        </label>
+        <label style={{ display: "grid", gap: "6px", fontSize: "14px", fontWeight: 500 }}>
+          Новый пароль (минимум 12 символов)
+          <input type="password" autoComplete="new-password" required minLength={12} maxLength={256} value={newPassword}
+            onChange={e => setNewPassword(e.target.value)} disabled={s.busy} />
+        </label>
+        <label style={{ display: "grid", gap: "6px", fontSize: "14px", fontWeight: 500 }}>
+          Повторите новый пароль
+          <input type="password" autoComplete="new-password" required minLength={12} maxLength={256} value={confirmPassword}
+            onChange={e => setConfirmPassword(e.target.value)} disabled={s.busy} />
+        </label>
+        {pwError && <p role="alert">{pwError}</p>}
+        {pwSuccess && <p role="status">{pwSuccess}</p>}
+        <div>
+          <button type="submit" className="ts-btn ts-primary" disabled={s.busy}>Сменить пароль</button>
+        </div>
+      </form>
+    </section>
   </div>;
 }

@@ -22,7 +22,7 @@ function instantiate(node: OriginalNode, values: Record<string, string>, inSvg =
       el.setAttribute("hidden", "");
       el.removeAttribute("src");
     }
-    else if (/^data:image\/(png|jpeg|webp);base64,/.test(value)) el.setAttribute("src", value);
+    else if (/^(data:image\/(png|jpeg|webp);base64,|\/uploads\/[a-zA-Z0-9_-]+\.[a-zA-Z0-9]+$)/.test(value)) el.setAttribute("src", value);
   } else {
     for (const child of node.children ?? []) el.append(instantiate(child, values, svg));
   }

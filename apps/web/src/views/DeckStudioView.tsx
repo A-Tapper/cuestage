@@ -45,20 +45,25 @@ import {
   ChevronRight,
   Copy,
   Download,
+  ExternalLink,
   FileUp,
   Folder,
   FolderPlus,
   Globe,
+  GripVertical,
   Lock,
   LogOut,
+  Monitor,
   Plus,
   Radio,
+  Redo2,
   RefreshCw,
   Save,
   Search,
   Share2,
   Sparkles,
   Trash2,
+  Undo2,
   Upload,
   UserCheck
 } from "lucide-react";
@@ -170,6 +175,43 @@ export function DeckStudioView() {
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  const [dragSlideId, setDragSlideId] = useState<string | null>(null);
+  const [dropTargetKey, setDropTargetKey] = useState<string | null>(null);
+  const [historyVersion, setHistoryVersion] = useState(0);
+  const historyRef = useRef<{
+    past: Array<{ draft: PublicPresentationConfig; selectedSlideId: string | null }>;
+    future: Array<{ draft: PublicPresentationConfig; selectedSlideId: string | null }>;
+    lastGroupKey: string;
+    lastAt: number;
+  }>({ past: [], future: [], lastGroupKey: "", lastAt: 0 });
+  const savedBaselineRef = useRef<PublicPresentationConfig | null>(null);
+  const draftRef = useRef<PublicPresentationConfig | null>(null);
+  const selectedSlideIdRef = useRef<string | null>(null);
+  draftRef.current = draft;
+  selectedSlideIdRef.current = selectedSlideId;
+
+  const resetHistory = useCallback((baseline: PublicPresentationConfig | null) => {
+    historyRef.current = { past: [], future: [], lastGroupKey: "", lastAt: 0 };
+    savedBaselineRef.current = baseline ? structuredClone(baseline) : null;
+    setHistoryVersion((v) => v + 1);
+  }, []);
+
+  const pushHistory = useCallback((groupKey?: string) => {
+    const cur = draftRef.current;
+    if (!cur) return;
+    const now = performance.now();
+    const h = historyRef.current;
+    if (groupKey && h.lastGroupKey === groupKey && now - h.lastAt < 900) {
+      h.lastAt = now;
+      return;
+    }
+    h.past = [...h.past.slice(-39), { draft: structuredClone(cur), selectedSlideId: selectedSlideIdRef.current }];
+    h.future = [];
+    h.lastGroupKey = groupKey ?? "";
+    h.lastAt = groupKey ? now : 0;
+    setHistoryVersion((v) => v + 1);
+  }, []);
+
   const clearDirtyState = useCallback(() => {
     setDirtySlideIds(new Set());
     setDeletedSlideIds(new Set());
@@ -257,6 +299,7 @@ export function DeckStudioView() {
         setLoadedVersion(payload.version || 1);
         setRemoteVersion(payload.version || 1);
         clearDirtyState();
+        resetHistory(payload.deck);
         setSelectedSlideId((prev) => {
           if (preserveSelection && prev && payload.deck.slides.some((s) => s.id === prev)) {
             return prev;
@@ -289,6 +332,7 @@ export function DeckStudioView() {
       setDeckError(null);
       setEditorBroadcastInfo(null);
       clearDirtyState();
+      resetHistory(null);
       return;
     }
     setBroadcastModalTarget(null);
@@ -296,6 +340,7 @@ export function DeckStudioView() {
     setEditorBroadcastInfo(null);
     setDraft(null);
     clearDirtyState();
+    resetHistory(null);
     let alive=true;
     void loadStudioDeck(false);
 
@@ -367,6 +412,7 @@ export function DeckStudioView() {
       setLoadedVersion(json.version || loadedVersion + 1);
       setRemoteVersion(json.version || loadedVersion + 1);
       clearDirtyState();
+      savedBaselineRef.current = structuredClone(json.deck);
       flashStatus(
         json.mergedWithRemote ? "Сохранено (объединено с правками коллег)" : "Изменения сохранены"
       );
@@ -394,18 +440,84 @@ export function DeckStudioView() {
     flashStatus
   ]);
 
-  // Ctrl+S / Cmd+S shortcut
+  const applyHistory = useCallback(
+    (direction: "undo" | "redo") => {
+      const cur = draftRef.current;
+      if (!cur || saving) return;
+      const h = historyRef.current;
+      const src = direction === "undo" ? h.past : h.future;
+      const dst = direction === "undo" ? h.future : h.past;
+      const entry = src.pop();
+      if (!entry) return;
+      dst.push({ draft: structuredClone(cur), selectedSlideId: selectedSlideIdRef.current });
+      h.lastGroupKey = "";
+      h.lastAt = 0;
+
+      const restored = entry.draft;
+      setDraft(restored);
+      setSelectedSlideId(
+        entry.selectedSlideId && restored.slides.some((s) => s.id === entry.selectedSlideId)
+          ? entry.selectedSlideId
+          : restored.slides[0]?.id ?? null
+      );
+
+      const base = savedBaselineRef.current;
+      const restoredSlideIds = new Set(restored.slides.map((s) => s.id));
+      const restoredProductIds = new Set(restored.products.map((p) => p.id));
+      setDirtySlideIds(restoredSlideIds);
+      setDirtyProductIds(restoredProductIds);
+      setDeletedSlideIds(
+        base ? new Set(base.slides.filter((s) => !restoredSlideIds.has(s.id)).map((s) => s.id)) : new Set()
+      );
+      setDeletedProductIds(
+        base ? new Set(base.products.filter((p) => !restoredProductIds.has(p.id)).map((p) => p.id)) : new Set()
+      );
+      setMetaDirty(true);
+      setStructureDirty(true);
+      setInteractiveDirty(true);
+      setHistoryVersion((v) => v + 1);
+    },
+    [saving]
+  );
+
+  // Ctrl+S / Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y / Ctrl+D shortcuts
   useEffect(() => {
     if (!deckId || !draft) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+      if (!(e.ctrlKey || e.metaKey)) return;
+      const key = e.key.toLowerCase();
+      if (key === "s") {
         e.preventDefault();
         void saveStudioChanges();
+        return;
+      }
+      const target = e.target as HTMLElement | null;
+      if (
+        target?.closest("input, textarea, select, [contenteditable=true], dialog") ||
+        document.querySelector("dialog[open]")
+      ) {
+        return;
+      }
+      if (key === "z" && !e.shiftKey) {
+        e.preventDefault();
+        applyHistory("undo");
+      } else if ((key === "z" && e.shiftKey) || key === "y") {
+        e.preventDefault();
+        applyHistory("redo");
+      } else if (key === "d") {
+        e.preventDefault();
+        const cur = draftRef.current;
+        const selId = selectedSlideIdRef.current ?? cur?.slides[0]?.id;
+        if (cur && selId) {
+          const newId = `${selId}-c-${Math.random().toString(36).slice(2, 5)}`;
+          setSelectedSlideId(newId);
+          emitStructureOp({ type: "duplicateSlide", slideId: selId, newSlideId: newId });
+        }
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [deckId, draft, saveStudioChanges]);
+  }, [deckId, draft, saveStudioChanges, applyHistory]);
 
   // Warn before closing tab with unsaved changes
   useEffect(() => {
@@ -557,6 +669,7 @@ export function DeckStudioView() {
     if (!draft) return;
     if (op.type === "deleteProduct" && !window.confirm("Удалить раздел? Его слайды останутся среди общих.")) return;
     if (op.type === "deleteSlide" && !window.confirm("Удалить слайд из презентации?")) return;
+    pushHistory();
     setStructureDirty(true);
 
     setDraft((prev) => {
@@ -868,8 +981,42 @@ export function DeckStudioView() {
     void loadStudioDeck(true);
   };
 
+  const reorderSlide = (fromId: string, toSlideId: string | null, targetProductId: string | null) => {
+    if (!draft || fromId === toSlideId) return;
+    const fromIdx = draft.slides.findIndex((s) => s.id === fromId);
+    if (fromIdx < 0) return;
+    pushHistory();
+    const nextSlides = [...draft.slides];
+    const [rawMoved] = nextSlides.splice(fromIdx, 1);
+    const moved: Slide = { ...rawMoved, productId: targetProductId };
+    if (toSlideId) {
+      const targetIdx = nextSlides.findIndex((s) => s.id === toSlideId);
+      if (targetIdx >= 0) {
+        nextSlides.splice(targetIdx, 0, moved);
+      } else {
+        nextSlides.push(moved);
+      }
+    } else {
+      let lastGroupIdx = -1;
+      nextSlides.forEach((s, i) => {
+        if (s.productId === targetProductId) lastGroupIdx = i;
+      });
+      if (lastGroupIdx >= 0) {
+        nextSlides.splice(lastGroupIdx + 1, 0, moved);
+      } else {
+        nextSlides.push(moved);
+      }
+    }
+    setDraft({ ...draft, slides: nextSlides });
+    setDirtySlideIds((prev) => new Set(prev).add(fromId));
+    setStructureDirty(true);
+    setFocusedProductId(targetProductId);
+    setCollapsedGroups((prev) => ({ ...prev, [targetProductId ?? "__general__"]: false }));
+  };
+
   const updateCanvasElement = (elementId: string, patch: Partial<CanvasElement>) => {
     if (!selectedSlide || selectedSlide.layout !== "canvas") return;
+    pushHistory(`canvas:${selectedSlide.id}:${elementId}`);
     const updatedSlide: Slide = {
       ...selectedSlide,
       data: {
@@ -901,6 +1048,7 @@ export function DeckStudioView() {
             value={draft.title}
             onChange={(e) => {
               const title = e.target.value;
+              pushHistory("meta:title");
               setDraft({ ...draft, title });
               queueMetaPatch({ title });
             }}
@@ -928,17 +1076,41 @@ export function DeckStudioView() {
           {statusMsg && <span className="text-xs text-emerald-300">{statusMsg}</span>}
           {errorMsg && <span role="alert" className="text-xs text-rose-300">{errorMsg}</span>}
         </div>
-        <div className="le-studio-actions" inert={saving}>
+        <div className="le-studio-actions" inert={saving} data-history={historyVersion}>
           <StudioStyleButton
             slides={draft.slides}
             index={selectedSlideIdx}
             apply={(slides) => {
+              pushHistory();
               const changed = slides.filter((s, i) => s !== draft.slides[i]).map((s) => s.id);
               setDraft({ ...draft, slides });
               setDirtySlideIds((prev) => new Set([...prev, ...changed]));
             }}
           />
           <ExportButton studio getDeck={() => draft} />
+
+          <div className="inline-flex items-center rounded-lg bg-white/5 border border-white/15 overflow-hidden">
+            <button
+              type="button"
+              disabled={saving || historyRef.current.past.length === 0}
+              onClick={() => applyHistory("undo")}
+              title="Отменить (Ctrl+Z)"
+              aria-label="Отменить (Ctrl+Z)"
+              className="p-1.5 text-slate-200 hover:bg-white/10 disabled:opacity-30"
+            >
+              <Undo2 className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              disabled={saving || historyRef.current.future.length === 0}
+              onClick={() => applyHistory("redo")}
+              title="Повторить (Ctrl+Shift+Z)"
+              aria-label="Повторить (Ctrl+Shift+Z)"
+              className="p-1.5 text-slate-200 hover:bg-white/10 disabled:opacity-30 border-l border-white/10"
+            >
+              <Redo2 className="w-3.5 h-3.5" />
+            </button>
+          </div>
 
           {deckMeta && (
             <button
@@ -984,6 +1156,47 @@ export function DeckStudioView() {
         </div>
       </header>
 
+      {editorBroadcastInfo?.isLive && (
+        <div className="px-4 py-2 rounded-xl bg-emerald-500/15 border border-emerald-400/35 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex items-center gap-2 text-emerald-100 font-semibold">
+            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+            <span>Эфир активен · зрителей: {editorBroadcastInfo.audienceCount}</span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              to={`/director/${encodeURIComponent(deckId)}`}
+              target="_blank"
+              rel="noreferrer"
+              className="px-2.5 py-1 rounded-lg bg-emerald-500/25 border border-emerald-300/40 text-emerald-50 hover:bg-emerald-500/35 inline-flex items-center gap-1 font-semibold"
+            >
+              <ExternalLink className="w-3 h-3" /> Пульт ведущего
+            </Link>
+            <Link
+              to={`/stage/${encodeURIComponent(deckId)}`}
+              target="_blank"
+              rel="noreferrer"
+              className="px-2.5 py-1 rounded-lg bg-white/10 border border-white/15 text-white hover:bg-white/15 inline-flex items-center gap-1 font-semibold"
+            >
+              <Monitor className="w-3 h-3" /> Экран
+            </Link>
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(editorBroadcastInfo.joinUrl);
+                  flashStatus("Ссылка для зрителей скопирована");
+                } catch {
+                  flashStatus("Откройте «Вещание», чтобы скопировать ссылку");
+                }
+              }}
+              className="px-2.5 py-1 rounded-lg bg-white/10 border border-white/15 text-white hover:bg-white/15 inline-flex items-center gap-1 font-semibold"
+            >
+              <Copy className="w-3 h-3" /> Ссылка зрителям
+            </button>
+          </div>
+        </div>
+      )}
+
       {leaveTo && <EditorDialog title="Сохранить изменения?" busy={saving} close={()=>setLeaveTo("")}
         footer={<>
           <button className="le-button" disabled={saving} onClick={()=>{setLeaveTo("");navigate(leaveTo)}}>Выйти без сохранения</button>
@@ -1025,6 +1238,7 @@ export function DeckStudioView() {
               value={draft.bgStyle || "glow"}
               onChange={(e) => {
                 const bgStyle = e.target.value as BgStyle;
+                pushHistory("meta:bg");
                 setDraft({ ...draft, bgStyle });
                 queueMetaPatch({ bgStyle });
               }}
@@ -1043,6 +1257,7 @@ export function DeckStudioView() {
                 checked={Boolean(draft.zoomCleanMode)}
                 onChange={(e) => {
                   const zoomCleanMode = e.target.checked;
+                  pushHistory("meta:zoom");
                   setDraft({ ...draft, zoomCleanMode });
                   queueMetaPatch({ zoomCleanMode });
                 }}
@@ -1102,6 +1317,7 @@ export function DeckStudioView() {
                     value={selectedProduct.name}
                     onChange={(e) => {
                       const updated: Product = { ...selectedProduct, name: e.target.value };
+                      pushHistory(`prod:${selectedProduct.id}:name`);
                       setDraft({
                         ...draft,
                         products: draft.products.map((p) => (p.id === updated.id ? updated : p))
@@ -1275,7 +1491,26 @@ export function DeckStudioView() {
             <div className="space-y-2 max-h-[540px] overflow-y-auto pr-1">
               {/* General Slides Folder */}
               <div className="rounded-xl border border-white/10 bg-white/[0.03] overflow-hidden">
-                <div className="px-2.5 py-2 flex items-center justify-between gap-2 bg-white/[0.03]">
+                <div
+                  className={`px-2.5 py-2 flex items-center justify-between gap-2 bg-white/[0.03] ${
+                    dropTargetKey === "folder:__general__" ? "ring-1 ring-amber-400 bg-amber-500/15" : ""
+                  }`}
+                  onDragOver={(e) => {
+                    if (!dragSlideId) return;
+                    e.preventDefault();
+                    setDropTargetKey("folder:__general__");
+                  }}
+                  onDragLeave={() => {
+                    if (dropTargetKey === "folder:__general__") setDropTargetKey(null);
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    const fromId = dragSlideId || e.dataTransfer.getData("text/plain");
+                    setDragSlideId(null);
+                    setDropTargetKey(null);
+                    if (fromId) reorderSlide(fromId, null, null);
+                  }}
+                >
                   <button
                     type="button"
                     onClick={() =>
@@ -1315,12 +1550,40 @@ export function DeckStudioView() {
                         return (
                           <div
                             key={s.id}
+                            draggable
+                            onDragStart={(e) => {
+                              setDragSlideId(s.id);
+                              e.dataTransfer.effectAllowed = "move";
+                              e.dataTransfer.setData("text/plain", s.id);
+                            }}
+                            onDragOver={(e) => {
+                              if (!dragSlideId || dragSlideId === s.id) return;
+                              e.preventDefault();
+                              setDropTargetKey(s.id);
+                            }}
+                            onDragLeave={() => {
+                              if (dropTargetKey === s.id) setDropTargetKey(null);
+                            }}
+                            onDrop={(e) => {
+                              e.preventDefault();
+                              const fromId = dragSlideId || e.dataTransfer.getData("text/plain");
+                              setDragSlideId(null);
+                              setDropTargetKey(null);
+                              if (fromId && fromId !== s.id) reorderSlide(fromId, s.id, null);
+                            }}
+                            onDragEnd={() => {
+                              setDragSlideId(null);
+                              setDropTargetKey(null);
+                            }}
                             className={`px-2 py-1.5 rounded-lg border transition flex items-center justify-between gap-1 ${
-                              active
-                                ? "bg-amber-500/18 border-amber-400"
-                                : "border-transparent bg-white/[0.02] hover:bg-white/[0.06]"
+                              dropTargetKey === s.id
+                                ? "border-amber-400 bg-amber-500/20"
+                                : active
+                                  ? "bg-amber-500/18 border-amber-400"
+                                  : "border-transparent bg-white/[0.02] hover:bg-white/[0.06]"
                             }`}
                           >
+                            <GripVertical className="w-3 h-3 text-slate-500 shrink-0 cursor-grab" aria-hidden="true" />
                             <button
                               type="button"
                               aria-current={active}
@@ -1424,8 +1687,25 @@ export function DeckStudioView() {
                     }`}
                   >
                     <div
-                      className="px-2.5 py-2 flex items-center justify-between gap-1.5 bg-white/[0.03]"
+                      className={`px-2.5 py-2 flex items-center justify-between gap-1.5 bg-white/[0.03] ${
+                        dropTargetKey === `folder:${product.id}` ? "ring-1 ring-amber-400 bg-amber-500/15" : ""
+                      }`}
                       style={{ borderLeft: `4px solid ${resolvedAccent}` }}
+                      onDragOver={(e) => {
+                        if (!dragSlideId) return;
+                        e.preventDefault();
+                        setDropTargetKey(`folder:${product.id}`);
+                      }}
+                      onDragLeave={() => {
+                        if (dropTargetKey === `folder:${product.id}`) setDropTargetKey(null);
+                      }}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        const fromId = dragSlideId || e.dataTransfer.getData("text/plain");
+                        setDragSlideId(null);
+                        setDropTargetKey(null);
+                        if (fromId) reorderSlide(fromId, null, product.id);
+                      }}
                     >
                       <button
                         type="button"
@@ -1529,12 +1809,40 @@ export function DeckStudioView() {
                             return (
                               <div
                                 key={s.id}
+                                draggable
+                                onDragStart={(e) => {
+                                  setDragSlideId(s.id);
+                                  e.dataTransfer.effectAllowed = "move";
+                                  e.dataTransfer.setData("text/plain", s.id);
+                                }}
+                                onDragOver={(e) => {
+                                  if (!dragSlideId || dragSlideId === s.id) return;
+                                  e.preventDefault();
+                                  setDropTargetKey(s.id);
+                                }}
+                                onDragLeave={() => {
+                                  if (dropTargetKey === s.id) setDropTargetKey(null);
+                                }}
+                                onDrop={(e) => {
+                                  e.preventDefault();
+                                  const fromId = dragSlideId || e.dataTransfer.getData("text/plain");
+                                  setDragSlideId(null);
+                                  setDropTargetKey(null);
+                                  if (fromId && fromId !== s.id) reorderSlide(fromId, s.id, product.id);
+                                }}
+                                onDragEnd={() => {
+                                  setDragSlideId(null);
+                                  setDropTargetKey(null);
+                                }}
                                 className={`px-2 py-1.5 rounded-lg border transition flex items-center justify-between gap-1 ${
-                                  active
-                                    ? "bg-amber-500/18 border-amber-400"
-                                    : "border-transparent bg-white/[0.02] hover:bg-white/[0.06]"
+                                  dropTargetKey === s.id
+                                    ? "border-amber-400 bg-amber-500/20"
+                                    : active
+                                      ? "bg-amber-500/18 border-amber-400"
+                                      : "border-transparent bg-white/[0.02] hover:bg-white/[0.06]"
                                 }`}
                               >
+                                <GripVertical className="w-3 h-3 text-slate-500 shrink-0 cursor-grab" aria-hidden="true" />
                                 <button
                                   type="button"
                                   onClick={() => selectFromOutline(s)}
@@ -1695,6 +2003,7 @@ export function DeckStudioView() {
               selectedCanvasElementId={selectedCanvasElementId}
               onSelectCanvasElement={setSelectedCanvasElementId}
               onChangeSlide={(updater) => {
+                pushHistory(`slide:${selectedSlide.id}`);
                 const updated = updater(selectedSlide);
                 setDraft({
                   ...draft,
@@ -1705,6 +2014,7 @@ export function DeckStudioView() {
               onChangePoll={(pollId, updater) => {
                 const cur = draft.polls[pollId];
                 if (!cur) return;
+                pushHistory(`poll:${pollId}`);
                 const updated = updater(cur);
                 setDraft({
                   ...draft,
@@ -1715,6 +2025,7 @@ export function DeckStudioView() {
               onChangeQuiz={(quizId, updater) => {
                 const cur = draft.quizzes[quizId];
                 if (!cur) return;
+                pushHistory(`quiz:${quizId}`);
                 const updated = updater(cur);
                 setDraft({
                   ...draft,
@@ -1781,6 +2092,7 @@ export function DeckStudioView() {
         authHeaders={authHeaders}
         onClose={() => setShowAiModal(false)}
         onApplySlide={(updated) => {
+          pushHistory();
           setDraft({
             ...draft,
             slides: draft.slides.map((s) => (s.id === updated.id ? updated : s))

@@ -1,13 +1,29 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
+import { existsSync } from "node:fs";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
+function findBrowserBinary() {
+  if (process.env.CUESTAGE_EXPORT_BROWSER) return process.env.CUESTAGE_EXPORT_BROWSER;
+  const candidates = [
+    "/Applications/Comet.app/Contents/MacOS/Comet",
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    "/usr/bin/google-chrome",
+    "/usr/bin/chromium",
+    "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+    "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
+    "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+    "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe"
+  ];
+  return candidates.find((p) => existsSync(p)) ?? candidates[0];
+}
+
 // Start the Vite web app first. Export fixtures contain no live deck or audience data.
 const base = process.env.CUESTAGE_EXPORT_URL ?? "http://127.0.0.1:5498";
-const binary = process.env.CUESTAGE_EXPORT_BROWSER ?? "/Applications/Comet.app/Contents/MacOS/Comet";
+const binary = findBrowserBinary();
 const output = process.env.CUESTAGE_EXPORT_OUTPUT ?? await mkdtemp(join(tmpdir(), "cuestage-exports-"));
 const profile = await mkdtemp(join(tmpdir(), "cuestage-export-browser-"));
 await mkdir(output, { recursive: true });

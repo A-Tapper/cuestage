@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, NavLink } from "react-router-dom";
-import { ChevronDown, CirclePlay, LogOut, Menu, X } from "lucide-react";
+import { ChevronDown, CirclePlay, KeyRound, LogOut, Menu, X } from "lucide-react";
 import { useTeam, message } from "./api";
 import "./logo.css";
 
@@ -64,6 +64,7 @@ export function TeamHeader() {
           <div><strong>{user?.displayName}</strong><p>@{user?.login}</p></div>
           <nav aria-label="Разделы">{links}</nav>
           <Link to="/demo"><CirclePlay size={18}/>Пройти демо</Link>
+          <Link to="/agent#security"><KeyRound size={18}/>Сменить пароль</Link>
           <button onClick={() => void logout().catch(e => setError(message(e)))}><LogOut size={18}/>Выйти</button>
           {error && <p role="alert">{error}</p>}
         </div>}

@@ -8,8 +8,10 @@ const date = (value:number) => new Date(value).toLocaleString("ru", {dateStyle:"
 export function MemberAccess({s,person,close}:{s:Settings;person:TeamUser;close():void}) {
   const [role,setRole] = useState(person.role);
   const [revoke,setRevoke] = useState(false);
+  const [resetting,setResetting] = useState(false);
   const changed = role !== person.role;
   const pending = person.pending && person.active;
+  const busyAction = revoke || resetting;
   return <>
     <p><strong>{person.displayName}</strong> · @{person.login}</p>
     <dl className="ts-summary">
@@ -20,9 +22,14 @@ export function MemberAccess({s,person,close}:{s:Settings;person:TeamUser;close(
       <dt>Ключ MCP</dt><dd>{person.hasMcpToken ? person.mcpTokenCreatedAt ? "Создан " + date(person.mcpTokenCreatedAt) : "Действует" : "Нет ключа"}</dd>
       <dt>Запрос по ключу</dt><dd>{person.mcpLastUsedAt ? date(person.mcpLastUsedAt) : "Запросов не было"}</dd>
     </dl>
-    {person.hasMcpToken && <button className="ts-text ts-danger" disabled={s.busy || changed || revoke}
-      onClick={() => setRevoke(true)}>Отозвать ключ MCP</button>}
+    <div className="ts-row">
+      {person.hasMcpToken && <button className="ts-text ts-danger" disabled={s.busy || changed || busyAction}
+        onClick={() => { setResetting(false); setRevoke(true); }}>Отозвать ключ MCP</button>}
+      {person.active && !person.pending && <button className="ts-text ts-danger" disabled={s.busy || changed || busyAction}
+        onClick={() => { setRevoke(false); setResetting(true); }}>Сбросить пароль</button>}
+    </div>
     {revoke ? <p>Все агенты с этим ключом потеряют подключение. Вход по паролю останется доступен. Вернуть ключ нельзя.</p> :
+      resetting ? <p>Текущие сеансы @{person.login} завершатся, и будет создана одноразовая ссылка на 7 дней для задания нового пароля. Вводное демо проходить заново не придётся.</p> :
       <>
         <label>Роль<select value={role} disabled={s.busy || !person.active}
           onChange={e => setRole(e.target.value as TeamUser["role"])}>
@@ -35,14 +42,16 @@ export function MemberAccess({s,person,close}:{s:Settings;person:TeamUser;close(
           "Новые права отобразятся у коллеги после обновления страницы."}</p>}
       </>}
     {s.error && <p role="alert">{s.error}</p>}
-    {revoke || changed ? <button className={"ts-btn " + (revoke ? "ts-destructive" : "ts-primary")} disabled={s.busy}
+    {revoke || resetting || changed ? <button className={"ts-btn " + (busyAction ? "ts-destructive" : "ts-primary")} disabled={s.busy}
       onClick={async () => {
-        if (await (revoke ? s.revokeMemberKey(person.login) : s.changeRole(person.login,role))) close();
-      }}>{revoke ? "Подтвердить отзыв ключа" : "Подтвердить смену роли"}</button> :
+        const ok = await (revoke ? s.revokeMemberKey(person.login)
+          : resetting ? s.resetPassword(person.login) : s.changeRole(person.login,role));
+        if (ok) close();
+      }}>{revoke ? "Подтвердить отзыв ключа" : resetting ? "Подтвердить сброс пароля" : "Подтвердить смену роли"}</button> :
       pending && (!person.inviteExpiresAt || person.inviteExpiresAt <= Date.now()) &&
       <button className="ts-btn ts-primary" disabled={s.busy} onClick={async () => {
         if (await s.renew(person.login)) close();
       }}>Создать ссылку</button>}
-    <button className="ts-text" disabled={s.busy} onClick={close}>{revoke || changed ? "Отмена" : "Готово"}</button>
+    <button className="ts-text" disabled={s.busy} onClick={close}>{busyAction || changed ? "Отмена" : "Готово"}</button>
   </>;
 }

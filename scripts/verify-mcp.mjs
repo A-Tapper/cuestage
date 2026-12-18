@@ -89,7 +89,9 @@ try {
     "cuestage_update_deck_meta",
     "cuestage_share_deck",
     "cuestage_start_broadcast",
-    "cuestage_stop_broadcast"
+    "cuestage_stop_broadcast",
+    "cuestage_upload_media",
+    "cuestage_upsert_interactive"
   ];
   assert.equal(toolNames.length, expectedTools.length);
   for (const expected of expectedTools) {
@@ -192,6 +194,52 @@ try {
     })
   );
 
+  const uploadedMedia = parseToolJson(
+    await mcpClient.callTool({
+      name: "cuestage_upload_media",
+      arguments: {
+        filename: "pixel.png",
+        mimeType: "image/png",
+        dataBase64: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+      }
+    })
+  );
+  assert.match(uploadedMedia.url, /^\/uploads\/[a-zA-Z0-9_-]+\.png$/);
+
+  const quizRes = parseToolJson(
+    await mcpClient.callTool({
+      name: "cuestage_upsert_interactive",
+      arguments: {
+        deckId,
+        productId,
+        kind: "quiz",
+        question: "Какой год является текущим в тесте?",
+        options: ["2025", "2026", "2027"],
+        correctIndex: 1,
+        durationSec: 25,
+        quizGroupTitle: "Большой квиз",
+        headline: "Раунд 1",
+        speakerNotes: "Запустите таймер квиза."
+      }
+    })
+  );
+  assert.equal(quizRes.ok, true);
+  assert.equal(quizRes.quiz.quizGroupTitle, "Большой квиз");
+
+  const resultsRes = parseToolJson(
+    await mcpClient.callTool({
+      name: "cuestage_upsert_interactive",
+      arguments: {
+        deckId,
+        kind: "quiz-results",
+        quizGroupTitle: "Большой квиз",
+        headline: "Итоги Большого квиза"
+      }
+    })
+  );
+  assert.equal(resultsRes.ok, true);
+  assert.equal(resultsRes.slide.data.interactiveType, "quiz-results");
+
   const fetched = parseToolJson(
     await mcpClient.callTool({ name: "cuestage_get_deck", arguments: { deckId } })
   );
@@ -200,6 +248,8 @@ try {
     fetched.deck.slides.find((s) => s.id === kpiSlideId).data.headline,
     "Ключевые KPI AI Platform"
   );
+  assert.ok(fetched.deck.quizzes[quizRes.quiz.id]);
+  assert.ok(fetched.deck.slides.some((s) => s.id === resultsRes.slide.id));
 
   const started = parseToolJson(
     await mcpClient.callTool({ name: "cuestage_start_broadcast", arguments: { deckId } })

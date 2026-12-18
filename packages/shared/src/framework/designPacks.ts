@@ -83,8 +83,10 @@ export function originalValuesError(
     if (!fields?.includes(key) || key === "title" || typeof value !== "string")
       return "Неизвестное поле макета " + original.id + " · " + key;
     if (key.startsWith("img")) {
-      if (value !== "" && (value.length > 12000000 || !/^data:image\/(png|jpeg|webp);base64,[a-zA-Z0-9+/=]+$/.test(value)))
-        return "Для иллюстрации нужен встроенный PNG, JPEG или WebP.";
+      const validInline = value.length <= 12000000 && /^data:image\/(png|jpeg|webp);base64,[a-zA-Z0-9+/=]+$/.test(value);
+      const validUpload = /^\/uploads\/[a-zA-Z0-9_-]+\.(png|jpe?g|webp)$/.test(value);
+      if (value !== "" && !validInline && !validUpload)
+        return "Для иллюстрации нужен PNG, JPEG или WebP.";
     } else if (value.length > 4000 || value.startsWith("data:")) {
       return "Слишком длинный текст или недопустимое значение поля " + key;
     }

@@ -529,6 +529,68 @@ server.registerTool("cuestage_check_project", {
   });
 });
 
+server.registerTool(
+  "cuestage_upload_media",
+  {
+    title: "Загрузить медиафайл в CueStage",
+    description: "Загружает PNG, JPEG, WebP, GIF или короткое MP4/WebM видео (до 20 МБ) и возвращает локальный URL вида /uploads/...",
+    inputSchema: {
+      filename: z.string().min(1).describe("Имя файла, например chart.png"),
+      mimeType: z
+        .enum(["image/png", "image/jpeg", "image/webp", "image/gif", "video/mp4", "video/webm"])
+        .describe("MIME-тип медиафайла"),
+      dataBase64: z.string().min(8).describe("Содержимое файла в base64 (допускается data URL или чистый base64)")
+    }
+  },
+  async ({ filename, mimeType, dataBase64 }) => {
+    try {
+      const res = await api.request("POST", "/api/uploads", { filename, mimeType, dataBase64 });
+      return okJson(res);
+    } catch (err) {
+      return errResult(err);
+    }
+  }
+);
+
+server.registerTool(
+  "cuestage_upsert_interactive",
+  {
+    title: "Создать или обновить опрос, квиз или итоги квиза",
+    description:
+      "Добавляет или обновляет интерактивный слайд (опрос, вопрос квиза с объединением в серию quizGroupTitle или слайд итогов квиза quiz-results) в существующей презентации Studio",
+    inputSchema: {
+      deckId: z.string().min(2).describe("ID презентации"),
+      kind: z.enum(["poll", "quiz", "quiz-results"]).describe("Тип интерактива"),
+      productId: z.string().nullable().optional().describe("ID раздела или null для общих слайдов"),
+      slideId: z.string().optional().describe("Опционально: ID существующего interactive-слайда для обновления"),
+      pollId: z.string().optional().describe("Опционально: ID опроса"),
+      quizId: z.string().optional().describe("Опционально: ID вопроса квиза"),
+      question: z.string().optional().describe("Текст вопроса (для poll и quiz)"),
+      options: z.array(z.string()).optional().describe("Варианты ответа (2-8 для poll, 2-6 для quiz)"),
+      multiSelect: z.boolean().optional().describe("Разрешить выбор нескольких вариантов (только для poll)"),
+      correctIndex: z.number().int().min(0).optional().describe("Индекс верного ответа с 0 (только для quiz)"),
+      durationSec: z.number().int().min(10).max(300).optional().describe("Таймер в секундах (10..300, для quiz)"),
+      quizGroupId: z.string().optional().describe("ID группы квиза (или __all__ для общего рейтинга на quiz-results)"),
+      quizGroupTitle: z.string().optional().describe("Название квиза/серии (например, 'Большой квиз')"),
+      headline: z.string().optional().describe("Заголовок слайда на экране"),
+      subtitle: z.string().optional().describe("Подзаголовок слайда на экране"),
+      speakerNotes: z.string().optional().describe("Заметки для суфлёра")
+    }
+  },
+  async ({ deckId, ...payload }) => {
+    try {
+      const res = await api.request(
+        "POST",
+        `/api/studio/decks/${encodeURIComponent(deckId)}/interactive`,
+        payload
+      );
+      return okJson(res);
+    } catch (err) {
+      return errResult(err);
+    }
+  }
+);
+
 if (clientConfig.token) {
   server.registerResource(
     "style-packs",

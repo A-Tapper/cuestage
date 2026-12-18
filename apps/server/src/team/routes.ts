@@ -201,6 +201,23 @@ export function registerTeamAccess(
     return { ok: true };
   });
 
+  app.post("/api/auth/password", { bodyLimit: 4096 }, async (req, reply) => {
+    if (!req.teamUser) return reply.code(401).send({ error: "Войдите в рабочее пространство" });
+    if (!canAttempt(req, "password")) return reply.code(429).send({ error: "Повторите попытку позже" });
+    const { currentPassword, newPassword } = fields(req);
+    if (typeof currentPassword !== "string" || currentPassword.length === 0 || !validPassword(newPassword)) {
+      return reply.code(400).send({ error: "Укажите текущий пароль и новый пароль от 12 до 256 символов" });
+    }
+    const ok = await access.changePassword(
+      req.teamUser.login,
+      currentPassword,
+      newPassword,
+      readSessionCookie(req.headers)
+    );
+    if (!ok) return reply.code(401).send({ error: "Текущий пароль не подошёл" });
+    return { ok: true };
+  });
+
   app.post("/api/onboarding/progress", { bodyLimit: 4096 }, async (req, reply) => {
     if (!req.teamUser) return reply.code(401).send({ error: "Войдите в рабочее пространство" });
     const { step } = fields(req);
@@ -241,6 +258,22 @@ export function registerTeamAccess(
     const login = teamLogin(req.params.login);
     const invitation = login ? access.refreshInvite(login) : undefined;
     if (!invitation) return reply.code(409).send({ error: "Для этой учётной записи приглашение недоступно" });
+    return invitation;
+  });
+
+  app.post<{ Params: { login: string } }>("/api/admin/users/:login/reset-password", async (req, reply) => {
+    const login = teamLogin(req.params.login);
+    if (!login) return reply.code(400).send({ error: "Проверьте логин участника" });
+    if (login === req.teamUser!.login) {
+      return reply.code(409).send({ error: "Свой пароль измените в настройках профиля" });
+    }
+    const invitation = access.resetPassword(login);
+    if (!invitation) {
+      return reply.code(409).send({
+        error: "Нельзя сбросить пароль этого участника (проверьте статус или наличие другого администратора)"
+      });
+    }
+    disconnectUser(login);
     return invitation;
   });
 

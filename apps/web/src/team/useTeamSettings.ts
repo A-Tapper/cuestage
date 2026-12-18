@@ -65,18 +65,28 @@ export function useTeamSettings() {
       setBusy(false);
     }
   }
-  function issueInvite(path: string, body: object) {
+  function issueInvite(path: string, body: object, successMessage = "Приглашение готово") {
     return act(async () => {
       clearInvite();
       const result = await api<Issued>(path, "POST", body);
       update(result.user);
       setInvite({ login: result.user.login, url: inviteUrl(result.token) });
-    }, "Приглашение готово");
+    }, successMessage);
   }
   const issue = (login: string, displayName: string, role: TeamUser["role"]) =>
     issueInvite("/api/admin/users", { login, displayName, role });
   const renew = (login: string) =>
     issueInvite("/api/admin/users/" + encodeURIComponent(login) + "/invite", {});
+  const resetPassword = (login: string) =>
+    issueInvite(
+      "/api/admin/users/" + encodeURIComponent(login) + "/reset-password",
+      {},
+      "Ссылка для сброса пароля готова"
+    );
+  const changePassword = (currentPassword: string, newPassword: string) =>
+    act(async () => {
+      await api("/api/auth/password", "POST", { currentPassword, newPassword });
+    }, "Пароль обновлён. Остальные сеансы завершены");
   const toggle = (login: string, active: boolean) =>
     act(
       async () => {
@@ -163,6 +173,8 @@ export function useTeamSettings() {
     clearToken,
     issue,
     renew,
+    resetPassword,
+    changePassword,
     toggle,
     togglePack,
     changeRole,

@@ -11,6 +11,7 @@ function mediaUrls(slide: Slide): unknown[] {
   if (!slide?.data) return [];
   switch (slide.layout) {
     case "hero":
+      return [slide.data.imageUrl, ...Object.values(slide.data.templateValues ?? {})];
     case "chapter":
     case "showcase":
     case "media":

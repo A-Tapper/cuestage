@@ -1,0 +1,285 @@
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { promisify } from "node:util";
+import { startPresentationServer } from "../apps/server/dist/index.js";
+
+const run = promisify(execFile);
+const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "cuestage-hardening-"));
+const dbPath = path.join(tmpDir, "test.sqlite");
+const uploadsDir = path.join(tmpDir, "uploads");
+const bootstrapToken = randomBytes(32).toString("base64url");
+const PNG_1X1_B64 =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+
+let srv;
+try {
+  srv = await startPresentationServer({
+    port: 0,
+    host: "127.0.0.1",
+    dbPath,
+    uploadsDir,
+    teamMode: true,
+    bootstrapToken
+  });
+  const addr = srv.app.server.address();
+  const base = `http://127.0.0.1:${addr.port}`;
+
+  async function req(p, { method = "GET", cookie = "", body, headers = {} } = {}) {
+    const res = await fetch(base + p, {
+      method,
+      headers: {
+        ...(cookie ? { cookie } : {}),
+        ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
+        ...headers
+      },
+      body: body !== undefined ? JSON.stringify(body) : undefined
+    });
+    const setCookie = res.headers.get("set-cookie")?.split(";")[0] || cookie;
+    const text = await res.text();
+    let json = null;
+    try {
+      json = JSON.parse(text);
+    } catch {
+      // non-json
+    }
+    return { status: res.status, cookie: setCookie, json, text };
+  }
+
+  // 1. Bootstrap admin & invite member
+  const adminPass1 = "AdminPassword!2026";
+  const adminPass2 = "AdminPassword#Updated2026";
+  const boot = await req("/api/auth/bootstrap", {
+    method: "POST",
+    body: { token: bootstrapToken, login: "admin1", displayName: "Админ", password: adminPass1 }
+  });
+  assert.equal(boot.status, 200);
+  let adminCookie = boot.cookie;
+  for (const step of [1, 2, 3]) {
+    assert.equal((await req("/api/onboarding/progress", { method: "POST", cookie: adminCookie, body: { step } })).status, 200);
+  }
+
+  const inv = await req("/api/admin/users", {
+    method: "POST",
+    cookie: adminCookie,
+    body: { login: "alice", displayName: "Алиса", role: "member" }
+  });
+  assert.equal(inv.status, 200);
+  const memberPass1 = "AlicePassword!2026";
+  const memberPass2 = "AlicePassword#Reset2026";
+  const acc = await req("/api/auth/accept", {
+    method: "POST",
+    body: { token: inv.json.token, password: memberPass1 }
+  });
+  assert.equal(acc.status, 200);
+  let memberCookie = acc.cookie;
+  for (const step of [1, 2, 3]) {
+    assert.equal((await req("/api/onboarding/progress", { method: "POST", cookie: memberCookie, body: { step } })).status, 200);
+  }
+
+  // 2. trustProxy: per-IP rate limiting via X-Forwarded-For from loopback Nginx
+  for (let i = 0; i < 40; i++) {
+    const fail = await req("/api/auth/login", {
+      method: "POST",
+      headers: { "X-Forwarded-For": "203.0.113.10" },
+      body: { login: "alice", password: "WrongPassword1234" }
+    });
+    assert.equal(fail.status, 401);
+  }
+  const throttled = await req("/api/auth/login", {
+    method: "POST",
+    headers: { "X-Forwarded-For": "203.0.113.10" },
+    body: { login: "alice", password: "WrongPassword1234" }
+  });
+  assert.equal(throttled.status, 429);
+
+  // Another client IP behind the same Nginx loopback must NOT be blocked
+  const otherIpLogin = await req("/api/auth/login", {
+    method: "POST",
+    headers: { "X-Forwarded-For": "203.0.113.11" },
+    body: { login: "admin1", password: adminPass1 }
+  });
+  assert.equal(otherIpLogin.status, 200);
+  const adminSecondCookie = otherIpLogin.cookie;
+
+  // 3. Self-service password change revokes other sessions & keeps current session
+  const badPw = await req("/api/auth/password", {
+    method: "POST",
+    cookie: adminCookie,
+    body: { currentPassword: "WrongCurrentPassword!", newPassword: adminPass2 }
+  });
+  assert.equal(badPw.status, 401);
+
+  const okPw = await req("/api/auth/password", {
+    method: "POST",
+    cookie: adminCookie,
+    body: { currentPassword: adminPass1, newPassword: adminPass2 }
+  });
+  assert.equal(okPw.status, 200);
+
+  // Current session stays valid; second session was invalidated
+  assert.equal((await req("/api/studio/decks", { cookie: adminCookie })).status, 200);
+  assert.equal((await req("/api/studio/decks", { cookie: adminSecondCookie })).status, 401);
+  assert.equal(
+    (await req("/api/auth/login", { method: "POST", body: { login: "admin1", password: adminPass1 } })).status,
+    401
+  );
+  assert.equal(
+    (await req("/api/auth/login", { method: "POST", body: { login: "admin1", password: adminPass2 } })).status,
+    200
+  );
+
+  // 4. Admin reset password: blocks self-reset, resets member, preserves step=3
+  const selfReset = await req("/api/admin/users/admin1/reset-password", {
+    method: "POST",
+    cookie: adminCookie,
+    body: {}
+  });
+  assert.equal(selfReset.status, 409);
+
+  const resetRes = await req("/api/admin/users/alice/reset-password", {
+    method: "POST",
+    cookie: adminCookie,
+    body: {}
+  });
+  assert.equal(resetRes.status, 200);
+  assert.ok(resetRes.json.token);
+  assert.equal(resetRes.json.user.onboarding.complete, true);
+  // Old member session must be dead immediately
+  assert.equal((await req("/api/studio/decks", { cookie: memberCookie })).status, 401);
+
+  const reAccept = await req("/api/auth/accept", {
+    method: "POST",
+    body: { token: resetRes.json.token, password: memberPass2 }
+  });
+  assert.equal(reAccept.status, 200);
+  memberCookie = reAccept.cookie;
+  assert.equal((await req("/api/studio/decks", { cookie: memberCookie })).status, 200);
+
+  // 5. TeamUploads inside hero.data.templateValues + live broadcast visibility
+  const up1 = await req("/api/uploads", {
+    method: "POST",
+    cookie: memberCookie,
+    body: { filename: "hero.png", mimeType: "image/png", dataBase64: PNG_1X1_B64 }
+  });
+  assert.equal(up1.status, 200);
+  const usedUploadUrl = up1.json.url;
+
+  const upOrphan = await req("/api/uploads", {
+    method: "POST",
+    cookie: memberCookie,
+    body: { filename: "orphan.png", mimeType: "image/png", dataBase64: PNG_1X1_B64 }
+  });
+  assert.equal(upOrphan.status, 200);
+  const orphanName = path.basename(upOrphan.json.url);
+
+  const createdDeck = await req("/api/studio/decks", {
+    method: "POST",
+    cookie: memberCookie,
+    body: { title: "Template Media Deck" }
+  });
+  assert.equal(createdDeck.status, 200);
+  const deckId = createdDeck.json.deck.id;
+
+  const loaded = await req(`/api/studio/decks/${deckId}`, { cookie: memberCookie });
+  const firstSlideId = loaded.json.deck.slides[0].id;
+  const patched = await req(`/api/studio/decks/${deckId}/slides/${firstSlideId}`, {
+    method: "PATCH",
+    cookie: memberCookie,
+    body: {
+      layout: "hero",
+      design: "brand",
+      designLayout: "B01",
+      data: { headline: "Слайд с фото", templateValues: { img1: usedUploadUrl } }
+    }
+  });
+  assert.equal(patched.status, 200);
+
+  // Anonymous viewer cannot fetch upload before broadcast starts
+  assert.equal((await req(usedUploadUrl)).status, 404);
+  // Start broadcast -> anonymous viewer CAN fetch templateValues upload
+  assert.equal((await req(`/api/studio/decks/${deckId}/broadcast/start`, { method: "POST", cookie: memberCookie })).status, 200);
+  assert.equal((await req(usedUploadUrl)).status, 200);
+  // Stop broadcast -> anonymous viewer blocked again, owner still allowed
+  assert.equal((await req(`/api/studio/decks/${deckId}/broadcast/stop`, { method: "POST", cookie: memberCookie })).status, 200);
+  assert.equal((await req(usedUploadUrl)).status, 404);
+  assert.equal((await req(usedUploadUrl, { cookie: memberCookie })).status, 200);
+
+  // 6. Interactive REST endpoint (poll, multi-quiz, quiz-results)
+  const pollRes = await req(`/api/studio/decks/${deckId}/interactive`, {
+    method: "POST",
+    cookie: memberCookie,
+    body: {
+      kind: "poll",
+      question: "Какой формат лучше?",
+      options: ["Онлайн", "Офлайн"]
+    }
+  });
+  assert.equal(pollRes.status, 200);
+  assert.equal(pollRes.json.slide.data.interactiveType, "poll");
+
+  const q1 = await req(`/api/studio/decks/${deckId}/interactive`, {
+    method: "POST",
+    cookie: memberCookie,
+    body: {
+      kind: "quiz",
+      question: "Вопрос 1",
+      options: ["A", "B"],
+      correctIndex: 0,
+      quizGroupTitle: "Финал"
+    }
+  });
+  const q2 = await req(`/api/studio/decks/${deckId}/interactive`, {
+    method: "POST",
+    cookie: memberCookie,
+    body: {
+      kind: "quiz",
+      question: "Вопрос 2",
+      options: ["C", "D"],
+      correctIndex: 1,
+      quizGroupTitle: "Финал"
+    }
+  });
+  const qr = await req(`/api/studio/decks/${deckId}/interactive`, {
+    method: "POST",
+    cookie: memberCookie,
+    body: { kind: "quiz-results", quizGroupTitle: "Финал", headline: "Итоги Финала" }
+  });
+  assert.equal(q1.status, 200);
+  assert.equal(q2.status, 200);
+  assert.equal(qr.status, 200);
+  assert.equal(q1.json.quiz.quizGroupId, q2.json.quiz.quizGroupId);
+  assert.equal(qr.json.slide.data.interactiveId, q1.json.quiz.quizGroupId);
+
+  // 7. Orphan upload cleanup script (keeps used upload, removes orphan)
+  const dry = await run(process.execPath, [
+    "scripts/cleanup-uploads.mjs",
+    "--db", dbPath,
+    "--uploads", uploadsDir,
+    "--min-age-hours", "0"
+  ]);
+  const dryJson = JSON.parse(dry.stdout.trim());
+  assert.equal(dryJson.referencedFiles, 1);
+  assert.equal(dryJson.orphanFiles, 1);
+  assert.equal(dryJson.deletedFiles, 0);
+
+  const applied = await run(process.execPath, [
+    "scripts/cleanup-uploads.mjs",
+    "--db", dbPath,
+    "--uploads", uploadsDir,
+    "--min-age-hours", "0",
+    "--apply"
+  ]);
+  const appliedJson = JSON.parse(applied.stdout.trim());
+  assert.equal(appliedJson.deletedFiles, 1);
+  assert.equal(fs.existsSync(path.join(uploadsDir, path.basename(usedUploadUrl))), true);
+  assert.equal(fs.existsSync(path.join(uploadsDir, orphanName)), false);
+
+  console.log("PASS: hardening, rate-limit, password reset/change, templateValues uploads, interactive API & cleanup");
+} finally {
+  await srv?.close();
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+}

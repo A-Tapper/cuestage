@@ -61,6 +61,9 @@ try {
   New-Item -ItemType Directory -Path (Join-Path $stageDir "packages\shared") -Force | Out-Null
   New-Item -ItemType Directory -Path (Join-Path $stageDir "apps\server") -Force | Out-Null
   New-Item -ItemType Directory -Path (Join-Path $stageDir "apps\web") -Force | Out-Null
+  New-Item -ItemType Directory -Path (Join-Path $stageDir "scripts") -Force | Out-Null
+
+  Copy-Item (Join-Path $repoRoot "scripts\cleanup-uploads.mjs") (Join-Path $stageDir "scripts\cleanup-uploads.mjs")
 
   # Minimal workspace root (omits @annual/web devDependencies on VPS)
   $rootPkg = @{
@@ -127,6 +130,9 @@ if [ -f /var/lib/annual-presentation/presentation.sqlite ]; then
   cp /var/lib/annual-presentation/presentation.sqlite "/var/lib/annual-presentation/backups/presentation-`$TS.sqlite"
   [ -f /var/lib/annual-presentation/presentation.sqlite-wal ] && cp /var/lib/annual-presentation/presentation.sqlite-wal "/var/lib/annual-presentation/backups/presentation-`$TS.sqlite-wal" || true
   [ -f /var/lib/annual-presentation/presentation.sqlite-shm ] && cp /var/lib/annual-presentation/presentation.sqlite-shm "/var/lib/annual-presentation/backups/presentation-`$TS.sqlite-shm" || true
+  ls -1t /var/lib/annual-presentation/backups/presentation-*.sqlite 2>/dev/null | tail -n +21 | while read -r old; do
+    rm -f "`$old" "`$old-wal" "`$old-shm"
+  done
   echo "BACKUP_OK /var/lib/annual-presentation/backups/presentation-`$TS.sqlite"
 fi
 install -m 600 /dev/null /etc/annual-presentation.env
