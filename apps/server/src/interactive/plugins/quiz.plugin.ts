@@ -15,6 +15,8 @@ export interface QuizExportBundle {
     phase: InteractivePhase;
     totalAnswers: number;
     counts: number[];
+    options: string[];
+    correctIndex: number;
   }[];
   leaderboard: LeaderboardEntry[];
 }
@@ -227,6 +229,8 @@ export class QuizPlugin implements ServerInteractivePlugin<QuizExportBundle> {
           id: cfg.id,
           question: cfg.question,
           phase: st?.phase ?? "idle",
+          options: cfg.options,
+          correctIndex: cfg.correctIndex,
           totalAnswers: st?.totalAnswers ?? 0,
           counts: st?.counts ?? new Array(cfg.options.length).fill(0)
         };

@@ -1,0 +1,38 @@
+.dc.report {height:auto; min-height:100dvh}
+.report .dc-head a:last-child {margin-left:auto}
+.rep-body {width:min(1120px,94%); margin:clamp(20px,4vw,48px) auto}
+.rep-body>.dc-row {flex-wrap:wrap; gap:16px}
+.rep-body>.dc-row>div:first-child {flex:1 1 390px}
+.rep-actions {display:flex; gap:6px; flex-wrap:wrap}
+.report h1,.report h2,.report dd {font-weight:700; line-height:1.15; letter-spacing:-.035em}
+.report h1 {font-size:clamp(26px,3vw,38px); margin-top:4px}
+.report h2 {font-size:21px; margin:6px 0 14px}
+.report svg {display:inline; vertical-align:-.16em}
+.report h2 svg {margin-right:8px; color:var(--violet)}
+.report small,.report p,.report th,.report dt {color:var(--muted); font-size:14px; font-weight:400}
+.report p {margin:12px 0}
+.report p[role=alert] {color:#a82939}
+.report dl,.report section {background:white; border:1px solid var(--line); border-radius:20px; padding:clamp(16px,2vw,26px)}
+.report dl {display:grid; gap:18px; grid-template-columns:repeat(4,1fr); margin:24px 0 4px}
+.report dd {font-size:30px; margin-top:4px; color:var(--violet)}
+.rep-grid {display:grid; grid-template-columns:1.5fr 1fr; gap:18px}
+.rep-grid section,.report li {margin-top:18px}
+.report li b {white-space:nowrap}
+.report li small {display:inline-block; text-align:right; min-width:45px}
+.report li strong {display:inline-flex; align-items:center; gap:4px; font-size:13px; color:#19704c; margin-left:8px}
+.rep-meter {background:#f1eff7; overflow:hidden; border-radius:8px; margin-top:7px}
+.rep-meter div {height:8px; background:var(--violet); border-radius:inherit}
+.report li[data-correct=true] .rep-meter div {background:#258458}
+.report table {width:100%}
+.report :is(td,th) {padding:8px 0; text-align:right}
+.report :is(td,th):first-child {text-align:left; width:56%}
+.report td,.report article,.report summary {border-top:1px solid var(--line)}
+.report article {padding:12px 0}
+.report article div {margin-top:5px}
+.report summary {cursor:pointer; padding-top:14px; color:var(--violet)}
+@media(max-width:760px) {
+  .rep-grid {display:block}
+  .report dl {grid-template-columns:repeat(2,1fr)}
+  .report .dc-btn {padding:10px; min-height:44px}
+}
+.rep-actions span {font-size:17px; padding:8px 12px; border-radius:12px; background:#f6f4fd}

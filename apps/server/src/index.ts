@@ -85,7 +85,8 @@ export interface ServerOptions {
 }
 
 function escapeCsvCell(value: string | number | boolean | null): string {
-  const s = value === null || value === undefined ? "" : String(value);
+  // Audience and slide text must stay literal when opened in a spreadsheet.
+  const s = typeof value === "string" && /^\s*[=+@-]/u.test(value) ? "'" + value : String(value ?? "");
   return `"${s.replace(/"/g, '""')}"`;
 }
 
@@ -185,6 +186,15 @@ export async function startPresentationServer(options: ServerOptions = {}) {
         );
       }
     }
+    for (const quiz of bundle.quiz.quizzes) {
+      quiz.options.forEach((option, i) => {
+        const status = i === quiz.correctIndex ? "Верный ответ" : "Другой вариант";
+        lines.push(["Квиз", quiz.id, option, quiz.question, quiz.counts[i] ?? 0, status].map(escapeCsvCell).join(","));
+      });
+    }
+    for (const [emoji, count] of Object.entries(bundle.reactions.byEmoji)) {
+      lines.push(["Реакция", "Зал", emoji, "", count, ""].map(escapeCsvCell).join(","));
+    }
     for (const q of bundle.qa) {
       lines.push(
         [
@@ -193,7 +203,7 @@ export async function startPresentationServer(options: ServerOptions = {}) {
           escapeCsvCell(q.author),
           escapeCsvCell(q.text),
           escapeCsvCell(q.upvotes),
-          escapeCsvCell(q.answered ? "Отвечен" : q.hidden ? "Скрыт" : "Активен")
+          escapeCsvCell(q.hidden ? (q.answered ? "Скрыт, отвечен" : "Скрыт") : q.answered ? "Отвечен" : "Активен")
         ].join(",")
       );
     }
@@ -1103,7 +1113,11 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     }
     reply.header("Content-Type", "application/json; charset=utf-8");
     reply.header("Content-Disposition", `attachment; filename="${req.params.deckId}-interactive.json"`);
-    return room.interactive.getExportBundle();
+    return {
+      deckId: room.deckId,
+      title: deckStore.getRawConfigById(room.deckId)?.title,
+      ...room.interactive.getExportBundle()
+    };
   });
 
   app.get<{ Params: { deckId: string } }>("/api/decks/:deckId/export/csv", async (req, reply) => {

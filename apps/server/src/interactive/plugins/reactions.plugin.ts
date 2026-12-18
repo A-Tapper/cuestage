@@ -6,7 +6,7 @@ import type { ServerInteractivePlugin } from "../pluginTypes.js";
 export class ReactionsPlugin implements ServerInteractivePlugin<{ enabled: boolean; totalSent: number }> {
   readonly id = "reactions";
   private enabled = true;
-  private totalSent = 0;
+  private counts: Partial<Record<ReactionEmoji, number>> = {};
   private rateMap = new Map<string, number[]>();
   private globalTimestamps: number[] = [];
 
@@ -21,6 +21,7 @@ export class ReactionsPlugin implements ServerInteractivePlugin<{ enabled: boole
 
   hydrate(): void {
     this.enabled = this.db.getKv<boolean>(this.kvKey(), true);
+    this.counts = this.db.getKv(this.kvKey() + ":counts", {});
   }
 
   isEnabled(): boolean {
@@ -43,7 +44,8 @@ export class ReactionsPlugin implements ServerInteractivePlugin<{ enabled: boole
     }
     recent.push(now);
     this.rateMap.set(socketId, recent);
-    this.totalSent += 1;
+    this.counts[emoji] = (this.counts[emoji] ?? 0) + 1;
+    this.db.setKv(this.kvKey() + ":counts", this.counts);
 
     // Global cap: max 20 visual bursts per 1000ms across all viewers to avoid overwhelming Stage/Directors
     this.globalTimestamps = this.globalTimestamps.filter((ts) => now - ts < 1000);
@@ -64,7 +66,8 @@ export class ReactionsPlugin implements ServerInteractivePlugin<{ enabled: boole
     this.rateMap.delete(socketId);
   }
 
-  getExportData(): { enabled: boolean; totalSent: number } {
-    return { enabled: this.enabled, totalSent: this.totalSent };
+  getExportData() {
+    const totalSent = Object.values(this.counts).reduce((sum, count) => sum + count, 0);
+    return { enabled: this.enabled, totalSent, byEmoji: { ...this.counts } };
   }
 }

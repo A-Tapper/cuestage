@@ -3,7 +3,7 @@ import os
 from pathlib import Path
 import secrets
 import socket
-from subprocess import Popen
+from subprocess import Popen, run
 import tempfile
 import time
 
@@ -91,6 +91,50 @@ def check_agent(page, base):
     page.set_viewport_size({"width": 1440, "height": 900})
 
 
+def check_import(page, base):
+    """Use generated decks only. PDF import requires a server PDF renderer."""
+    with tempfile.TemporaryDirectory() as tmp:
+        run(["node", "-e", """
+          const { jsPDF } = require("jspdf");
+          const Pptx = require("pptxgenjs");
+          const root = process.argv[1];
+          const pptx = new Pptx();
+          const pdf = new jsPDF({orientation:"landscape"});
+          for (const [index, title] of ["Product reviews","Quarterly plans"].entries()) {
+            pptx.addSlide().addText(title, {x:1,y:1,w:7,h:1});
+            if(index) pdf.addPage();
+            pdf.text(title, 20, 20);
+          }
+          pdf.save(root + "/Report.pdf");
+          pptx.writeFile({fileName:root + "/Summary.pptx"}).catch(() => process.exit(1));
+        """, tmp], cwd=ROOT, check=True)
+        page.set_viewport_size({"width": 354, "height": 740})
+        for filename in ["Summary.pptx", "Report.pdf"]:
+            page.goto(base + "/", wait_until="networkidle")
+            start = page.get_by_role("link", name="Импорт в Studio")
+            before = page.request.get(base + "/api/studio/decks").json()["decks"]
+            start.click()
+            picker = page.locator(".le-dialog input[type=file]").first
+            picker.wait_for(state="attached")
+            page.keyboard.press("Escape")
+            picker.wait_for(state="detached")
+            assert len(page.request.get(base + "/api/studio/decks").json()["decks"]) == len(before)
+            click(page, "PowerPoint и PDF")
+            picker.set_input_files(Path(tmp) / filename)
+            button = page.get_by_role("button", name="Импортировать (2)", exact=True)
+            button.wait_for(timeout=35000)
+            capture(page, "04-import-" + filename.split(".")[-1])
+            button.click()
+            page.wait_for_url("**/studio/*")
+            page.get_by_role("button", name="Вещание", exact=True).wait_for()
+            api = base + "/api/studio/decks/" + page.url.split("/")[-1]
+            created = page.request.get(api).json()
+            assert not created["meta"]["isPublic"]
+            assert len(created["deck"]["slides"]) == 2
+            assert created["deck"]["title"] == Path(filename).stem
+        page.set_viewport_size({"width": 1440, "height": 900})
+
+
 def check_team(browser, base, entry):
     owner = create_page(browser)
     owner.goto(entry.as_uri(), wait_until="commit")
@@ -104,6 +148,8 @@ def check_team(browser, base, entry):
     owner.goto(base + "/studio")
     onboard(owner)
     check_agent(owner, base)
+    if os.getenv("CUESTAGE_TEST_IMPORT") == "1":
+        check_import(owner, base)
 
     owner.goto(base + "/admin")
     click(owner, "Пригласить")
@@ -207,6 +253,21 @@ def check_team(browser, base, entry):
     product.locator("dialog").get_by_role("button", name="Остановить вещание").click()
     product.get_by_role("button", name="Начать вещание").wait_for()
     guest.locator(".aud-gate").wait_for()
+
+    product.goto(base + "/studio", wait_until="networkidle")
+    more = product.get_by_role("button", name="Ещё · Итоги регистрации")
+    more.wait_for()
+    capture(product, "04-studio")
+    more.click()
+    click(product, "Результаты")
+    product.wait_for_url(base + "/results/" + deck_id)
+    product.get_by_text("1. Алексей", exact=True).first.wait_for()
+    capture(product, "04-results")
+    assert owner.request.get(base + "/api/decks/" + deck_id + "/export/json").status == 403
+    for fmt in ["CSV", "JSON"]:
+        with product.expect_download() as download:
+            product.get_by_role("link", name=fmt, exact=True).click()
+        assert "Алексей" in download.value.path().read_text(encoding="utf-8-sig")
 
     owner.reload()
     owner.once("dialog", lambda d: d.accept())

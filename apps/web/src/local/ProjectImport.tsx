@@ -96,6 +96,7 @@ export function ProjectImport({
           </button>
         </div>
         {error && <p role="alert">{error}</p>}
+        {teamMode && <Link to="/studio?import=pptx">Импортировать PPTX или PDF в Studio</Link>}
         <Link to={teamMode ? "/" : location.pathname} reloadDocument={!teamMode}>
           {teamMode ? "На главную" : "Вернуться в редактор"}
         </Link>

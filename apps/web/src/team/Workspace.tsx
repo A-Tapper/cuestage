@@ -78,9 +78,9 @@ export default function Workspace() {
   }
 
   const items = [
-    ...drafts.map(item => ({...item, local:true, href:"/local?id=" + encodeURIComponent(item.id)})),
-    ...decks.map(item => ({...item, local:false, href:"/studio/" + encodeURIComponent(item.id)})),
-  ].sort((a,b) => b.updatedAt - a.updatedAt);
+    ...drafts.map(item => ({...item, local:true, personal:true, href:"/local?id=" + encodeURIComponent(item.id)})),
+    ...decks.map(item => ({...item, local:false, personal:item.role === "owner" || item.role === "editor", href:"/studio/" + encodeURIComponent(item.id)})),
+  ].sort((a,b) => Number(b.personal) - Number(a.personal) || b.updatedAt - a.updatedAt);
   const packs = catalog.packs.filter(pack => catalog.enabledPackIds.includes(pack.id));
   const search = query.toLowerCase().trim();
   const filtered = items.filter(item =>
@@ -112,7 +112,7 @@ export default function Workspace() {
       </div>}
       <nav className="ws-start" aria-label="Новая презентация">
         <Link to="/agent"><span><strong>Начать с агентом</strong>Из заметок, таблиц и отчётов</span><img src={artworkUrl("illus/skill")} alt=""/></Link>
-        <Link to="/studio"><span><strong>Импорт в Studio</strong>PowerPoint (.pptx) или PDF</span><Upload/></Link>
+        <Link to="/studio?import=pptx"><span><strong>Импорт в Studio</strong>PowerPoint (.pptx) или PDF</span><Upload/></Link>
         <Link to="/local?new=1"><span><strong>Создать</strong>С пустого слайда</span><Plus/></Link>
         <Link to="/local?import=1"><span><strong>Открыть файл</strong>Проект .cue.json</span><Presentation/></Link>
       </nav>
@@ -142,7 +142,7 @@ export default function Workspace() {
         </div>}
         <ul>{filtered.slice(0,limit).map((item,index) => {
           const title = item.title || "Без названия";
-          const recent = index === 0 && !search;
+          const recent = index === 0 && item.personal && !search;
           return <li key={item.href} className={recent && item.local ? "ws-recent" : undefined}>
             <Link to={item.href}>
               {recent && item.local ? <RecentPreview key={item.id} login={login} item={item}/> :
