@@ -7,7 +7,7 @@ import { Logo } from "../team/Logo";
 import { StudioStyleButton } from "../local/StylePicker";
 import { ExportButton } from "../local/FileActions";
 import { StudioDashboard } from "../team/StudioDashboard";
-import {useTeam} from "../team/api";
+import {downloadFile, useTeam} from "../team/api";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import {
@@ -169,11 +169,13 @@ export function DeckStudioView() {
   const [structureDirty, setStructureDirty] = useState(false);
   const [interactiveDirty, setInteractiveDirty] = useState(false);
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
   const [broadcastModalTarget, setBroadcastModalTarget] = useState<{ id: string; title: string } | null>(null);
   const [editorBroadcastInfo, setEditorBroadcastInfo] = useState<BroadcastInfo | null>(null);
 
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [saveConflict, setSaveConflict] = useState(false);
 
   const [dragSlideId, setDragSlideId] = useState<string | null>(null);
   const [dropTargetKey, setDropTargetKey] = useState<string | null>(null);
@@ -300,6 +302,8 @@ export function DeckStudioView() {
         setRemoteVersion(payload.version || 1);
         clearDirtyState();
         resetHistory(payload.deck);
+        setErrorMsg(null);
+        setSaveConflict(false);
         setSelectedSlideId((prev) => {
           if (preserveSelection && prev && payload.deck.slides.some((s) => s.id === prev)) {
             return prev;
@@ -379,8 +383,11 @@ export function DeckStudioView() {
   const saveStudioChanges = useCallback(async (): Promise<boolean> => {
     if (!deckId || !draft || !userLogin) return false;
     if (!hasUnsavedChanges) return true;
+    if (savingRef.current) return false;
+    savingRef.current = true;
     setSaving(true);
     setErrorMsg(null);
+    setSaveConflict(false);
     try {
       const payload: StudioSavePayload = {
         baseVersion: loadedVersion,
@@ -404,6 +411,7 @@ export function DeckStudioView() {
         error?: string;
       };
       if (!res.ok || !json.deck) {
+        if (res.status === 409) setSaveConflict(true);
         setErrorMsg(json.error || "Не удалось сохранить изменения");
         return false;
       }
@@ -421,6 +429,7 @@ export function DeckStudioView() {
       setErrorMsg("Ошибка сети при сохранении презентации");
       return false;
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   }, [
@@ -1075,6 +1084,13 @@ export function DeckStudioView() {
 
           {statusMsg && <span className="text-xs text-emerald-300">{statusMsg}</span>}
           {errorMsg && <span role="alert" className="text-xs text-rose-300">{errorMsg}</span>}
+          {saveConflict && hasUnsavedChanges && (
+            <button type="button" className="px-2 py-1 rounded-lg text-xs border border-white/20"
+              onClick={() => downloadFile(new Blob([JSON.stringify(draft)], { type: "application/json" }),
+                (deckId || "deck") + "-draft.json")}>
+              Скачать текущие правки
+            </button>
+          )}
         </div>
         <div className="le-studio-actions" inert={saving} data-history={historyVersion}>
           <StudioStyleButton

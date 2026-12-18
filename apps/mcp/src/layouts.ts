@@ -1,4 +1,4 @@
-import { ORIGINAL_BINDINGS, getOriginalLayout, type DESIGN_PACKS, type OriginalLayout } from "@annual/shared";
+import { ORIGINAL_BINDINGS, getOriginalLayout, originalShareKeys, type DESIGN_PACKS, type OriginalLayout } from "@annual/shared";
 
 type Catalog = { packs: typeof DESIGN_PACKS; enabledPackIds: string[]; presets: unknown[] };
 type Filter = {
@@ -32,11 +32,15 @@ function relevance(layout: OriginalLayout, words: string[]) {
 export function findLayouts(catalog: Catalog, filter: Filter) {
   const { packId, kind, query, count, layoutId, limit = 10, offset = 0 } = filter;
   const layouts = available(catalog).filter(pack => !packId || pack.id === packId)
-    .flatMap(pack => (pack.originals ?? []).filter(item => getOriginalLayout(item.id)?.packId === pack.id));
+    .flatMap(pack => (pack.originals ?? []).flatMap(item => {
+      const local = getOriginalLayout(item.id);
+      return local?.packId === pack.id ? [local] : [];
+    }));
   if (layoutId) {
     const layout = layouts.find(item => normal(item.id) === normal(layoutId));
     if (!layout) throw new Error("Такого макета нет в доступных стилях. Проверьте ID и версию комплекта.");
     const { keys, labels, steps } = ORIGINAL_BINDINGS[layout.id];
+    const shares = originalShareKeys(layout.id);
     const slots = keys.map((key, i) => ({
       key, label: labels[i],
       type: key.startsWith("img") ? "image" : key.startsWith("n") ? "number" :
@@ -49,6 +53,8 @@ export function findLayouts(catalog: Catalog, filter: Filter) {
         "В проекте укажите design по packId. Смысловой kind используется при поиске. Для оригинала в файле нужен story.",
         "Заполните поля своими данными. Все значения передавайте строками. Пропущенные поля сохраняют примеры.",
         "Пустая строка скрывает содержимое. Изображения передавайте как data URI с PNG, JPEG или WebP.",
+        ...(shares ? ["Укажите все доли (" + shares.join(", ") + ") от 0 до 100% с суммой 100%."] : []),
+        ...(layout.id === "donut" ? ["Центр n4 повторяет n7. Можно опустить n4."] : []),
         ...(keys.some(k => k.startsWith("series")) ? [
           "Задайте все ряды вместе. В каждом ряду " + layout.maxItems + " чисел через пробел, дробная часть через точку.",
         ] : []),

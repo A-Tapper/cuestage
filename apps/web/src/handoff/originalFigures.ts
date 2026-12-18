@@ -1,6 +1,7 @@
+import { originalFigureError } from "@annual/shared";
 type Values = Record<string, string>;
 const numeric = (text: string) => {
-  const match = text?.replace(/\s/g, "").replace("−", "-").replace(",", ".").match(/[+-]?\d+(?:\.\d+)?/);
+  const match = text?.replace(/\s/g, "").replace(/[−–]/g, "-").replace(",", ".").match(/[+-]?\d+(?:\.\d+)?/);
   const number = Number(match?.[0]);
   return Number.isFinite(number) ? number : 0;
 };
@@ -50,15 +51,59 @@ export function updateFigures(root: HTMLElement, id: string, defaults: Values, e
   const props = new Set(segments.map(el => el.dataset.valueProp!));
   for (const prop of props) {
     const group = segments.filter(el => el.dataset.valueProp === prop);
-    if (!group.some(el => el.dataset.valueSlot!.split(" ").some(key => key in edits)) &&
-        !(id === "plan-fact" && ("t8" in edits || "t11" in edits))) continue;
-    if (prop === "conic-gradient") {
-      const parts = group[0].dataset.valueSlot!.split(" ").map(k => Math.max(0, numeric(values[k])));
-      const total = parts.reduce((a, b) => a + b, 0);
-      const first = 100 * parts[0] / (total || 1);
-      const end = 100 * (parts[0] + parts[1]) / (total || 1);
-      group[0].style.background = total
-        ? `conic-gradient(var(--v) 0 ${first}%, var(--y) ${first}% ${end}%, var(--lil) ${end}% 100%)` : "none";
+    const changed = (key: string) => key in edits && edits[key] !== defaults[key];
+    if (!group.some(el => el.dataset.valueSlot!.split(" ").some(changed)) &&
+        !(id === "plan-fact" && (changed("t8") || changed("t11")))) continue;
+    if (prop === "--v" || prop === "conic-gradient") {
+      if (originalFigureError(id, edits)) {
+        for (const el of group) el.style.visibility = "hidden";
+        continue;
+      }
+      if (prop === "conic-gradient") {
+        const [first, second] = group[0].dataset.valueSlot!.split(" ").map(k => numeric(values[k]));
+        const end = first + second;
+        group[0].style.background = `conic-gradient(var(--v) 0 ${first}%, var(--y) ${first}% ${end}%, var(--lil) ${end}% 100%)`;
+        const center = root.querySelector('[data-field="n4"]');
+        if (center && edits.n4 === undefined) center.textContent = values.n7;
+      } else {
+        let offset = 0;
+        for (const el of group) {
+          const part = read(el);
+          el.style.setProperty(prop, String(part));
+          el.setAttribute("stroke-dashoffset", String(-offset));
+          // B40's labels live outside the rotated SVG. Follow the middle
+          // of each arc, using the legend for slices too small for a label.
+          if (id === "B40") {
+            const label = root.querySelector<HTMLElement>(`[data-field="${el.dataset.valueSlot}"]`);
+            const legend = root.querySelector(`[data-field="t${11 + group.indexOf(el)}"]`);
+            if (label && legend && part < 7) {
+              legend.append(" · " + label.textContent);
+              label.style.visibility = "hidden";
+            } else if (label) {
+              const angle = (offset + part / 2) * Math.PI / 50;
+              label.style.left = 460 + 270 * Math.sin(angle) + "px";
+              label.style.top = 516 - 270 * Math.cos(angle) + "px";
+              label.style.translate = "-50% -50%";
+            }
+          }
+          offset += part;
+        }
+      }
+      continue;
+    }
+    if (id === "B42" && prop === "--h") {
+      // Keep 10% above and below the plot for labels, move the zero
+      // line, and scale both signs by the same number of pixels per unit.
+      const points = group.map(read);
+      const low = Math.min(0, ...points);
+      const high = Math.max(0, ...points);
+      const scale = 80 / (high - low || 1);
+      group[0].parentElement!.style.setProperty("--z", (10 - low * scale) + "%");
+      for (const el of group) {
+        const n = read(el);
+        el.classList.toggle("n", n < 0);
+        el.style.setProperty(prop, Math.abs(n) * scale + "%");
+      }
       continue;
     }
     const sums = new Map<Element, number>();
@@ -67,27 +112,15 @@ export function updateFigures(root: HTMLElement, id: string, defaults: Values, e
       sums.set(parent, (sums.get(parent) || 0) + Math.max(0, read(el)));
     }
     const magnitude = Math.max(...group.map(el => Math.abs(read(el)))) || 1;
-    const total = group.reduce((sum, el) => sum + Math.max(0, read(el)), 0) || 1;
-    let offset = 0;
     for (const el of group) {
       const key = el.dataset.valueSlot!;
       const n = read(el);
-      if (prop === "--v") {
-        const part = 100 * Math.max(0, n) / total;
-        el.style.setProperty(prop, String(part));
-        el.setAttribute("stroke-dashoffset", String(-offset));
-        offset += part;
-        continue;
-      }
       let percent = 100 * n / magnitude;
       if (id === "plan-fact") {
         const goal = key === "n7" ? numeric(values.t8) : key === "n10" ? numeric(values.t11) : 100;
         percent = goal > 0 ? n * 100 / goal : 0;
       } else if (id === "B41") percent = 95 * n / (Math.max(...sums.values()) || 1);
-      else if (id === "B42" && prop === "--h") {
-        el.classList.toggle("n", n < 0);
-        percent = Math.min(n < 0 ? 14 : 60, Math.abs(percent) * .6);
-      } else if (prop === "--h") percent *= .9;
+      else if (prop === "--h") percent *= .9;
       else if (id === "hbars" && values[key].includes("%")) percent = n;
       el.style.setProperty(prop, clamp(percent) + "%");
     }

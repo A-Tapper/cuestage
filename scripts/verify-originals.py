@@ -16,15 +16,21 @@ from playwright.sync_api import sync_playwright, Error
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("url", help="Local CueStage Vite URL")
 parser.add_argument("destination", type=Path)
+parser.add_argument("--sample", action="store_true", help="Expect only public schematic previews")
 parser.add_argument("--print-formats", action="store_true", help="Also export PDF and exact PPTX. Requires pdfinfo.")
 args = parser.parse_args()
 if urlparse(args.url).hostname not in ("localhost", "127.0.0.1", "::1"):
     parser.error("Use a local development server")
 out = args.destination.resolve()
 out.mkdir(parents=True, exist_ok=True)
-INIT = """async () => {
+INIT = """async expected => {
+  // Vite can append ?t=... after a rebuild. Import the exact module the editor
+  // populated, otherwise we may inspect a separate, empty catalog instance.
+  const source = performance.getEntriesByType("resource")
+    .find(entry => new URL(entry.name).pathname === "/src/handoff/originals.ts");
+  const {getOriginalSlots, masters} = await import(source?.name ?? '/src/handoff/originals.ts');
   const shared = await import('/@id/@annual/shared');
-  const {getOriginalSlots} = await import('/src/handoff/originals.ts');
+  if (Object.keys(masters).length !== expected) throw Error(`Expected ${expected} installed originals, got ${Object.keys(masters).length}`);
   const {exportPresentation} = await import('/src/exports/exportPresentation.ts');
   const {demo} = await import('/src/local/project.ts');
   window.previewPack = (id) => {
@@ -40,12 +46,15 @@ INIT = """async () => {
   window.exportPack = (project,format) => exportPresentation(format,
      shared.toStudioDeck(project,true,false), undefined, false, false);
 }"""
-REPLAY = """async () => {
+REPLAY = """async sample => {
   const slide = document.querySelector('#frame .ho-master');
   if (!slide || !slide.childElementCount) throw Error("Empty template");
+  if (!sample && !slide.querySelector(".slide")) throw Error("Original missing: " + slide.dataset.original);
   await Promise.all(Array.from(slide.querySelectorAll('img:not([hidden])'), img => img.decode()));
   await document.fonts.ready;
-  const width = document.querySelector('#frame').getBoundingClientRect().width;
+  const frame = document.querySelector('#frame').getBoundingClientRect();
+  const width = frame.width;
+  if (frame.width > innerWidth + 1 || frame.height > innerHeight + 1 || width < 1) throw Error("Frame outside viewport");
   if (Math.abs(slide.getBoundingClientRect().width - width) > 1) throw Error("Wrong frame scale");
   for (const line of slide.querySelectorAll("polyline.draw")) {
     if (getComputedStyle(line).strokeDasharray !== "none") throw Error("Line has gaps");
@@ -60,7 +69,7 @@ with sync_playwright() as pw:
         browser = pw.chromium.launch()
     page = browser.new_page(reduced_motion="reduce")
     page.goto(args.url.rstrip("/") + "/offline.html", wait_until="networkidle")
-    page.evaluate(INIT)
+    page.evaluate(INIT, 0 if args.sample else 138)
     for style, count in (("juicy", 35), ("brand", 52), ("bets", 51)):
         project = page.evaluate("id => previewPack(id)", style)
         assert len(project["slides"]) == count
@@ -86,10 +95,16 @@ with sync_playwright() as pw:
         for pos, index in enumerate(frames):
             if pos:
                 viewer.locator("#next").click()
-            assert viewer.evaluate(REPLAY) == project["slides"][index]["id"]
+            assert viewer.evaluate(REPLAY, args.sample) == project["slides"][index]["id"]
         viewer.set_viewport_size({"width": 390, "height": 844})
         viewer.locator("#pick").select_option("0")
-        assert viewer.evaluate(REPLAY) == project["slides"][0]["id"]
+        # Give the resize handler a paint cycle. REPLAY checks both dimensions.
+        # The offline file's CSP disallows the string eval used by wait_for_function.
+        viewer.evaluate("() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))")
+        for pos, index in enumerate(frames):
+            if pos:
+                viewer.locator("#next").click()
+            assert viewer.evaluate(REPLAY, args.sample) == project["slides"][index]["id"]
         viewer.close()
-        print("Offline playback", style, len(frames), flush=True)
+        print("Offline desktop + mobile", style, len(frames), "frames per viewport", flush=True)
     browser.close()

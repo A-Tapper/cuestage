@@ -1,3 +1,4 @@
+import { readOriginals, replaceOriginals } from "./handoff/originals";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
 import { z } from "zod";
@@ -27,7 +28,7 @@ const preset = z.object({
 });
 
 async function readCatalog(): Promise<Catalog> {
-  const response = await fetch("/catalog.json", { cache: "no-store", mode: "same-origin" });
+  const response = await fetch("/catalog.json", { cache: "no-store", mode: "same-origin", headers: { Accept: "application/json" } });
   if (response.status === 404) return defaults;
   if (!response.ok) throw new Error("Не удалось прочитать каталог");
   const metadata = archive.parse(await response.json());
@@ -51,7 +52,10 @@ async function readCatalog(): Promise<Catalog> {
 
 async function start() {
   // Load before mounting LocalEditor so its first draft uses an enabled pack.
-  const catalog = await readCatalog().catch(() => null);
+  const catalog = await Promise.all([readCatalog(), readOriginals("offline")]).then(([packs, originals]) => {
+    replaceOriginals(originals, "offline");
+    return packs;
+  }).catch(() => null);
   const noop = async () => {};
   const offline = {
     user: null, teamMode: false, refresh: noop, reloadCatalog: noop, logout: noop,

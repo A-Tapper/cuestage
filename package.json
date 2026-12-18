@@ -15,11 +15,12 @@
     "typecheck": "npm run typecheck -w @annual/shared && npm run typecheck -w @annual/server && npm run typecheck -w @annual/web && npm run typecheck -w @cuestage/mcp",
     "package:team": "npm run build -w @annual/shared && node scripts/package-team.mjs",
     "start:team": "node scripts/start-team.mjs",
+    "verify:editing": "tsx scripts/verify-editing.mts",
     "verify:local": "tsx scripts/verify-local.ts",
     "verify:agent": "node scripts/verify-agent.mjs",
     "verify:team": "node scripts/verify-team.mjs --packed",
     "verify:browser": "python3 scripts/verify-browser.py",
-    "build:team": "npm run build -w @annual/shared && npm run build -w @annual/server && npm run build -w @cuestage/mcp && npm run typecheck -w @annual/web && npm exec -w @annual/web -- vite build --outDir team-dist && node scripts/package-team.mjs"
+    "build:team": "npm run build -w @annual/shared && npm run build -w @annual/server && npm run build -w @cuestage/mcp && npm run typecheck -w @annual/web && npm exec -w @annual/web -- vite build --mode team --outDir team-dist && node scripts/package-team.mjs"
   },
   "devDependencies": {
     "concurrently": "^9.1.2",

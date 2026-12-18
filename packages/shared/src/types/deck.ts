@@ -360,19 +360,6 @@ export interface ProductDeckModule {
   slides: Slide[];
 }
 
-export interface ProductUpdatePayload {
-  name: string;
-  tagline: string;
-  themeId?: ThemeId;
-  accentOverride?: string;
-  bgStyle?: BgStyle;
-  slotDurationSec?: number;
-  theme: ProductTheme;
-  slides: Slide[];
-  polls?: Record<string, PollConfig>;
-  quizzes?: Record<string, QuizConfig>;
-}
-
 export interface PresentationConfig {
   id?: string;
   title: string;

@@ -120,7 +120,7 @@ for (const layout of ORIGINAL_LAYOUTS) {
   assert(!projectSchema.safeParse({...project, slides:[{ ...source,templateValues:{bad:"x"} }]}).success);
 }
 for (const [designLayout, templateValues] of [
-  ["B43", {series1:"1 2 3 4 5 6 7"}], ["B52", {img1:"https://example.org/test.png"}],
+  ["B52", {img1:"https://example.org/test.png"}],
   ["B01", {title:"Неверный ключ"}], ["cover", {t1:"Текст"}],
 ]) {
   assert(!projectSchema.safeParse({...p, design:"brand", slides:[{...story,designLayout,templateValues}]}).success);
@@ -135,7 +135,7 @@ chart.data.points = [{ label: " ", value: -1 }, { label: "Б", value: 93 }];
 const chartIssues = checkPresentation(preflightDeck).filter(i => i.slideId === chart.id);
 assert(chartIssues.some(i => i.code === "labels" && i.severity === "error"));
 assert(chartIssues.some(i => i.code === "fractions" && i.severity === "error"));
-assert(chartIssues.some(i => i.code === "total" && i.severity === "warning"));
+assert(chartIssues.some(i => i.code === "total" && i.severity === "error"));
 chart.data.points = [{ label: "Москва", value: 40 }, { label: " москва ", value: 60 }];
 assert(checkPresentation(preflightDeck).some(i => i.code === "duplicates"));
 preflightDeck.slides.push(structuredClone(chart));

@@ -1,3 +1,4 @@
+import { replaceOriginals } from "../handoff/originals";
 import { io, type Socket } from "socket.io-client";
 import type {
   ClientRole,
@@ -75,6 +76,10 @@ export function connectPresentationSocket(opts: ConnectSocketOptions): () => voi
 
   socket.on("session:snapshot", (snapshot) => {
     usePresentationStore.getState().setSnapshot(snapshot);
+  });
+
+  socket.on("stage:originals", (catalog, icons) => {
+    if (activeSocket === socket && opts.role === "stage") replaceOriginals(catalog, undefined, icons);
   });
 
   socket.on("deck:updated", (deck) => {

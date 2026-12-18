@@ -240,6 +240,61 @@ def check_admin(owner, member, base):
     owner.goto(base + "/admin")
 
 
+def check_live_originals(browser, owner, base):
+    """Use the signed-in remote and an independent guest projector for every original."""
+    catalog = owner.request.get(base + "/brand/originals/catalog.json").json()
+    assert len(catalog) == 138, "Build the team app with the installed originals first"
+    packs = owner.request.get(base + "/api/design-packs").json()["packs"]
+    seen = set()
+    for pack in packs:
+        slides = []
+        for item in pack["originals"]:
+            key = item["id"]
+            title = next((s["value"] for s in catalog[key]["slots"] if s["key"] == "title"), item["name"])
+            slides.append({"id": key, "productId": None, "design": pack["id"], "designLayout": key,
+                           "layout": "hero", "speakerNotes": "", "data": {
+                               "headline": title, "badge": "", "lead": "", "highlights": []}})
+        res = owner.request.post(base + "/api/studio/decks/import-json", data={"config": {
+            "title": "QA " + pack["id"], "slides": slides, "products": [], "speakers": [],
+            "polls": {}, "quizzes": {}}})
+        assert res.ok, res.status
+        deck_id = res.json()["deck"]["id"]
+        api = base + "/api/studio/decks/" + deck_id
+        assert owner.request.post(api + "/broadcast/start", data={}).ok
+        console = browser.new_page(storage_state=owner.context.storage_state(), reduced_motion="reduce")
+        stage = browser.new_page(viewport={"width": 1512, "height": 982}, reduced_motion="reduce")
+        failures = []
+        stage.on("pageerror", lambda err: failures.append(str(err)))
+        stage.on("response", lambda r: failures.append((r.status, r.url.split("?")[0][-90:])) if r.status >= 400 else None)
+        console.goto(base + "/director/" + deck_id)
+        stage.goto(base + "/stage/" + deck_id)
+        stage.locator(".show-welcome").wait_for()
+        click(console, "Показать")
+        stage.locator(".show-welcome").wait_for(state="detached")
+        for index, slide in enumerate(slides):
+            key = slide["id"]
+            assert key not in seen
+            console.locator("button.dc-thumb").nth(index).click()
+            frame = stage.locator('.show-slide [data-original="' + key + '"]')
+            frame.wait_for(timeout=8000)
+            fields = frame.evaluate("""async el => {
+                await document.fonts.ready;
+                await Promise.all(Array.from(el.querySelectorAll("img:not([hidden])"), img => img.decode()));
+                if (!el.childElementCount || el.getBoundingClientRect().width < 1000) throw Error("Missing original");
+                if (!el.querySelector(".slide")) throw Error("Neutral layout on stage: " + el.dataset.original);
+                return [...el.querySelectorAll("[data-field]")].map(i => i.dataset.field);
+            }""")
+            assert set(fields) == {slot["key"] for slot in catalog[key]["slots"]}, key
+            assert not failures, (key, failures[:3])
+            seen.add(key)
+        assert owner.request.post(api + "/broadcast/stop", data={}).ok
+        console.close()
+        stage.close()
+        assert owner.request.delete(api).ok
+        print("PASS: live projector", pack["id"], len(slides), flush=True)
+    assert seen == set(catalog)
+
+
 def check_team(browser, base, entry):
     owner = create_page(browser)
     owner.goto(entry.as_uri(), wait_until="commit")
@@ -254,6 +309,8 @@ def check_team(browser, base, entry):
     owner.goto(base + "/studio")
     onboard(owner)
     check_agent(owner, base)
+    if os.getenv("CUESTAGE_TEST_ORIGINALS") == "1":
+        check_live_originals(browser, owner, base)
     if os.getenv("CUESTAGE_TEST_IMPORT") == "1":
         check_import(owner, base)
 
@@ -375,7 +432,12 @@ def check_team(browser, base, entry):
     stage = browser.new_page(viewport={"width":1512, "height":982}, device_scale_factor=2, reduced_motion="reduce")
     stage.set_default_timeout(10000)
     stage.goto(base + "/stage/" + deck_id)
-    guest.goto(base + "/join/" + deck_id, wait_until="networkidle")
+    # A dropped first GET should recover without waiting for the 10 s offline timer.
+    preview = base + "/api/decks/" + deck_id + "/public"
+    guest.route(preview, lambda route: route.abort("connectionreset"), times=1)
+    with guest.expect_response(preview, timeout=5000) as preview_response:
+        guest.goto(base + "/join/" + deck_id, wait_until="networkidle")
+    assert preview_response.value.ok
     guest.set_viewport_size({"width": 354, "height": 740})
     guest.locator("#aud-name").fill("А")
     assert guest.get_by_role("button", name="Войти и участвовать").is_disabled()
@@ -533,6 +595,9 @@ def main():
                 try:
                     check_team(browser, base, entry)
                 finally:
+                    # Close the guest, projector and editor sessions before stopping Chrome.
+                    for context in list(browser.contexts):
+                        context.close()
                     browser.close()
         finally:
             server.terminate()

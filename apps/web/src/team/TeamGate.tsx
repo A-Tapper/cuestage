@@ -1,3 +1,4 @@
+import { readOriginals, replaceOriginals } from "../handoff/originals";
 import type { DesignId } from "@annual/shared";
 import { lazy, Suspense, useCallback, useEffect, useState, useRef } from "react";
 import { Navigate, Outlet, useLocation, useNavigate } from "react-router-dom";
@@ -20,11 +21,15 @@ export function TeamGate() {
     try {
       const next = await api<Session>("/api/auth/session");
       if (id !== sequence.current) return;
+      const owner = next.teamMode ? next.user?.login : "classic";
+      const originals = owner ? await readOriginals(owner) : {};
+      if (id !== sequence.current) return;
       if (next.user?.onboarding.complete) {
         const packs = await api<Catalog>("/api/design-packs");
         if (id !== sequence.current) return;
         setCatalog(packs);
       } else setCatalog(defaults);
+      replaceOriginals(originals, owner);
       setError("");
       setSession(next);
     } catch (e) {
@@ -36,6 +41,7 @@ export function TeamGate() {
     await api("/api/auth/logout", "POST", {});
     sequence.current++;
     setCatalog(defaults);
+    replaceOriginals({});
     setSession({ teamMode: true, bootstrapAvailable: false, user: null });
     navigate("/", { replace: true });
   }, [navigate]);
@@ -61,9 +67,12 @@ export function TeamGate() {
     };
   }, [refresh]);
   const updateUser = async (user: TeamUser, allowed?: DesignId[]) => {
-    sequence.current++;
+    const id = ++sequence.current;
+    const originals = await readOriginals(user.login);
     const latest = user.onboarding.complete ? await api<Catalog>("/api/design-packs") : undefined;
     const enabledPackIds = latest?.enabledPackIds ?? allowed ?? session?.enabledPackIds ?? defaults.enabledPackIds;
+    if (id !== sequence.current) return enabledPackIds;
+    replaceOriginals(originals, user.login);
     if (invite || bootstrap) navigate(location.pathname + location.search, { replace: true });
     setCatalog(latest ?? defaults);
     setSession({ teamMode:true, user, bootstrapAvailable:false, enabledPackIds });

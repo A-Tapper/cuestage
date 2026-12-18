@@ -75,7 +75,7 @@ export function registerTeamAccess(
   access: TeamAccess | undefined,
   disconnectUser: (login: string) => void,
   disconnectSession: (token: string) => void,
-  isLive: (deckId: string) => boolean,
+  liveArtwork: (deckId: string, path: string) => boolean,
   enabledPacks: () => string[]
 ): void {
   app.decorateRequest("teamUser", null);
@@ -89,22 +89,28 @@ export function registerTeamAccess(
 
   const attempts = new Map<string, { count: number; expires: number }>();
   let nextCleanup = 0;
-  function canAttempt(req: FastifyRequest, operation: string): boolean {
+  // The short IP limit protects the server during bursts. Only failures and
+  // in-flight attempts consume the longer per-account budget.
+  function reserve(req: FastifyRequest, operation: string, login = "") {
     const now = Date.now();
-    if (now > nextCleanup) {
-      for (const [key, attempt] of attempts) {
-        if (attempt.expires <= now) attempts.delete(key);
-      }
+    if (now >= nextCleanup) {
+      for (const [key, value] of attempts) if (value.expires <= now) attempts.delete(key);
       nextCleanup = now + 60_000;
     }
-    const key = `${operation}:${req.ip}`;
-    let attempt = attempts.get(key);
-    if (!attempt || attempt.expires <= now) {
-      attempt = { count: 0, expires: now + 10 * 60_000 };
-      attempts.set(key, attempt);
+    function bucket(key: string, ttl: number) {
+      let entry = attempts.get(key);
+      if (!entry || entry.expires <= now) {
+        entry = { count: 0, expires: now + ttl };
+        attempts.set(key, entry);
+      }
+      return entry;
     }
-    attempt.count++;
-    return attempt.count <= 40;
+    const burst = bucket("burst:" + req.ip, 60_000);
+    if (++burst.count > 240) return;
+    const failures = bucket([operation, req.ip, login].join(":"), 10 * 60_000);
+    if (failures.count >= 40) return;
+    failures.count++;
+    return () => { failures.count--; };
   }
 
   app.addHook("onRequest", async (req, reply) => {
@@ -113,11 +119,13 @@ export function registerTeamAccess(
     if (path.startsWith("/brand/")) {
       reply.header("Cache-Control", "private, no-store");
       const user = access.authenticateSession(readSessionCookie(req.headers));
-      if (user || localBootstrapRequest(req)) return;
+      if (user) return;
+      // The sign-in poster and its fonts are the only public brand assets.
+      if (/^\/brand\/(?:illus\/skill\.(?:webp|svg)|fonts\/t-sans-\d+\.woff2)$/.test(path)) return;
       try {
         const referrer = new URL(req.headers.referer ?? "");
         const deckId = referrer.pathname.match(/^\/(?:join|stage|audience)\/([^/]+)\/?$/)?.[1];
-        if (referrer.origin === expectedOrigin && deckId && isLive(decodeURIComponent(deckId))) return;
+        if (referrer.origin === expectedOrigin && deckId && liveArtwork(decodeURIComponent(deckId), path)) return;
       } catch {
         // A missing or malformed referrer does not identify a live deck.
       }
@@ -159,7 +167,8 @@ export function registerTeamAccess(
     if (!localBootstrapRequest(req) || !access.bootstrapAvailable()) {
       return reply.code(404).send({ error: "Первичная настройка недоступна" });
     }
-    if (!canAttempt(req, "bootstrap")) return reply.code(429).send({ error: "Повторите попытку позже" });
+    const succeeded = reserve(req, "bootstrap");
+    if (!succeeded) return reply.code(429).send({ error: "Повторите попытку позже" });
     const { token, login: rawLogin, displayName: rawName, password } = fields(req);
     const login = teamLogin(rawLogin);
     const name = displayName(rawName);
@@ -169,27 +178,32 @@ export function registerTeamAccess(
     if (!(await access.bootstrap(token, login, name, password))) {
       return reply.code(403).send({ error: "Первичная настройка с этим ключом недоступна" });
     }
+    succeeded();
     return sendSession(access, login, req, reply, enabledPacks());
   });
 
   app.post("/api/auth/login", { bodyLimit: 4096 }, async (req, reply) => {
-    if (!canAttempt(req, "login")) return reply.code(429).send({ error: "Повторите попытку позже" });
     const { login: rawLogin, password } = fields(req);
     const login = teamLogin(rawLogin);
+    const succeeded = reserve(req, "login", login);
+    if (!succeeded) return reply.code(429).send({ error: "Повторите попытку позже" });
     if (!login || !validPassword(password) || !(await access.checkPassword(login, password))) {
       return reply.code(401).send({ error: "Логин или пароль не подошли" });
     }
+    succeeded();
     return sendSession(access, login, req, reply, enabledPacks());
   });
 
   app.post("/api/auth/accept", { bodyLimit: 4096 }, async (req, reply) => {
-    if (!canAttempt(req, "accept")) return reply.code(429).send({ error: "Повторите попытку позже" });
+    const succeeded = reserve(req, "accept");
+    if (!succeeded) return reply.code(429).send({ error: "Повторите попытку позже" });
     const { token, password } = fields(req);
     if (!validPassword(password)) {
       return reply.code(400).send({ error: "Укажите пароль от 12 до 256 символов" });
     }
     const login = await access.acceptInvite(token, password);
     if (!login) return reply.code(403).send({ error: "Приглашение недействительно или истекло" });
+    succeeded();
     return sendSession(access, login, req, reply, enabledPacks());
   });
 
@@ -203,7 +217,8 @@ export function registerTeamAccess(
 
   app.post("/api/auth/password", { bodyLimit: 4096 }, async (req, reply) => {
     if (!req.teamUser) return reply.code(401).send({ error: "Войдите в рабочее пространство" });
-    if (!canAttempt(req, "password")) return reply.code(429).send({ error: "Повторите попытку позже" });
+    const succeeded = reserve(req, "password", req.teamUser.login);
+    if (!succeeded) return reply.code(429).send({ error: "Повторите попытку позже" });
     const { currentPassword, newPassword } = fields(req);
     if (typeof currentPassword !== "string" || currentPassword.length === 0 || !validPassword(newPassword)) {
       return reply.code(400).send({ error: "Укажите текущий пароль и новый пароль от 12 до 256 символов" });
@@ -215,6 +230,7 @@ export function registerTeamAccess(
       readSessionCookie(req.headers)
     );
     if (!ok) return reply.code(401).send({ error: "Текущий пароль не подошёл" });
+    succeeded();
     return { ok: true };
   });
 
