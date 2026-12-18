@@ -19,8 +19,47 @@ import {
   type Slide,
   type ThemeId
 } from "@annual/shared";
-import { AlertTriangle, ImagePlus, Plus, Trash2 } from "lucide-react";
+import { AlertTriangle, Eye, EyeOff, ImagePlus, Maximize2, Plus, Trash2 } from "lucide-react";
 import { ImageUploader } from "./ImageUploader";
+
+function ScreenElementToggle({
+  toggleKey,
+  label,
+  active,
+  accent = false,
+  onClick
+}: {
+  toggleKey: string;
+  label: string;
+  active: boolean;
+  accent?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      data-toggle-key={toggleKey}
+      aria-pressed={active}
+      onClick={onClick}
+      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition cursor-pointer ${
+        active
+          ? accent
+            ? "aurora-accent-gradient text-slate-950 border-transparent"
+            : "bg-emerald-500/20 border-emerald-400/45 text-emerald-200 hover:bg-emerald-500/30"
+          : "bg-white/[0.04] border-white/15 text-slate-400 hover:text-slate-200 hover:bg-white/10"
+      }`}
+    >
+      {accent ? (
+        <Maximize2 className="w-3 h-3" />
+      ) : active ? (
+        <Eye className="w-3 h-3" />
+      ) : (
+        <EyeOff className="w-3 h-3 opacity-70" />
+      )}
+      <span>{label}</span>
+    </button>
+  );
+}
 
 interface SlideEditorPanelProps {
   slide: Slide;
@@ -700,118 +739,191 @@ export function SlideEditorPanel({
             </>
           )}
 
-          {slide.layout === "sandbox" && (
-            <>
-              <div>
-                <label className="text-xs text-slate-300">Заголовок (опционально)</label>
-                <input
-                  type="text"
-                  value={slide.data.headline || ""}
-                  onChange={(e) =>
-                    onChangeSlide((s) =>
-                      s.layout === "sandbox" ? { ...s, data: { ...s.data, headline: e.target.value } } : s
-                    )
-                  }
-                  className="w-full mt-1 rounded-lg bg-white/5 border border-white/15 px-3 py-2 text-xs text-white"
-                />
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {(
-                  [
-                    ["html", "HTML-блок"],
-                    ["video", "Зацикленное видео"],
-                    ["image", "Картинка / Мем"],
-                    ["embed", "Iframe (Figma / Дашборд)"]
-                  ] as const
-                ).map(([m, lbl]) => (
-                  <button
-                    key={m}
-                    type="button"
-                    onClick={() =>
-                      onChangeSlide((s) =>
-                        s.layout === "sandbox" ? { ...s, data: { ...s.data, mode: m } } : s
-                      )
-                    }
-                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition ${
-                      slide.data.mode === m
-                        ? "aurora-accent-gradient text-slate-950 border-transparent"
-                        : "bg-white/5 border-white/15 text-slate-300"
-                    }`}
-                  >
-                    {lbl}
-                  </button>
-                ))}
-              </div>
+          {slide.layout === "sandbox" && (() => {
+            const isFullBleed = Boolean(slide.data.fullBleed);
+            const showHeader = slide.data.showHeader ?? !isFullBleed;
+            const showFooter = slide.data.showFooter ?? !isFullBleed;
+            const showFrame = slide.data.showFrame ?? !isFullBleed;
+            const showHeadline = slide.data.showHeadline ?? !isFullBleed;
+            const showCaption = slide.data.showCaption ?? !isFullBleed;
+            const showContent = slide.data.showContent !== false;
 
-              {(slide.data.mode === "video" || slide.data.mode === "image") && (
-                <ImageUploader
-                  acceptVideo={slide.data.mode === "video"}
-                  label={slide.data.mode === "video" ? "Видеофайл (MP4 / WebM)" : "Картинка или мем"}
-                  imageUrl={slide.data.mediaUrl}
-                  imageFit={slide.data.imageFit}
-                  showFitToggle
-                  authHeaders={authHeaders}
-                  onChangeUrl={(url) =>
-                    onChangeSlide((s) =>
-                      s.layout === "sandbox" ? { ...s, data: { ...s.data, mediaUrl: url } } : s
-                    )
-                  }
-                  onChangeFit={(fit) =>
-                    onChangeSlide((s) =>
-                      s.layout === "sandbox" ? { ...s, data: { ...s.data, imageFit: fit } } : s
-                    )
-                  }
-                />
-              )}
+            const patchSandbox = (patch: Partial<Extract<Slide, { layout: "sandbox" }>["data"]>) =>
+              onChangeSlide((s) =>
+                s.layout === "sandbox" ? { ...s, data: { ...s.data, ...patch } } : s
+              );
 
-              {slide.data.mode === "embed" && (
+            return (
+              <>
+                <div className="p-2.5 rounded-xl bg-white/[0.03] border border-white/10 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-300">
+                      Элементы на экране
+                    </span>
+                    <ScreenElementToggle
+                      toggleKey="fullBleed"
+                      label="Во весь экран"
+                      active={isFullBleed}
+                      accent
+                      onClick={() => {
+                        const next = !isFullBleed;
+                        patchSandbox({
+                          fullBleed: next,
+                          showHeader: !next,
+                          showFooter: !next,
+                          showFrame: !next,
+                          showHeadline: !next,
+                          showCaption: !next
+                        });
+                      }}
+                    />
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    <ScreenElementToggle
+                      toggleKey="showHeader"
+                      label="Шапка"
+                      active={showHeader}
+                      onClick={() => patchSandbox({ showHeader: !showHeader })}
+                    />
+                    <ScreenElementToggle
+                      toggleKey="showFooter"
+                      label="Прогресс"
+                      active={showFooter}
+                      onClick={() => patchSandbox({ showFooter: !showFooter })}
+                    />
+                    <ScreenElementToggle
+                      toggleKey="showFrame"
+                      label="Рамка"
+                      active={showFrame}
+                      onClick={() => patchSandbox({ showFrame: !showFrame })}
+                    />
+                    <ScreenElementToggle
+                      toggleKey="showHeadline"
+                      label="Заголовок"
+                      active={showHeadline}
+                      onClick={() => patchSandbox({ showHeadline: !showHeadline })}
+                    />
+                    <ScreenElementToggle
+                      toggleKey="showContent"
+                      label="Контент"
+                      active={showContent}
+                      onClick={() => patchSandbox({ showContent: !showContent })}
+                    />
+                    <ScreenElementToggle
+                      toggleKey="showCaption"
+                      label="Подпись"
+                      active={showCaption}
+                      onClick={() => patchSandbox({ showCaption: !showCaption })}
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-12 gap-2 items-end">
+                  <div className="col-span-9">
+                    <label className="text-xs text-slate-300">Заголовок (опционально)</label>
+                    <input
+                      type="text"
+                      value={slide.data.headline || ""}
+                      onChange={(e) => patchSandbox({ headline: e.target.value })}
+                      className="w-full mt-1 rounded-lg bg-white/5 border border-white/15 px-3 py-2 text-xs text-white"
+                    />
+                  </div>
+                  <div className="col-span-3">
+                    <label className="text-xs text-slate-300 block">Фон цвет</label>
+                    <div className="flex items-center gap-1.5 mt-1">
+                      <input
+                        type="color"
+                        value={slide.data.backgroundColor || "#050814"}
+                        onChange={(e) => patchSandbox({ backgroundColor: e.target.value })}
+                        className="w-7 h-7 rounded bg-transparent border border-white/20 cursor-pointer p-0"
+                      />
+                      {slide.data.backgroundColor && (
+                        <button
+                          type="button"
+                          onClick={() => patchSandbox({ backgroundColor: undefined })}
+                          className="text-[10px] text-slate-400 hover:text-white underline"
+                        >
+                          Сброс
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-1.5">
+                  {(
+                    [
+                      ["html", "HTML-блок"],
+                      ["video", "Зацикленное видео"],
+                      ["image", "Картинка / Мем"],
+                      ["embed", "Iframe (Figma / Дашборд)"]
+                    ] as const
+                  ).map(([m, lbl]) => (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => patchSandbox({ mode: m })}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition ${
+                        slide.data.mode === m
+                          ? "aurora-accent-gradient text-slate-950 border-transparent"
+                          : "bg-white/5 border-white/15 text-slate-300"
+                      }`}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+
+                {(slide.data.mode === "video" || slide.data.mode === "image") && (
+                  <ImageUploader
+                    acceptVideo={slide.data.mode === "video"}
+                    label={slide.data.mode === "video" ? "Видеофайл (MP4 / WebM)" : "Картинка или мем"}
+                    imageUrl={slide.data.mediaUrl}
+                    imageFit={slide.data.imageFit}
+                    showFitToggle
+                    authHeaders={authHeaders}
+                    onChangeUrl={(url) => patchSandbox({ mediaUrl: url })}
+                    onChangeFit={(fit) => patchSandbox({ imageFit: fit })}
+                  />
+                )}
+
+                {slide.data.mode === "embed" && (
+                  <div>
+                    <label className="text-xs text-slate-300">URL для iframe</label>
+                    <input
+                      type="url"
+                      value={slide.data.embedUrl || ""}
+                      onChange={(e) => patchSandbox({ embedUrl: e.target.value })}
+                      placeholder="https://www.figma.com/embed?..."
+                      className="w-full mt-1 rounded-lg bg-white/5 border border-white/15 px-3 py-2 text-xs text-white"
+                    />
+                  </div>
+                )}
+
+                {slide.data.mode === "html" && (
+                  <div>
+                    <label className="text-xs text-slate-300">HTML-код (рендерится изолированно)</label>
+                    <textarea
+                      rows={5}
+                      value={slide.data.htmlCode || ""}
+                      onChange={(e) => patchSandbox({ htmlCode: e.target.value })}
+                      className="w-full mt-1 rounded-lg bg-white/5 border border-white/15 px-3 py-2 text-xs font-mono text-slate-100"
+                    />
+                  </div>
+                )}
+
                 <div>
-                  <label className="text-xs text-slate-300">URL для iframe</label>
+                  <label className="text-xs text-slate-300">Подпись снизу</label>
                   <input
-                    type="url"
-                    value={slide.data.embedUrl || ""}
-                    onChange={(e) =>
-                      onChangeSlide((s) =>
-                        s.layout === "sandbox" ? { ...s, data: { ...s.data, embedUrl: e.target.value } } : s
-                      )
-                    }
-                    placeholder="https://www.figma.com/embed?..."
+                    type="text"
+                    value={slide.data.caption || ""}
+                    onChange={(e) => patchSandbox({ caption: e.target.value })}
                     className="w-full mt-1 rounded-lg bg-white/5 border border-white/15 px-3 py-2 text-xs text-white"
                   />
                 </div>
-              )}
-
-              {slide.data.mode === "html" && (
-                <div>
-                  <label className="text-xs text-slate-300">HTML-код (рендерится изолированно)</label>
-                  <textarea
-                    rows={5}
-                    value={slide.data.htmlCode || ""}
-                    onChange={(e) =>
-                      onChangeSlide((s) =>
-                        s.layout === "sandbox" ? { ...s, data: { ...s.data, htmlCode: e.target.value } } : s
-                      )
-                    }
-                    className="w-full mt-1 rounded-lg bg-white/5 border border-white/15 px-3 py-2 text-xs font-mono text-slate-100"
-                  />
-                </div>
-              )}
-
-              <div>
-                <label className="text-xs text-slate-300">Подпись снизу</label>
-                <input
-                  type="text"
-                  value={slide.data.caption || ""}
-                  onChange={(e) =>
-                    onChangeSlide((s) =>
-                      s.layout === "sandbox" ? { ...s, data: { ...s.data, caption: e.target.value } } : s
-                    )
-                  }
-                  className="w-full mt-1 rounded-lg bg-white/5 border border-white/15 px-3 py-2 text-xs text-white"
-                />
-              </div>
-            </>
-          )}
+              </>
+            );
+          })()}
 
           {slide.layout === "showcase" && (
             <>
@@ -2787,14 +2899,46 @@ export function SlideEditorPanel({
             const selectedEl =
               elements.find((e) => e.id === selectedCanvasElementId) ?? elements[0] ?? null;
 
+            const isFullBleed = Boolean(slide.data.fullBleed);
+            const showHeader = slide.data.showHeader ?? !isFullBleed;
+            const showFooter = slide.data.showFooter ?? !isFullBleed;
+            const showBackground = slide.data.showBackground !== false;
+            const showHeadline = Boolean(slide.data.showHeadline);
+            const bgMode =
+              slide.data.backgroundMode ??
+              (slide.data.backgroundVideoUrl
+                ? "video"
+                : slide.data.backgroundHtmlCode
+                  ? "html"
+                  : "image");
+
+            const patchCanvas = (patch: Partial<Extract<Slide, { layout: "canvas" }>["data"]>) =>
+              onChangeSlide((s) =>
+                s.layout === "canvas" ? { ...s, data: { ...s.data, ...patch } } : s
+              );
+
             const addCanvasElement = (type: CanvasElement["type"]) => {
               const newEl: CanvasElement = {
                 id: `el-${Math.random().toString(36).slice(2, 8)}`,
                 type,
-                x: 120 + (elements.length % 5) * 24,
-                y: 120 + (elements.length % 5) * 24,
-                w: type === "image" ? 420 : type === "table" ? 560 : 520,
-                h: type === "text" ? 110 : type === "shape" ? 140 : 260,
+                x: type === "video" || type === "html" || type === "embed" ? 80 : 120 + (elements.length % 5) * 24,
+                y: type === "video" || type === "html" || type === "embed" ? 60 : 120 + (elements.length % 5) * 24,
+                w:
+                  type === "image"
+                    ? 420
+                    : type === "table"
+                      ? 560
+                      : type === "video" || type === "html" || type === "embed"
+                        ? 640
+                        : 520,
+                h:
+                  type === "text"
+                    ? 110
+                    : type === "shape"
+                      ? 140
+                      : type === "video" || type === "html" || type === "embed"
+                        ? 360
+                        : 260,
                 zIndex: elements.length + 1,
                 content:
                   type === "text"
@@ -2810,7 +2954,11 @@ export function SlideEditorPanel({
                         ["Значение B", "200", "+40%"]
                       ]
                     : undefined,
-                imageFit: type === "image" ? "contain" : undefined,
+                htmlCode:
+                  type === "html"
+                    ? `<div style="font-family:system-ui;color:#fff;background:rgba(15,23,42,0.85);padding:20px;border-radius:16px;height:100%;box-sizing:border-box;">HTML-блок</div>`
+                    : undefined,
+                imageFit: type === "image" || type === "video" ? "contain" : undefined,
                 style: {
                   fontSize: type === "table" ? 16 : 26,
                   fontWeight: "normal",
@@ -2835,35 +2983,100 @@ export function SlideEditorPanel({
               onSelectCanvasElement?.(newEl.id);
             };
 
-            const updateSelectedEl = (patch: Partial<CanvasElement>) => {
-              if (!selectedEl) return;
+            const updateElementById = (id: string, patch: Partial<CanvasElement>) => {
               onChangeSlide((s) => {
                 if (s.layout !== "canvas") return s;
                 return {
                   ...s,
                   data: {
                     ...s.data,
-                    elements: s.data.elements.map((el) =>
-                      el.id === selectedEl.id ? { ...el, ...patch } : el
-                    )
+                    elements: s.data.elements.map((el) => (el.id === id ? { ...el, ...patch } : el))
                   }
                 };
               });
             };
 
+            const updateSelectedEl = (patch: Partial<CanvasElement>) => {
+              if (!selectedEl) return;
+              updateElementById(selectedEl.id, patch);
+            };
+
+            const elementTypeLabel = (el: CanvasElement) => {
+              switch (el.type) {
+                case "text":
+                  return el.content?.slice(0, 14) || "Текст";
+                case "image":
+                  return "Картинка";
+                case "video":
+                  return "Видео";
+                case "html":
+                  return "HTML";
+                case "embed":
+                  return "Iframe";
+                case "shape":
+                  return "Плашка";
+                case "table":
+                  return "Таблица";
+              }
+            };
+
             return (
               <div className="space-y-3">
+                <div className="p-2.5 rounded-xl bg-white/[0.03] border border-white/10 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-300">
+                      Элементы на экране
+                    </span>
+                    <ScreenElementToggle
+                      toggleKey="fullBleed"
+                      label="Во весь экран"
+                      active={isFullBleed}
+                      accent
+                      onClick={() => {
+                        const next = !isFullBleed;
+                        patchCanvas({
+                          fullBleed: next,
+                          showHeader: !next,
+                          showFooter: !next
+                        });
+                      }}
+                    />
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    <ScreenElementToggle
+                      toggleKey="showHeader"
+                      label="Шапка"
+                      active={showHeader}
+                      onClick={() => patchCanvas({ showHeader: !showHeader })}
+                    />
+                    <ScreenElementToggle
+                      toggleKey="showFooter"
+                      label="Прогресс"
+                      active={showFooter}
+                      onClick={() => patchCanvas({ showFooter: !showFooter })}
+                    />
+                    <ScreenElementToggle
+                      toggleKey="showBackground"
+                      label="Фон"
+                      active={showBackground}
+                      onClick={() => patchCanvas({ showBackground: !showBackground })}
+                    />
+                    <ScreenElementToggle
+                      toggleKey="showHeadline"
+                      label="Заголовок"
+                      active={showHeadline}
+                      onClick={() => patchCanvas({ showHeadline: !showHeadline })}
+                    />
+                  </div>
+                </div>
+
                 <div className="grid grid-cols-12 gap-2 items-end">
-                  <div className="col-span-5">
+                  <div className="col-span-9">
                     <label className="text-xs text-slate-300">Название слайда</label>
                     <input
                       type="text"
                       value={slide.data.headline || ""}
-                      onChange={(e) =>
-                        onChangeSlide((s) =>
-                          s.layout === "canvas" ? { ...s, data: { ...s.data, headline: e.target.value } } : s
-                        )
-                      }
+                      onChange={(e) => patchCanvas({ headline: e.target.value })}
                       className="w-full mt-1 rounded-lg bg-white/5 border border-white/15 px-2.5 py-1.5 text-xs text-white"
                     />
                   </div>
@@ -2873,25 +3086,13 @@ export function SlideEditorPanel({
                       <input
                         type="color"
                         value={slide.data.backgroundColor || "#050814"}
-                        onChange={(e) =>
-                          onChangeSlide((s) =>
-                            s.layout === "canvas"
-                              ? { ...s, data: { ...s.data, backgroundColor: e.target.value } }
-                              : s
-                          )
-                        }
+                        onChange={(e) => patchCanvas({ backgroundColor: e.target.value })}
                         className="w-7 h-7 rounded bg-transparent border border-white/20 cursor-pointer p-0"
                       />
                       {slide.data.backgroundColor && (
                         <button
                           type="button"
-                          onClick={() =>
-                            onChangeSlide((s) =>
-                              s.layout === "canvas"
-                                ? { ...s, data: { ...s.data, backgroundColor: undefined } }
-                                : s
-                            )
-                          }
+                          onClick={() => patchCanvas({ backgroundColor: undefined })}
                           className="text-[10px] text-slate-400 hover:text-white underline"
                         >
                           Сброс
@@ -2899,43 +3100,76 @@ export function SlideEditorPanel({
                       )}
                     </div>
                   </div>
-                  <div className="col-span-4 pb-1">
-                    <label className="inline-flex items-center gap-1.5 text-xs text-slate-200 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={Boolean(slide.data.fullBleed)}
-                        onChange={(e) =>
-                          onChangeSlide((s) =>
-                            s.layout === "canvas"
-                              ? { ...s, data: { ...s.data, fullBleed: e.target.checked } }
-                              : s
-                          )
-                        }
-                      />
-                      <span>Без рамок (1-в-1)</span>
-                    </label>
-                  </div>
                 </div>
 
-                <ImageUploader
-                  label="Фоновое изображение слайда (опционально)"
-                  imageUrl={slide.data.backgroundImageUrl}
-                  imageFit={slide.data.imageFit ?? "contain"}
-                  showFitToggle
-                  authHeaders={authHeaders}
-                  onChangeUrl={(url) =>
-                    onChangeSlide((s) =>
-                      s.layout === "canvas"
-                        ? { ...s, data: { ...s.data, backgroundImageUrl: url } }
-                        : s
-                    )
-                  }
-                  onChangeFit={(fit) =>
-                    onChangeSlide((s) =>
-                      s.layout === "canvas" ? { ...s, data: { ...s.data, imageFit: fit } } : s
-                    )
-                  }
-                />
+                <div className="p-2.5 rounded-xl bg-white/[0.03] border border-white/10 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs text-slate-300 font-medium">Фоновый слой слайда</span>
+                    <div className="flex gap-1">
+                      {(
+                        [
+                          ["image", "Картинка"],
+                          ["video", "Видео"],
+                          ["html", "HTML"]
+                        ] as const
+                      ).map(([m, lbl]) => (
+                        <button
+                          key={m}
+                          type="button"
+                          data-bg-mode={m}
+                          onClick={() => patchCanvas({ backgroundMode: m })}
+                          className={`px-2 py-0.5 rounded text-[11px] font-semibold border transition ${
+                            bgMode === m
+                              ? "aurora-accent-gradient text-slate-950 border-transparent"
+                              : "bg-white/5 border-white/15 text-slate-300 hover:text-white"
+                          }`}
+                        >
+                          {lbl}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {bgMode === "image" && (
+                    <ImageUploader
+                      label="Фоновое изображение слайда (опционально)"
+                      imageUrl={slide.data.backgroundImageUrl}
+                      imageFit={slide.data.imageFit ?? "contain"}
+                      showFitToggle
+                      authHeaders={authHeaders}
+                      onChangeUrl={(url) => patchCanvas({ backgroundImageUrl: url })}
+                      onChangeFit={(fit) => patchCanvas({ imageFit: fit })}
+                    />
+                  )}
+
+                  {bgMode === "video" && (
+                    <ImageUploader
+                      acceptVideo
+                      label="Фоновое видео слайда (MP4 / WebM)"
+                      imageUrl={slide.data.backgroundVideoUrl}
+                      imageFit={slide.data.imageFit ?? "contain"}
+                      showFitToggle
+                      authHeaders={authHeaders}
+                      onChangeUrl={(url) => patchCanvas({ backgroundVideoUrl: url })}
+                      onChangeFit={(fit) => patchCanvas({ imageFit: fit })}
+                    />
+                  )}
+
+                  {bgMode === "html" && (
+                    <div>
+                      <label className="text-[11px] text-slate-300 block mb-1">
+                        HTML-код фона (во весь слайд, изолированно)
+                      </label>
+                      <textarea
+                        rows={4}
+                        value={slide.data.backgroundHtmlCode || ""}
+                        onChange={(e) => patchCanvas({ backgroundHtmlCode: e.target.value })}
+                        placeholder="<style>body{margin:0;background:#0f172a;color:#fff}</style>..."
+                        className="w-full rounded-lg bg-white/5 border border-white/15 px-2.5 py-1.5 text-xs font-mono text-slate-100"
+                      />
+                    </div>
+                  )}
+                </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/10">
                   <span className="text-xs text-slate-300">
@@ -2958,6 +3192,27 @@ export function SlideEditorPanel({
                     </button>
                     <button
                       type="button"
+                      onClick={() => addCanvasElement("video")}
+                      className="px-2 py-1 rounded bg-white/8 hover:bg-white/15 text-[11px] text-amber-300"
+                    >
+                      + Видео
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => addCanvasElement("html")}
+                      className="px-2 py-1 rounded bg-white/8 hover:bg-white/15 text-[11px] text-amber-300"
+                    >
+                      + HTML
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => addCanvasElement("embed")}
+                      className="px-2 py-1 rounded bg-white/8 hover:bg-white/15 text-[11px] text-amber-300"
+                    >
+                      + Iframe
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => addCanvasElement("shape")}
                       className="px-2 py-1 rounded bg-white/8 hover:bg-white/15 text-[11px] text-amber-300"
                     >
@@ -2974,31 +3229,82 @@ export function SlideEditorPanel({
                 </div>
 
                 {elements.length > 0 && (
-                  <div className="flex flex-wrap gap-1">
+                  <div className="flex flex-wrap gap-1.5">
                     {elements.map((el, i) => (
-                      <button
+                      <div
                         key={el.id}
-                        type="button"
-                        onClick={() => onSelectCanvasElement?.(el.id)}
-                        className={`px-2 py-1 rounded-md text-[11px] border transition ${
+                        className={`inline-flex items-center rounded-md text-[11px] border transition ${
                           selectedEl?.id === el.id
                             ? "border-amber-400 bg-amber-500/20 text-white font-semibold"
                             : "border-white/10 bg-white/5 text-slate-300 hover:bg-white/10"
-                        }`}
+                        } ${el.hidden ? "opacity-55" : ""}`}
                       >
-                        #{i + 1} {el.type === "text" ? (el.content?.slice(0, 14) || "Текст") : el.type}
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() => onSelectCanvasElement?.(el.id)}
+                          className={`px-2 py-1 ${el.hidden ? "line-through" : ""}`}
+                        >
+                          #{i + 1} {elementTypeLabel(el)}
+                        </button>
+                        <button
+                          type="button"
+                          data-el-visibility={el.id}
+                          title={el.hidden ? "Показать элемент" : "Скрыть элемент"}
+                          aria-label={el.hidden ? "Показать элемент" : "Скрыть элемент"}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            updateElementById(el.id, { hidden: !el.hidden });
+                          }}
+                          className="px-1.5 py-1 border-l border-white/10 hover:text-amber-300"
+                        >
+                          {el.hidden ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
+                        </button>
+                      </div>
                     ))}
                   </div>
                 )}
 
                 {selectedEl && (
                   <div className="p-3 rounded-xl bg-white/[0.04] border border-white/15 space-y-2.5">
-                    <div className="flex items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-[11px] font-bold uppercase text-amber-300">
-                        Выбран: {selectedEl.type}
+                        Выбран: {elementTypeLabel(selectedEl)}
                       </span>
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onChangeSlide((s) =>
+                              s.layout === "canvas"
+                                ? {
+                                    ...s,
+                                    data: {
+                                      ...s.data,
+                                      fullBleed: true,
+                                      showHeader: false,
+                                      showFooter: false,
+                                      elements: s.data.elements.map((el) =>
+                                        el.id === selectedEl.id
+                                          ? { ...el, x: 0, y: 0, w: 1280, h: 720, hidden: false }
+                                          : el
+                                      )
+                                    }
+                                  }
+                                : s
+                            )
+                          }
+                          className="text-[11px] px-2 py-0.5 rounded bg-amber-500/20 border border-amber-400/40 text-amber-200 hover:bg-amber-500/30 inline-flex items-center gap-1"
+                        >
+                          <Maximize2 className="w-3 h-3" /> Во весь экран
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => updateSelectedEl({ hidden: !selectedEl.hidden })}
+                          className="text-[11px] px-2 py-0.5 rounded bg-white/5 text-slate-300 hover:text-white inline-flex items-center gap-1"
+                        >
+                          {selectedEl.hidden ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
+                          {selectedEl.hidden ? "Показать" : "Скрыть"}
+                        </button>
                         <button
                           type="button"
                           onClick={() =>
@@ -3136,6 +3442,46 @@ export function SlideEditorPanel({
                         onChangeUrl={(url) => updateSelectedEl({ imageUrl: url })}
                         onChangeFit={(fit) => updateSelectedEl({ imageFit: fit })}
                       />
+                    )}
+
+                    {selectedEl.type === "video" && (
+                      <ImageUploader
+                        acceptVideo
+                        label="Видео элемента (MP4 / WebM)"
+                        imageUrl={selectedEl.mediaUrl}
+                        imageFit={selectedEl.imageFit ?? "contain"}
+                        showFitToggle
+                        authHeaders={authHeaders}
+                        onChangeUrl={(url) => updateSelectedEl({ mediaUrl: url })}
+                        onChangeFit={(fit) => updateSelectedEl({ imageFit: fit })}
+                      />
+                    )}
+
+                    {selectedEl.type === "html" && (
+                      <div>
+                        <label className="text-[11px] text-slate-300 block mb-1">
+                          HTML-код элемента (рендерится изолированно)
+                        </label>
+                        <textarea
+                          rows={5}
+                          value={selectedEl.htmlCode || ""}
+                          onChange={(e) => updateSelectedEl({ htmlCode: e.target.value })}
+                          className="w-full rounded bg-white/5 border border-white/15 px-2.5 py-1.5 text-xs font-mono text-white"
+                        />
+                      </div>
+                    )}
+
+                    {selectedEl.type === "embed" && (
+                      <div>
+                        <label className="text-[11px] text-slate-300 block mb-1">URL для iframe</label>
+                        <input
+                          type="url"
+                          value={selectedEl.embedUrl || ""}
+                          onChange={(e) => updateSelectedEl({ embedUrl: e.target.value })}
+                          placeholder="https://www.figma.com/embed?..."
+                          className="w-full rounded bg-white/5 border border-white/15 px-2.5 py-1.5 text-xs text-white"
+                        />
+                      </div>
                     )}
 
                     {selectedEl.type === "table" && (

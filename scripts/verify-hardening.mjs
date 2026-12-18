@@ -255,6 +255,66 @@ try {
   assert.equal((await req(`/api/studio/decks/${deckId}/broadcast/stop`, { method: "POST", cookie: memberCookie })).status, 200);
   assert.equal((await req(bentoUrl)).status, 404);
 
+  // 5c. Canvas backgroundVideoUrl + video element mediaUrl upload ACL
+  const canvasBgVid = await req("/api/uploads", {
+    method: "POST",
+    cookie: memberCookie,
+    body: { filename: "bg-loop.mp4", mimeType: "video/mp4", dataBase64: Buffer.from("0000001866747970", "hex").toString("base64") }
+  });
+  const canvasElVid = await req("/api/uploads", {
+    method: "POST",
+    cookie: memberCookie,
+    body: { filename: "el-loop.mp4", mimeType: "video/mp4", dataBase64: Buffer.from("0000001866747970", "hex").toString("base64") }
+  });
+  assert.equal(canvasBgVid.status, 200);
+  assert.equal(canvasElVid.status, 200);
+  const bgVidUrl = canvasBgVid.json.url;
+  const elVidUrl = canvasElVid.json.url;
+  const canvasAdded = await req(`/api/studio/decks/${deckId}/slides`, {
+    method: "POST",
+    cookie: memberCookie,
+    body: {
+      productId: null,
+      slides: [
+        {
+          layout: "canvas",
+          speakerNotes: "Холст с видео",
+          data: {
+            headline: "Видео на холсте",
+            backgroundMode: "video",
+            backgroundVideoUrl: bgVidUrl,
+            fullBleed: true,
+            showHeader: false,
+            showFooter: false,
+            showBackground: true,
+            elements: [
+              {
+                id: "vid-1",
+                type: "video",
+                x: 100,
+                y: 80,
+                w: 640,
+                h: 360,
+                mediaUrl: elVidUrl,
+                imageFit: "cover",
+                hidden: false
+              }
+            ]
+          }
+        }
+      ]
+    }
+  });
+  assert.equal(canvasAdded.status, 200);
+  assert.equal((await req(bgVidUrl)).status, 404);
+  assert.equal((await req(elVidUrl)).status, 404);
+  assert.equal((await req(`/api/studio/decks/${deckId}/broadcast/start`, { method: "POST", cookie: memberCookie })).status, 200);
+  assert.equal((await req(bgVidUrl)).status, 200);
+  assert.equal((await req(elVidUrl)).status, 200);
+  assert.equal((await req(`/api/studio/decks/${deckId}/broadcast/stop`, { method: "POST", cookie: memberCookie })).status, 200);
+  assert.equal((await req(bgVidUrl)).status, 404);
+  assert.equal((await req(elVidUrl)).status, 404);
+
   // 6. Interactive REST endpoint (poll, multi-quiz, quiz-results)
   const pollRes = await req(`/api/studio/decks/${deckId}/interactive`, {
     method: "POST",
@@ -309,7 +369,7 @@ try {
     "--min-age-hours", "0"
   ]);
   const dryJson = JSON.parse(dry.stdout.trim());
-  assert.equal(dryJson.referencedFiles, 2);
+  assert.equal(dryJson.referencedFiles, 4);
   assert.equal(dryJson.orphanFiles, 1);
   assert.equal(dryJson.deletedFiles, 0);
 

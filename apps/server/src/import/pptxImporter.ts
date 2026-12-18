@@ -723,6 +723,16 @@ function extractSlideMediaUrls(slide: Slide): string[] {
   if (typeof d.imageUrl === "string" && d.imageUrl) urls.push(d.imageUrl);
   if (typeof d.mediaUrl === "string" && d.mediaUrl) urls.push(d.mediaUrl);
   if (typeof d.backgroundImageUrl === "string" && d.backgroundImageUrl) urls.push(d.backgroundImageUrl);
+  if (typeof d.backgroundVideoUrl === "string" && d.backgroundVideoUrl) urls.push(d.backgroundVideoUrl);
+  if (Array.isArray(d.elements)) {
+    for (const el of d.elements) {
+      if (el && typeof el === "object") {
+        const rec = el as { imageUrl?: unknown; mediaUrl?: unknown };
+        if (typeof rec.imageUrl === "string" && rec.imageUrl) urls.push(rec.imageUrl);
+        if (typeof rec.mediaUrl === "string" && rec.mediaUrl) urls.push(rec.mediaUrl);
+      }
+    }
+  }
   if (Array.isArray(d.items)) {
     for (const it of d.items) {
       if (it && typeof it === "object") {

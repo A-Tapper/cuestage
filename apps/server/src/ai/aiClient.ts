@@ -13,6 +13,8 @@ import {
   type AiProviderType,
   type AnchorData,
   type BentoData,
+  type CanvasElement,
+  type CanvasSlideData,
   type ChapterDividerData,
   type ChartData,
   type ColumnsData,
@@ -21,6 +23,7 @@ import {
   type FunnelData,
   type GalleryData,
   type HeroOverviewData,
+  type ImageFitMode,
   type KpiGridData,
   type MediaSlideData,
   type QuoteData,
@@ -892,21 +895,63 @@ function sanitizeNativeSlide(
   }
 
   if (layout === "sandbox") {
+    const rawMode = clampStr(rawData.mode, "", 20);
     const rawMediaUrl = clampStr(rawData.mediaUrl || rawData.imageUrl, "", 500);
+    const rawHtmlCode = typeof rawData.htmlCode === "string" ? rawData.htmlCode.slice(0, 50_000) : "";
+    const rawEmbedUrl = clampStr(rawData.embedUrl, "", 1000);
     const looksLikeVideo =
-      rawData.mode === "video" || /\.(mp4|webm|mov|m4v)(\?|$)/i.test(rawMediaUrl);
+      rawMode === "video" || /\.(mp4|webm|mov|m4v)(\?|$)/i.test(rawMediaUrl);
+    const safeFit: ImageFitMode =
+      rawData.imageFit === "cover" || rawData.imageFit === "fill" ? rawData.imageFit : "contain";
+
+    const optFlags: Partial<SandboxData> = {
+      ...(typeof rawData.backgroundColor === "string" && rawData.backgroundColor.trim()
+        ? { backgroundColor: clampStr(rawData.backgroundColor, "", 40) }
+        : {}),
+      ...(typeof rawData.fullBleed === "boolean" ? { fullBleed: rawData.fullBleed } : {}),
+      ...(typeof rawData.showHeader === "boolean" ? { showHeader: rawData.showHeader } : {}),
+      ...(typeof rawData.showFooter === "boolean" ? { showFooter: rawData.showFooter } : {}),
+      ...(typeof rawData.showFrame === "boolean" ? { showFrame: rawData.showFrame } : {}),
+      ...(typeof rawData.showHeadline === "boolean" ? { showHeadline: rawData.showHeadline } : {}),
+      ...(typeof rawData.showCaption === "boolean" ? { showCaption: rawData.showCaption } : {}),
+      ...(typeof rawData.showContent === "boolean" ? { showContent: rawData.showContent } : {})
+    };
+
+    if (rawMode === "html" || (!rawMode && rawHtmlCode)) {
+      const data: SandboxData = {
+        headline: clampStr(rawData.headline || rawData.title, "", 160) || undefined,
+        mode: "html",
+        htmlCode: rawHtmlCode || undefined,
+        caption: clampStr(rawData.caption || rawData.subtitle, "", 220) || undefined,
+        ...optFlags
+      };
+      return { id, productId, layout: "sandbox", speakerNotes, data };
+    }
+
+    if (rawMode === "embed" || (!rawMode && rawEmbedUrl)) {
+      const data: SandboxData = {
+        headline: clampStr(rawData.headline || rawData.title, "", 160) || undefined,
+        mode: "embed",
+        embedUrl: rawEmbedUrl || undefined,
+        caption: clampStr(rawData.caption || rawData.subtitle, "", 220) || undefined,
+        ...optFlags
+      };
+      return { id, productId, layout: "sandbox", speakerNotes, data };
+    }
+
     if (looksLikeVideo) {
       const videoUrl = pickSafeImageUrl(rawMediaUrl, {
         allowedImageUrls: opts?.allowedVideoUrls,
         fallbackImageUrls: opts?.fallbackVideoUrls
       });
-      if (videoUrl) {
+      if (videoUrl || !opts?.allowedVideoUrls) {
         const data: SandboxData = {
           headline: clampStr(rawData.headline || rawData.title, "", 160) || undefined,
           mode: "video",
-          mediaUrl: videoUrl,
-          imageFit: "contain",
-          caption: clampStr(rawData.caption || rawData.subtitle, "", 220) || undefined
+          ...(videoUrl ? { mediaUrl: videoUrl } : {}),
+          imageFit: safeFit,
+          caption: clampStr(rawData.caption || rawData.subtitle, "", 220) || undefined,
+          ...optFlags
         };
         return { id, productId, layout: "sandbox", speakerNotes, data };
       }
@@ -915,17 +960,119 @@ function sanitizeNativeSlide(
         allowedImageUrls: opts?.allowedImageUrls,
         fallbackImageUrls: opts?.fallbackImageUrls
       });
-      if (imgUrl) {
+      if (imgUrl || rawMode === "image") {
         const data: SandboxData = {
           headline: clampStr(rawData.headline || rawData.title, "", 160) || undefined,
           mode: "image",
-          mediaUrl: imgUrl,
-          imageFit: "contain",
-          caption: clampStr(rawData.caption || rawData.subtitle, "", 220) || undefined
+          ...(imgUrl ? { mediaUrl: imgUrl } : {}),
+          imageFit: safeFit,
+          caption: clampStr(rawData.caption || rawData.subtitle, "", 220) || undefined,
+          ...optFlags
         };
         return { id, productId, layout: "sandbox", speakerNotes, data };
       }
     }
+  }
+
+  if (layout === "canvas") {
+    const allowedTypes = new Set<CanvasElement["type"]>([
+      "text",
+      "image",
+      "video",
+      "html",
+      "embed",
+      "shape",
+      "table"
+    ]);
+    const safeFit: ImageFitMode =
+      rawData.imageFit === "cover" || rawData.imageFit === "fill" ? rawData.imageFit : "contain";
+    const bgMode =
+      rawData.backgroundMode === "video" || rawData.backgroundMode === "html"
+        ? rawData.backgroundMode
+        : rawData.backgroundMode === "image"
+          ? "image"
+          : undefined;
+    const bgImg = rawData.backgroundImageUrl
+      ? pickSafeImageUrl(rawData.backgroundImageUrl, { allowedImageUrls: opts?.allowedImageUrls })
+      : undefined;
+    const bgVid = rawData.backgroundVideoUrl
+      ? pickSafeImageUrl(rawData.backgroundVideoUrl, { allowedImageUrls: opts?.allowedVideoUrls })
+      : undefined;
+    const bgHtml =
+      typeof rawData.backgroundHtmlCode === "string" && rawData.backgroundHtmlCode.trim()
+        ? rawData.backgroundHtmlCode.slice(0, 50_000)
+        : undefined;
+
+    const rawElements = Array.isArray(rawData.elements) ? rawData.elements : [];
+    const elements: CanvasElement[] = [];
+    for (const item of rawElements.slice(0, 60)) {
+      if (!item || typeof item !== "object") continue;
+      const rec = item as Record<string, unknown>;
+      const type = allowedTypes.has(rec.type as CanvasElement["type"])
+        ? (rec.type as CanvasElement["type"])
+        : "text";
+      const elFit: ImageFitMode | undefined =
+        rec.imageFit === "cover" || rec.imageFit === "fill" || rec.imageFit === "contain"
+          ? rec.imageFit
+          : undefined;
+      const imgUrl =
+        type === "image" && rec.imageUrl
+          ? pickSafeImageUrl(rec.imageUrl, { allowedImageUrls: opts?.allowedImageUrls })
+          : undefined;
+      const mediaUrl =
+        type === "video" && rec.mediaUrl
+          ? pickSafeImageUrl(rec.mediaUrl, { allowedImageUrls: opts?.allowedVideoUrls })
+          : undefined;
+
+      elements.push({
+        id: clampStr(rec.id, "", 60) || `el-${uid8()}`,
+        type,
+        x: Number.isFinite(Number(rec.x)) ? Number(rec.x) : 80,
+        y: Number.isFinite(Number(rec.y)) ? Number(rec.y) : 80,
+        w: Math.max(20, Number.isFinite(Number(rec.w)) ? Number(rec.w) : 420),
+        h: Math.max(20, Number.isFinite(Number(rec.h)) ? Number(rec.h) : 240),
+        ...(Number.isFinite(Number(rec.zIndex)) ? { zIndex: Number(rec.zIndex) } : {}),
+        ...(typeof rec.hidden === "boolean" ? { hidden: rec.hidden } : {}),
+        ...(typeof rec.content === "string" ? { content: rec.content.slice(0, 4000) } : {}),
+        ...(imgUrl ? { imageUrl: imgUrl } : {}),
+        ...(mediaUrl ? { mediaUrl } : {}),
+        ...(typeof rec.htmlCode === "string" ? { htmlCode: rec.htmlCode.slice(0, 50_000) } : {}),
+        ...(typeof rec.embedUrl === "string" ? { embedUrl: clampStr(rec.embedUrl, "", 1000) } : {}),
+        ...(elFit ? { imageFit: elFit } : {}),
+        ...(Array.isArray(rec.rows)
+          ? {
+              rows: rec.rows
+                .slice(0, 20)
+                .filter((r): r is unknown[] => Array.isArray(r))
+                .map((r) => r.slice(0, 12).map((c) => clampStr(c, "", 240)))
+            }
+          : {}),
+        ...(rec.style && typeof rec.style === "object" && !Array.isArray(rec.style)
+          ? { style: rec.style as CanvasElement["style"] }
+          : {})
+      });
+    }
+
+    const data: CanvasSlideData = {
+      headline: clampStr(rawData.headline || rawData.title, "", 160) || undefined,
+      ...(typeof rawData.backgroundColor === "string" && rawData.backgroundColor.trim()
+        ? { backgroundColor: clampStr(rawData.backgroundColor, "", 40) }
+        : {}),
+      ...(bgMode ? { backgroundMode: bgMode } : {}),
+      ...(bgImg ? { backgroundImageUrl: bgImg } : {}),
+      ...(bgVid ? { backgroundVideoUrl: bgVid } : {}),
+      ...(bgHtml ? { backgroundHtmlCode: bgHtml } : {}),
+      imageFit: safeFit,
+      ...(typeof rawData.fullBleed === "boolean" ? { fullBleed: rawData.fullBleed } : {}),
+      ...(typeof rawData.showHeader === "boolean" ? { showHeader: rawData.showHeader } : {}),
+      ...(typeof rawData.showFooter === "boolean" ? { showFooter: rawData.showFooter } : {}),
+      ...(typeof rawData.showBackground === "boolean"
+        ? { showBackground: rawData.showBackground }
+        : {}),
+      ...(typeof rawData.showHeadline === "boolean" ? { showHeadline: rawData.showHeadline } : {}),
+      elements
+    };
+    return { id, productId, layout: "canvas", speakerNotes, data };
   }
 
   // Fallback / "hero"

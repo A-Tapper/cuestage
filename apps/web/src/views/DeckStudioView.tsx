@@ -2143,7 +2143,7 @@ export function DeckStudioView() {
                 overrideSlide={selectedSlide}
                 overrideStepIndex={clampedPreviewStep}
                 animate={false}
-                canvasInteractive={selectedSlide?.layout === "canvas" && !selectedSlide.data.fullBleed}
+                canvasInteractive={selectedSlide?.layout === "canvas"}
                 selectedCanvasElementId={selectedCanvasElementId}
                 onSelectCanvasElement={setSelectedCanvasElementId}
                 onUpdateCanvasElement={updateCanvasElement}
@@ -2192,12 +2192,17 @@ export function DeckStudioView() {
               selectedCanvasElementId={selectedCanvasElementId}
               onSelectCanvasElement={setSelectedCanvasElementId}
               onChangeSlide={(updater) => {
-                pushHistory(`slide:${selectedSlide.id}`);
-                const updated = updater(selectedSlide);
-                setDraft({
-                  ...draft,
-                  slides: draft.slides.map((s) => (s.id === selectedSlide.id ? updated : s))
-                });
+                const base = draftRef.current;
+                const cur = base?.slides.find((s) => s.id === selectedSlide.id);
+                if (!base || !cur) return;
+                pushHistory(`slide:${cur.id}`);
+                const updated = updater(cur);
+                const next = {
+                  ...base,
+                  slides: base.slides.map((s) => (s.id === cur.id ? updated : s))
+                };
+                draftRef.current = next;
+                setDraft(next);
                 queueSlidePatch(updated);
               }}
               onChangePoll={(pollId, updater) => {

@@ -28,9 +28,18 @@ function mediaUrls(slide: Slide): unknown[] {
     case "bento":
       return Array.isArray(slide.data.items) ? slide.data.items.map(item => item?.imageUrl) : [];
     case "canvas":
-      return [slide.data.backgroundImageUrl, ...(Array.isArray(slide.data.elements)
-        ? slide.data.elements.filter(el => el?.type === "image").map(el => el.imageUrl)
-        : [])];
+      return [
+        slide.data.backgroundImageUrl,
+        slide.data.backgroundVideoUrl,
+        ...(Array.isArray(slide.data.elements)
+          ? slide.data.elements.flatMap((el) => {
+              if (!el) return [];
+              if (el.type === "image") return [el.imageUrl];
+              if (el.type === "video") return [el.mediaUrl];
+              return [];
+            })
+          : [])
+      ];
     default:
       return [];
   }

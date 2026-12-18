@@ -18,9 +18,27 @@ export function CanvasSlideLayout({
   onUpdateElement
 }: CanvasSlideLayoutProps) {
   const rootRef = useRef<HTMLDivElement>(null);
-  const { backgroundColor, backgroundImageUrl, imageFit, elements } = slide.data;
+  const {
+    backgroundColor,
+    backgroundMode,
+    backgroundImageUrl,
+    backgroundVideoUrl,
+    backgroundHtmlCode,
+    imageFit,
+    showBackground,
+    showHeadline,
+    headline,
+    elements
+  } = slide.data;
 
-  const sorted = [...elements].sort((a, b) => (a.zIndex ?? 0) - (b.zIndex ?? 0));
+  const resolvedBgMode =
+    backgroundMode ?? (backgroundVideoUrl ? "video" : backgroundHtmlCode ? "html" : "image");
+  const resolvedShowBg = showBackground !== false;
+  const resolvedFit = imageFit ?? "contain";
+
+  const sorted = [...elements]
+    .filter((el) => !el.hidden)
+    .sort((a, b) => (a.zIndex ?? 0) - (b.zIndex ?? 0));
 
   const startDrag = (
     e: ReactPointerEvent<HTMLElement>,
@@ -79,13 +97,45 @@ export function CanvasSlideLayout({
       className="relative w-full h-full overflow-hidden flex-1"
       style={{ backgroundColor: backgroundColor || undefined }}
     >
-      {backgroundImageUrl && (
+      {resolvedShowBg && resolvedBgMode === "image" && backgroundImageUrl && (
         <img
           src={backgroundImageUrl}
-          alt={slide.data.headline || "Фон слайда"}
+          alt={headline || "Фон слайда"}
           draggable={false}
-          className={`absolute inset-0 w-full h-full ${getImageFitClass(imageFit ?? "contain")} pointer-events-none`}
+          style={{ objectFit: resolvedFit }}
+          className={`absolute inset-0 w-full h-full ${getImageFitClass(resolvedFit)} pointer-events-none`}
         />
+      )}
+
+      {resolvedShowBg && resolvedBgMode === "video" && backgroundVideoUrl && (
+        <video
+          key={backgroundVideoUrl}
+          src={backgroundVideoUrl}
+          autoPlay
+          loop
+          muted
+          playsInline
+          style={{ objectFit: resolvedFit }}
+          className={`absolute inset-0 w-full h-full bg-black ${getImageFitClass(resolvedFit)} pointer-events-none`}
+        />
+      )}
+
+      {resolvedShowBg && resolvedBgMode === "html" && backgroundHtmlCode && (
+        <iframe
+          sandbox=""
+          srcDoc={backgroundHtmlCode}
+          title={headline || "HTML-фон"}
+          className="absolute inset-0 w-full h-full border-0 bg-transparent"
+          style={{ pointerEvents: interactive ? "none" : "auto" }}
+        />
+      )}
+
+      {Boolean(showHeadline) && Boolean(headline?.trim()) && (
+        <div className="absolute top-6 left-10 right-10 z-20 pointer-events-none">
+          <h2 className="text-[36px] font-black tracking-tight leading-tight st-text drop-shadow-sm">
+            {headline}
+          </h2>
+        </div>
       )}
 
       {sorted.map((el) => {
@@ -140,11 +190,60 @@ export function CanvasSlideLayout({
                   src={el.imageUrl}
                   alt=""
                   draggable={false}
-                  className={getImageFitClass(el.imageFit ?? "contain")}
+                  style={{ objectFit: el.imageFit ?? "contain" }}
+                  className={`w-full h-full ${getImageFitClass(el.imageFit ?? "contain")}`}
                 />
               ) : (
                 <div className="w-full h-full flex items-center justify-center text-xs st-muted border border-dashed st-border">
                   Выберите изображение
+                </div>
+              ))}
+
+            {el.type === "video" &&
+              (el.mediaUrl ? (
+                <video
+                  key={el.mediaUrl}
+                  src={el.mediaUrl}
+                  autoPlay
+                  loop
+                  muted
+                  playsInline
+                  style={{ objectFit: el.imageFit ?? "contain" }}
+                  className={`w-full h-full bg-black ${getImageFitClass(el.imageFit ?? "contain")}`}
+                />
+              ) : (
+                <div className="w-full h-full flex items-center justify-center text-xs st-muted border border-dashed st-border">
+                  Загрузите видео (MP4/WebM)
+                </div>
+              ))}
+
+            {el.type === "html" &&
+              (el.htmlCode ? (
+                <iframe
+                  sandbox=""
+                  srcDoc={el.htmlCode}
+                  title="HTML-блок"
+                  className="w-full h-full border-0 bg-transparent"
+                  style={{ pointerEvents: interactive ? "none" : "auto" }}
+                />
+              ) : (
+                <div className="w-full h-full flex items-center justify-center text-xs st-muted border border-dashed st-border">
+                  Вставьте HTML-код
+                </div>
+              ))}
+
+            {el.type === "embed" &&
+              (el.embedUrl ? (
+                <iframe
+                  src={el.embedUrl}
+                  title="Встроенный фрейм"
+                  allow="fullscreen"
+                  className="w-full h-full border-0 bg-white"
+                  style={{ pointerEvents: interactive ? "none" : "auto" }}
+                />
+              ) : (
+                <div className="w-full h-full flex items-center justify-center text-xs st-muted border border-dashed st-border">
+                  Укажите URL iframe
                 </div>
               ))}
 

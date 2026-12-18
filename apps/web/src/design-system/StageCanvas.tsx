@@ -84,13 +84,75 @@ export function StageCanvas({
     ? "clean"
     : slide?.bgStyle ?? product?.bgStyle ?? deck.bgStyle ?? "glow";
   const glowClass = `stage-bg-${resolvedBgStyle}`;
-  const isFullBleedCanvas = usesHandoff(slide) || slide?.layout === "interactive" || (slide?.layout === "canvas" && Boolean(slide.data.fullBleed));
-  const isNativeExactImage =
+  const isHandoffOrInteractive = usesHandoff(slide) || slide?.layout === "interactive";
+  const isSandboxOrCanvas = slide?.layout === "sandbox" || slide?.layout === "canvas";
+  const isFullBleed = isHandoffOrInteractive || (isSandboxOrCanvas && Boolean(slide.data.fullBleed));
+  const showHeader = isSandboxOrCanvas
+    ? slide.data.showHeader ?? !Boolean(slide.data.fullBleed)
+    : !isHandoffOrInteractive;
+  const showFooter = isSandboxOrCanvas
+    ? slide.data.showFooter ?? !Boolean(slide.data.fullBleed)
+    : !isHandoffOrInteractive;
+
+  const canvasBgMode =
+    slide?.layout === "canvas"
+      ? slide.data.backgroundMode ??
+        (slide.data.backgroundVideoUrl
+          ? "video"
+          : slide.data.backgroundHtmlCode
+            ? "html"
+            : "image")
+      : "image";
+  const canvasHasBgContent =
+    slide?.layout === "canvas" &&
+    (canvasBgMode === "image"
+      ? Boolean(slide.data.backgroundImageUrl)
+      : canvasBgMode === "video"
+        ? Boolean(slide.data.backgroundVideoUrl)
+        : Boolean(slide.data.backgroundHtmlCode));
+  const isNativeCanvasFullscreen =
     slide?.layout === "canvas" &&
     Boolean(slide.data.fullBleed) &&
-    Boolean(slide.data.backgroundImageUrl) &&
-    slide.data.elements.length === 0;
-  const nativeFit = slide?.layout === "canvas" ? (slide.data.imageFit ?? "contain") : "contain";
+    !showHeader &&
+    !showFooter &&
+    !Boolean(slide.data.showHeadline) &&
+    slide.data.showBackground !== false &&
+    canvasHasBgContent &&
+    slide.data.elements.every((el) => Boolean(el.hidden));
+
+  const sandboxShowFrame =
+    slide?.layout === "sandbox" ? slide.data.showFrame ?? !Boolean(slide.data.fullBleed) : true;
+  const sandboxShowHeadline =
+    slide?.layout === "sandbox" &&
+    (slide.data.showHeadline ?? !Boolean(slide.data.fullBleed)) &&
+    Boolean(slide.data.headline?.trim());
+  const sandboxShowCaption =
+    slide?.layout === "sandbox" &&
+    (slide.data.showCaption ?? !Boolean(slide.data.fullBleed)) &&
+    Boolean(slide.data.caption?.trim());
+  const sandboxHasContent =
+    slide?.layout === "sandbox" &&
+    (slide.data.mode === "image" || slide.data.mode === "video"
+      ? Boolean(slide.data.mediaUrl)
+      : slide.data.mode === "html"
+        ? Boolean(slide.data.htmlCode)
+        : Boolean(slide.data.embedUrl));
+  const isNativeSandboxFullscreen =
+    slide?.layout === "sandbox" &&
+    Boolean(slide.data.fullBleed) &&
+    !showHeader &&
+    !showFooter &&
+    !sandboxShowFrame &&
+    !sandboxShowHeadline &&
+    !sandboxShowCaption &&
+    slide.data.showContent !== false &&
+    sandboxHasContent;
+
+  const nativeFullscreen = Boolean(isNativeCanvasFullscreen || isNativeSandboxFullscreen);
+  const nativeFit =
+    slide?.layout === "canvas" || slide?.layout === "sandbox"
+      ? slide.data.imageFit ?? "contain"
+      : "contain";
 
   const formatSlot = (sec: number) => {
     const abs = Math.abs(sec);
@@ -102,35 +164,113 @@ export function StageCanvas({
   return (
     <div
       ref={viewportRef}
+      data-stage-fullscreen={nativeFullscreen || isFullBleed ? "true" : "false"}
       className="relative w-full aspect-video overflow-hidden bg-[#050814] select-none"
-      style={isNativeExactImage && slide.layout === "canvas" && slide.data.backgroundColor ? { backgroundColor: slide.data.backgroundColor } : undefined}
+      style={
+        nativeFullscreen && isSandboxOrCanvas && slide?.data.backgroundColor
+          ? { backgroundColor: slide.data.backgroundColor }
+          : undefined
+      }
     >
-      {isNativeExactImage && slide.layout === "canvas" && slide.data.backgroundImageUrl && (
-        <img
-          key={slide.id}
-          src={slide.data.backgroundImageUrl}
-          alt={slide.data.headline || "Слайд"}
-          draggable={false}
-          decoding="async"
-          style={{ objectFit: nativeFit }}
-          className="absolute inset-0 w-full h-full pointer-events-none"
-        />
+      {isNativeCanvasFullscreen && slide?.layout === "canvas" && (
+        <>
+          {canvasBgMode === "image" && slide.data.backgroundImageUrl && (
+            <img
+              key={slide.id}
+              src={slide.data.backgroundImageUrl}
+              alt={slide.data.headline || "Слайд"}
+              draggable={false}
+              decoding="async"
+              style={{ objectFit: nativeFit }}
+              className="absolute inset-0 w-full h-full pointer-events-none"
+            />
+          )}
+          {canvasBgMode === "video" && slide.data.backgroundVideoUrl && (
+            <video
+              key={slide.data.backgroundVideoUrl}
+              src={slide.data.backgroundVideoUrl}
+              autoPlay
+              loop
+              muted
+              playsInline
+              style={{ objectFit: nativeFit }}
+              className="absolute inset-0 w-full h-full bg-black pointer-events-none"
+            />
+          )}
+          {canvasBgMode === "html" && slide.data.backgroundHtmlCode && (
+            <iframe
+              key={slide.id}
+              sandbox=""
+              srcDoc={slide.data.backgroundHtmlCode}
+              title={slide.data.headline || "HTML-фон"}
+              className="absolute inset-0 w-full h-full border-0 bg-transparent"
+            />
+          )}
+        </>
+      )}
+
+      {isNativeSandboxFullscreen && slide?.layout === "sandbox" && (
+        <>
+          {slide.data.mode === "image" && slide.data.mediaUrl && (
+            <img
+              key={slide.data.mediaUrl}
+              src={slide.data.mediaUrl}
+              alt={slide.data.headline || "Изображение"}
+              draggable={false}
+              decoding="async"
+              style={{ objectFit: nativeFit }}
+              className="absolute inset-0 w-full h-full pointer-events-none"
+            />
+          )}
+          {slide.data.mode === "video" && slide.data.mediaUrl && (
+            <video
+              key={slide.data.mediaUrl}
+              src={slide.data.mediaUrl}
+              autoPlay
+              loop
+              muted
+              playsInline
+              style={{ objectFit: nativeFit }}
+              className="absolute inset-0 w-full h-full bg-black pointer-events-none"
+            />
+          )}
+          {slide.data.mode === "html" && slide.data.htmlCode && (
+            <iframe
+              key={slide.id}
+              sandbox=""
+              srcDoc={slide.data.htmlCode}
+              title={slide.data.headline || "HTML-блок"}
+              className="absolute inset-0 w-full h-full border-0 bg-transparent"
+            />
+          )}
+          {slide.data.mode === "embed" && slide.data.embedUrl && (
+            <iframe
+              key={slide.id}
+              src={slide.data.embedUrl}
+              title={slide.data.headline || "Встроенный фрейм"}
+              allow="fullscreen"
+              className="absolute inset-0 w-full h-full border-0 bg-white"
+            />
+          )}
+        </>
       )}
 
       <div
-        className={`stage-surface-root ${polarityClass} ${glowClass} absolute top-0 left-0 w-[1280px] h-[720px] origin-top-left overflow-hidden flex flex-col`}
+        className={`stage-surface-root ${polarityClass} ${glowClass} absolute top-0 left-0 w-[1280px] h-[720px] origin-top-left overflow-hidden flex flex-col ${
+          nativeFullscreen ? "pointer-events-none" : ""
+        }`}
         style={{
           ...stageVars,
           transform: `scale(${scale})`,
-          ...(isNativeExactImage
+          ...(nativeFullscreen
             ? { background: "transparent", backgroundColor: "transparent", backgroundImage: "none" }
             : {})
         }}
       >
-        {!isNativeExactImage && <div className="stage-dots absolute inset-0 pointer-events-none" />}
+        {!nativeFullscreen && <div className="stage-dots absolute inset-0 pointer-events-none" />}
 
         {/* Airy minimal top line (clear of Zoom top-right camera corner) */}
-        {!isFullBleedCanvas && (
+        {showHeader && (
           <header className="relative z-10 h-[52px] px-16 flex items-center justify-between shrink-0">
             <div className="flex items-center gap-3 text-xs tracking-widest uppercase">
               <span className="w-2 h-2 rounded-full st-accent-bg" />
@@ -151,19 +291,19 @@ export function StageCanvas({
         {/* Main Slide Canvas */}
         <div
           className={
-            isFullBleedCanvas
-              ? "relative z-10 flex-1 flex flex-col overflow-hidden"
-              : "relative z-10 flex-1 px-16 py-3 flex flex-col overflow-hidden"
+            isFullBleed
+              ? "relative z-10 flex-1 min-h-0 flex flex-col overflow-hidden"
+              : "relative z-10 flex-1 min-h-0 px-16 py-3 flex flex-col overflow-hidden"
           }
         >
-          {isNativeExactImage ? null : children}
+          {nativeFullscreen ? null : children}
         </div>
 
         {/* Featured Q&A Overlay */}
-        {qaOverlay}
+        {qaOverlay ? <div className="pointer-events-auto contents">{qaOverlay}</div> : null}
 
         {/* Minimalist Progress Rail + Micro-step indicator */}
-        {!isFullBleedCanvas && (
+        {showFooter && (
           <footer className="relative z-10 h-[44px] px-16 flex items-center gap-4 shrink-0">
             {slotRemainingSec !== null && (
               <div

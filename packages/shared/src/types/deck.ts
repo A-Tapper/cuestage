@@ -172,6 +172,14 @@ export interface SandboxData {
   embedUrl?: string;
   htmlCode?: string;
   caption?: string;
+  backgroundColor?: string;
+  fullBleed?: boolean;
+  showHeader?: boolean;
+  showFooter?: boolean;
+  showFrame?: boolean;
+  showHeadline?: boolean;
+  showCaption?: boolean;
+  showContent?: boolean;
 }
 
 export interface InteractiveStageData {
@@ -283,14 +291,18 @@ export interface CanvasElementStyle {
 
 export interface CanvasElement {
   id: string;
-  type: "text" | "image" | "shape" | "table";
+  type: "text" | "image" | "video" | "html" | "embed" | "shape" | "table";
   x: number;
   y: number;
   w: number;
   h: number;
   zIndex?: number;
+  hidden?: boolean;
   content?: string;
   imageUrl?: string;
+  mediaUrl?: string;
+  htmlCode?: string;
+  embedUrl?: string;
   imageFit?: ImageFitMode;
   rows?: string[][];
   style?: CanvasElementStyle;
@@ -299,9 +311,16 @@ export interface CanvasElement {
 export interface CanvasSlideData {
   headline?: string;
   backgroundColor?: string;
+  backgroundMode?: "image" | "video" | "html";
   backgroundImageUrl?: string;
+  backgroundVideoUrl?: string;
+  backgroundHtmlCode?: string;
   imageFit?: ImageFitMode;
   fullBleed?: boolean;
+  showHeader?: boolean;
+  showFooter?: boolean;
+  showBackground?: boolean;
+  showHeadline?: boolean;
   elements: CanvasElement[];
 }
 
