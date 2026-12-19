@@ -135,6 +135,20 @@ export function AgentSetup({s}:{s:ReturnType<typeof useTeamSettings>}) {
         <p>Для черновика на компьютере хватит навыка CueStage. Чтобы агент работал с проектами команды, подключите Studio через MCP.</p></div>
       <img src={artworkUrl("illus/skill")} alt=""/>
     </div>
+    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(260px,1fr))", gap: 12, marginBottom: 16 }}>
+      <div style={{ padding: 14, borderRadius: 14, border: "1px solid #e6e2f0", background: "#fff" }}>
+        <strong style={{ display: "block", marginBottom: 4 }}>Онлайн · Studio + Эфир</strong>
+        <p style={{ margin: 0, fontSize: 13, color: "#57526b" }}>
+          Командная работа, все 18 макетов, холсты/видео/HTML, импорт PPTX/PDF, пульт ведущего, сцена Zoom и зал по QR.
+        </p>
+      </div>
+      <div style={{ padding: 14, borderRadius: 14, border: "1px solid #e6e2f0", background: "#faf9fd" }}>
+        <strong style={{ display: "block", marginBottom: 4 }}>Локально · Агент + Офлайн</strong>
+        <p style={{ margin: 0, fontSize: 13, color: "#57526b" }}>
+          Приватная сборка с ИИ-агентом без выгрузки исходников, автономная репетиция на <code>127.0.0.1</code> и двусторонний перенос через <code>.cuestage.zip</code> и <code>node sync.mjs pull / push</code>.
+        </p>
+      </div>
+    </div>
     <div className="ag-status" role="status">
       <Radio size={18}/>
       {!active ? "MCP · ключ не создан" : s.user?.mcpLastUsedAt ? "MCP · последний запрос " + timestamp.format(s.user.mcpLastUsedAt) : "MCP · ключ создан, запросов пока нет"}

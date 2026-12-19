@@ -594,6 +594,47 @@ export class DeckStore {
     return this.toPublicConfig(rec.config, rec.id);
   }
 
+  updateDeckFromImport(
+    deckId: string,
+    rawConfig: Partial<PresentationConfig>,
+    actorLogin: string,
+    titleOverride?: string
+  ): { ok: true; deck: DeckSummary; version: number } | { ok: false; status: number; message: string } {
+    const rec = this.loadDeckRecord(deckId);
+    if (!rec) return { ok: false, status: 404, message: "Презентация не найдена" };
+    const login = normalizeLogin(actorLogin);
+    if (!this.canAccessRecord(rec, login)) {
+      return { ok: false, status: 403, message: "Нет доступа к этой презентации" };
+    }
+    const slides = Array.isArray(rawConfig.slides) ? rawConfig.slides : [];
+    if (slides.length < 1 || slides.some((s) => !s || typeof s !== "object" || typeof s.id !== "string")) {
+      return { ok: false, status: 400, message: "Добавьте хотя бы один слайд с идентификатором" };
+    }
+    const designError = this.teamDesigns?.validateChanges(slides, rec.config.slides);
+    if (designError) return { ok: false, status: 400, message: designError };
+    const mediaError = this.mediaAttachmentError({ slides }, login);
+    if (mediaError) return { ok: false, status: 403, message: mediaError };
+
+    const merged: PresentationConfig = {
+      ...rec.config,
+      id: deckId,
+      directorPin: rec.config.directorPin,
+      title: (titleOverride || rawConfig.title || rec.config.title).trim().slice(0, 100) || rec.config.title,
+      subtitle: rawConfig.subtitle !== undefined ? String(rawConfig.subtitle).trim().slice(0, 200) : rec.config.subtitle,
+      year: rawConfig.year !== undefined ? Number(rawConfig.year) || rec.config.year : rec.config.year,
+      bgStyle: rawConfig.bgStyle !== undefined ? rawConfig.bgStyle : rec.config.bgStyle,
+      zoomCleanMode: rawConfig.zoomCleanMode !== undefined ? Boolean(rawConfig.zoomCleanMode) : rec.config.zoomCleanMode,
+      curtain: rawConfig.curtain ? { ...rec.config.curtain, ...rawConfig.curtain } : rec.config.curtain,
+      products: Array.isArray(rawConfig.products) ? rawConfig.products : rec.config.products,
+      slides,
+      polls: rawConfig.polls && typeof rawConfig.polls === "object" ? rawConfig.polls : rec.config.polls,
+      quizzes: rawConfig.quizzes && typeof rawConfig.quizzes === "object" ? rawConfig.quizzes : rec.config.quizzes
+    };
+    const version = this.persistDeckRecord(deckId, merged);
+    const updatedRec = this.loadDeckRecord(deckId) ?? { ...rec, config: merged, version };
+    return { ok: true, deck: this.toSummary(updatedRec, login), version };
+  }
+
   // Granular collaborative studio mutations
   patchSlide(
     deckId: string,

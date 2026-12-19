@@ -69,8 +69,15 @@ export function inviteUrl(token: string) {
 // a fresh private copy, even if the author edited the previous copy online.
 const pendingPublications = new Map<string, string>();
 
-export async function sendProject(project: LocalProject, includeNotes = false) {
+export async function sendProject(project: LocalProject, includeNotes = false, targetDeckId?: string) {
   const config = toStudioDeck(project, includeNotes);
+  if (targetDeckId) {
+    return api<{ deck: { id: string }; updated?: boolean; version?: number }>(
+      "/api/studio/decks/import-json",
+      "POST",
+      { config, targetDeckId }
+    );
+  }
   const bytes = new TextEncoder().encode(JSON.stringify(config));
   const digest = await crypto.subtle.digest("SHA-256", bytes);
   const fingerprint = Array.from(new Uint8Array(digest))
@@ -85,6 +92,41 @@ export async function sendProject(project: LocalProject, includeNotes = false) {
   });
   pendingPublications.delete(fingerprint);
   return response;
+}
+
+export async function importPackageFile(
+  file: File,
+  opts?: { targetDeckId?: string; title?: string; isPublic?: boolean; authHeaders?: Record<string, string> }
+) {
+  const form = new FormData();
+  form.append("file", file, file.name);
+  if (opts?.targetDeckId) form.append("targetDeckId", opts.targetDeckId);
+  if (opts?.title) form.append("title", opts.title);
+  if (opts?.isPublic) form.append("isPublic", "1");
+
+  const headers: Record<string, string> = {};
+  if (opts?.authHeaders) {
+    for (const [k, v] of Object.entries(opts.authHeaders)) {
+      if (k.toLowerCase() !== "content-type") headers[k] = v;
+    }
+  }
+  const resp = await fetch("/api/studio/decks/import-package", {
+    method: "POST",
+    credentials: "same-origin",
+    headers,
+    body: form
+  });
+  const payload = (await resp.json().catch(() => null)) as {
+    ok?: boolean;
+    error?: string;
+    deck?: { id: string; title?: string };
+    updated?: boolean;
+    importedMedia?: number;
+  } | null;
+  if (!resp.ok || !payload?.ok || !payload.deck?.id) {
+    throw new Error(payload?.error || "Не удалось импортировать пакет .cuestage.zip");
+  }
+  return payload as { ok: true; deck: { id: string; title?: string }; updated?: boolean; importedMedia?: number };
 }
 export function downloadFile(blob: Blob, name: string) {
   const a = document.createElement("a");

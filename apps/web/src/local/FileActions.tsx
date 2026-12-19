@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { CloudUpload, Download, FileText, MonitorPlay, Presentation } from "lucide-react";
+import { CloudUpload, Download, FileArchive, FileText, MonitorPlay, Presentation } from "lucide-react";
 import {
   MOOD_THEME_LIST,
   blockingFigureIssue,
@@ -10,7 +10,7 @@ import {
   type PublicPresentationConfig,
   type ThemeId
 } from "@annual/shared";
-import { message, sendProject, useTeam } from "../team/api";
+import { downloadFile, message, sendProject, useTeam } from "../team/api";
 import type { ExportFormat } from "../exports/exportPresentation";
 import { EditorDialog } from "./EditorDialog";
 import type { Project } from "./project";
@@ -29,18 +29,33 @@ const formats = [
 export function ExportButton({
   getDeck,
   studio = false,
+  deckId,
+  authHeaders,
 }: {
   getDeck: () => PublicPresentationConfig;
   studio?: boolean;
+  deckId?: string;
+  authHeaders?: Record<string, string>;
 }) {
   const [open, setOpen] = useState(false);
-  const [format, setFormat] = useState<ExportFormat>("html");
+  const [format, setFormat] = useState<ExportFormat | "package">("html");
   const [editable, setEditable] = useState(true);
   const [steps, setSteps] = useState(false);
   const [progress, setProgress] = useState<number>();
   const [error, setError] = useState("");
   const [done, setDone] = useState("");
   const busy = progress !== undefined;
+  const availableFormats = studio && deckId
+    ? [
+        ...formats,
+        {
+          id: "package" as const,
+          label: "Пакет (.cuestage.zip)",
+          text: "Полный архив презентации со всеми картинками и видео для переноса или работы с агентом.",
+          icon: FileArchive,
+        },
+      ]
+    : formats;
   const close = () => {
     setOpen(false);
     setError("");
@@ -51,6 +66,23 @@ export function ExportButton({
     setProgress(0);
     setDone("");
     try {
+      if (format === "package") {
+        if (!deckId) return;
+        const res = await fetch(`/api/studio/decks/${encodeURIComponent(deckId)}/package`, {
+          credentials: "same-origin",
+          headers: authHeaders
+        });
+        if (!res.ok) {
+          const data = (await res.json().catch(() => null)) as { error?: string } | null;
+          throw new Error(data?.error || "Не удалось собрать пакет .cuestage.zip");
+        }
+        const blob = await res.blob();
+        const deck = getDeck();
+        const safeName = (deck.title || deckId).replace(/[^a-zA-Z0-9а-яА-ЯёЁ_-]+/g, "-").slice(0, 48) || deckId;
+        downloadFile(blob, `${safeName}.cuestage.zip`);
+        setDone("Пакет .cuestage.zip готов. Проверьте загрузки браузера.");
+        return;
+      }
       const deck = getDeck();
       const { exportPresentation } = await import("../exports/exportPresentation");
       await exportPresentation(format, deck, setProgress, steps, editable);
@@ -91,7 +123,7 @@ export function ExportButton({
         >
           <fieldset className="le-formats" disabled={busy}>
             <legend className="sr-only">Формат файла</legend>
-            {formats.map(({ id, label, text, icon: Icon }) => (
+            {availableFormats.map(({ id, label, text, icon: Icon }) => (
               <label key={id}>
                 <Icon />
                 <span>
@@ -131,7 +163,7 @@ export function ExportButton({
               </span>
             </label>
           )}
-          {format !== "html" && (
+          {format !== "html" && format !== "package" && (
             <label className="le-check">
               <input
                 type="checkbox"
@@ -158,26 +190,42 @@ export function ExportButton({
   );
 }
 
-export function SendButton({ project }: { project: Project }) {
+export function SendButton({
+  project,
+  onLinkedDeck,
+}: {
+  project: Project;
+  onLinkedDeck?: (deckId: string) => void;
+}) {
   const [open, setOpen] = useState(false);
   return (
     <>
       <button className="le-button le-send" onClick={() => setOpen(true)}>
         <CloudUpload />В Studio
       </button>
-      {open && <SendDialog project={project} close={() => setOpen(false)} />}
+      {open && <SendDialog project={project} onLinkedDeck={onLinkedDeck} close={() => setOpen(false)} />}
     </>
   );
 }
 
-function SendDialog({ project, close }: { project: Project; close: () => void }) {
+function SendDialog({
+  project,
+  onLinkedDeck,
+  close,
+}: {
+  project: Project;
+  onLinkedDeck?: (deckId: string) => void;
+  close: () => void;
+}) {
   const navigate = useNavigate();
   const { catalog, user } = useTeam();
   const [notes, setNotes] = useState(false);
-  const [destination, setDestination] = useState<"new" | "section">("new");
+  const [destination, setDestination] = useState<"new" | "update" | "section">(
+    project.remoteDeckId ? "update" : "new"
+  );
   const [decks, setDecks] = useState<DeckSummary[]>([]);
   const [decksLoaded, setDecksLoaded] = useState(false);
-  const [targetDeckId, setTargetDeckId] = useState("");
+  const [targetDeckId, setTargetDeckId] = useState(project.remoteDeckId || "");
   const [targetProducts, setTargetProducts] = useState<Product[]>([]);
   const [targetSection, setTargetSection] = useState<string>("__new__");
   const [newSectionName, setNewSectionName] = useState(() => (project.title || "Новый раздел").slice(0, 60));
@@ -186,7 +234,7 @@ function SendDialog({ project, close }: { project: Project; close: () => void })
   const [error, setError] = useState("");
 
   useEffect(() => {
-    if (destination !== "section" || decksLoaded) return;
+    if ((destination !== "section" && destination !== "update") || decksLoaded) return;
     let alive = true;
     fetch("/api/studio/decks", { cache: "no-store" })
       .then((r) => r.json())
@@ -273,7 +321,15 @@ function SendDialog({ project, close }: { project: Project; close: () => void })
         navigate("/studio/" + encodeURIComponent(targetDeckId));
         return;
       }
+      if (destination === "update") {
+        if (!targetDeckId) throw new Error("Выберите презентацию в Studio для обновления");
+        await sendProject(project, notes, targetDeckId);
+        onLinkedDeck?.(targetDeckId);
+        navigate("/studio/" + encodeURIComponent(targetDeckId));
+        return;
+      }
       const { deck } = await sendProject(project, notes);
+      onLinkedDeck?.(deck.id);
       navigate("/studio/" + encodeURIComponent(deck.id));
     } catch (e) {
       setError(message(e));
@@ -292,15 +348,17 @@ function SendDialog({ project, close }: { project: Project; close: () => void })
           </button>
           <button
             className="le-button le-play"
-            disabled={busy || large || disabled || Boolean(validation.error) || (destination === "section" && !targetDeckId)}
+            disabled={busy || large || disabled || Boolean(validation.error) || ((destination === "section" || destination === "update") && !targetDeckId)}
             onClick={send}
           >
             <CloudUpload />
             {busy
               ? "Отправляем…"
-              : destination === "section"
-                ? "Импортировать в раздел"
-                : "Отправить в Studio"}
+              : destination === "update"
+                ? "Обновить презентацию"
+                : destination === "section"
+                  ? "Импортировать в раздел"
+                  : "Отправить в Studio"}
           </button>
         </>
       }
@@ -316,6 +374,9 @@ function SendDialog({ project, close }: { project: Project; close: () => void })
         <button type="button" aria-pressed={destination === "new"} onClick={() => setDestination("new")}>
           Новая презентация
         </button>
+        <button type="button" aria-pressed={destination === "update"} onClick={() => setDestination("update")}>
+          Обновить текущую
+        </button>
         <button type="button" aria-pressed={destination === "section"} onClick={() => setDestination("section")}>
           В раздел существующей
         </button>
@@ -325,6 +386,22 @@ function SendDialog({ project, close }: { project: Project; close: () => void })
           В Studio у @{user?.login} появится закрытая копия со слайдами, оформлением, изображениями и вопросами
           с ответами.
         </p>
+      ) : destination === "update" ? (
+        <div className="le-list" style={{ marginTop: "8px" }}>
+          <label className="le-field">
+            <span>Обновить презентацию в Studio</span>
+            <select value={targetDeckId} onChange={(e) => setTargetDeckId(e.target.value)} disabled={!decksLoaded || decks.length === 0}>
+              {!decksLoaded && <option value="">Загружаем список…</option>}
+              {decksLoaded && decks.length === 0 && <option value="">Нет доступных презентаций</option>}
+              {decks.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.title} (@{d.ownerLogin || "команда"}){d.id === project.remoteDeckId ? " · привязана" : ""}
+                </option>
+              ))}
+            </select>
+          </label>
+          <p className="le-hint">Слайды и интерактивы будут обновлены без создания дубликата. Ссылка на эфир и права доступа сохранятся.</p>
+        </div>
       ) : (
         <div className="le-list" style={{ marginTop: "8px" }}>
           <label className="le-field">

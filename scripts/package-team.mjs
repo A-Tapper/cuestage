@@ -69,6 +69,7 @@ try {
   await collect(path.join(root, "skills/cuestage"), agent.folder("cuestage"));
   agent.file("install.py", await readFile(path.join(root, "scripts/install-agent.py")));
   agent.file("launch.mjs", await readFile(path.join(root, "scripts/agent-launcher.mjs")));
+  agent.file("sync.mjs", await readFile(path.join(root, "scripts/cuestage-sync.mjs")));
   for (const file of bundled.outputFiles) {
     agent.file(path.basename(file.path), file.contents);
     if (path.basename(file.path) === "server.mjs") mcp.file("server.mjs", file.contents);
@@ -82,6 +83,7 @@ try {
       "В окружении процесса задайте CUESTAGE_URL (адрес вашей Studio) и CUESTAGE_TOKEN (личный ключ из раздела Агент).",
       "Проверьте подключение через cuestage_get_style_packs. Для подбора макета используйте cuestage_find_layouts. Храните ключ вне репозиториев и переписки.",
       "Загрузка черновика и старт эфира требуют отдельных поручений.",
+      "Двусторонний перенос .cuestage.zip: node sync.mjs pull <deckId> и node sync.mjs push <file.cuestage.zip> [targetDeckId] (в комплекте cuestage-agent.zip).",
     ].join("\n"),
   );
   await save(mcp, "cuestage-mcp.zip");
@@ -110,6 +112,7 @@ try {
       "Если порт занят, добавьте --port 4108. Остановка — Ctrl+C.",
       "Сервер доступен только на этом компьютере. Не передавайте ссылку на ваш черновик.",
       "Правки хранятся в этом браузере. Скачайте проект для следующего раунда работы с агентом.",
+      "Для переноса в онлайн Studio со всеми картинками и видео используйте пакет .cuestage.zip (Экспорт -> Пакет) или sync.mjs pull/push.",
       "В комплекте есть фирменная графика и шрифты. Не публикуйте комплект и его содержимое.",
     ].join("\n"),
   );

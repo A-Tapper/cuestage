@@ -22,7 +22,7 @@ import {
 import { toStudioDeck, type DeckSummary, type DesignId } from "@annual/shared";
 import { demo, toSlide } from "../local/project";
 import { HandoffSlide } from "../handoff/HandoffSlide";
-import { downloadFile, message, useTeam } from "./api";
+import { downloadFile, importPackageFile, message, useTeam } from "./api";
 import { Logo, TeamHeader } from "./Logo";
 import "./studio-dashboard.css";
 
@@ -179,15 +179,28 @@ export function StudioDashboard(props: Props) {
     setError("");
     try {
       const name = title.trim() || labels[request.kind];
+      if (request.kind === "json" && /\.zip$/i.test(request.file.name)) {
+        const res = await importPackageFile(request.file, { authHeaders: headers, isPublic, title: title.trim() || undefined });
+        dialog.current?.close();
+        setPublic(false);
+        setTitle("");
+        setRequest(null);
+        setFilter("all");
+        setQuery("");
+        props.openDeck(res.deck.id, true);
+        return;
+      }
       if (request.kind === "json" && request.file.size > 65 * 1024 ** 2)
         throw new Error("Выберите файл до 65 МБ.");
-      const config = chosen
+      const rawConfig = chosen
         ? starter(name, chosen, start)
         : request.kind === "json"
           ? JSON.parse(await request.file.text())
           : undefined;
-      if (config?.format === "cuestage-local-1")
-        throw new Error("Это локальный проект .cue.json. Откройте его в браузере, затем нажмите «В Studio».");
+      const config =
+        rawConfig?.format === "cuestage-local-1"
+          ? toStudioDeck(rawConfig, true)
+          : rawConfig;
       if (
         request.kind === "json" &&
         (!config ||
@@ -196,7 +209,7 @@ export function StudioDashboard(props: Props) {
             (s: unknown) => typeof s !== "object" || !s || !("layout" in s) || !("data" in s),
           ))
       ) {
-        throw new Error("Выберите презентацию Studio в формате JSON.");
+        throw new Error("Выберите презентацию Studio (.json / .cue.json) или пакет (.cuestage.zip).");
       }
       const response = await fetch("/api/studio/decks" + (config ? "/import-json" : ""), {
         method: "POST",
@@ -293,7 +306,7 @@ export function StudioDashboard(props: Props) {
               hidden
               ref={props.fileRef}
               type="file"
-              accept=".json,application/json"
+              accept=".zip,.cuestage.zip,.json,.cue.json,application/zip,application/json"
               onChange={(e) => {
                 const file = e.target.files?.[0];
                 if (file) begin({ kind: "json", file });
@@ -302,7 +315,7 @@ export function StudioDashboard(props: Props) {
             />
             <button onClick={() => props.fileRef.current?.click()}>
               <Upload size={18} />
-              Импорт JSON
+              Импорт .zip / JSON
             </button>
             <button onClick={() => setParams({ import: "pptx" })}>
               <FileUp size={18} />

@@ -7,7 +7,7 @@ import { Logo } from "../team/Logo";
 import { StudioStyleButton } from "../local/StylePicker";
 import { ExportButton } from "../local/FileActions";
 import { StudioDashboard } from "../team/StudioDashboard";
-import {downloadFile, useTeam} from "../team/api";
+import { downloadFile, importPackageFile, useTeam } from "../team/api";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import {
@@ -1297,7 +1297,35 @@ export function DeckStudioView() {
               queueProductPatch(updated);
             }}
           />
-          <ExportButton studio getDeck={() => draft} />
+          <ExportButton studio deckId={deckId} authHeaders={authHeaders} getDeck={() => draft} />
+          <label
+            title="Обновить эту презентацию из пакета .cuestage.zip"
+            className="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-white/8 border border-white/15 text-slate-200 hover:bg-white/15 inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <Upload className="w-3.5 h-3.5 text-amber-300" />
+            <span>Из .zip</span>
+            <input
+              type="file"
+              accept=".zip,.cuestage.zip,application/zip"
+              hidden
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = "";
+                if (!file || !deckId) return;
+                void (async () => {
+                  try {
+                    const res = await importPackageFile(file, { targetDeckId: deckId, authHeaders });
+                    if (res.deck?.id) {
+                      await loadStudioDeck(true);
+                      flashStatus(`Обновлено из .cuestage.zip (медиа: ${res.importedMedia ?? 0})`);
+                    }
+                  } catch (err) {
+                    setErrorMsg(err instanceof Error ? err.message : "Ошибка импорта .cuestage.zip");
+                  }
+                })();
+              }}
+            />
+          </label>
 
           <div className="inline-flex items-center rounded-lg bg-white/5 border border-white/15 overflow-hidden">
             <button

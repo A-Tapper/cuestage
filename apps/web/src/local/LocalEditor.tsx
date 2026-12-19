@@ -608,7 +608,14 @@ export default function LocalEditor() {
             <Redo2 />
           </button>
           <ExportButton getDeck={() => toStudioDeck(project, true, false)} />
-          {team.teamMode && <SendButton project={project} />}
+          {team.teamMode && (
+            <SendButton
+              project={project}
+              onLinkedDeck={(deckId) =>
+                commit({ ...project, remoteDeckId: deckId, remoteSyncedAt: Date.now() })
+              }
+            />
+          )}
           <button className="le-button le-play" aria-keyshortcuts="F5" title={"Показ со слайда " + (index + 1) + " · F5"} onClick={() => check()}>
             <Play size={15} fill="currentColor" />
             Показ

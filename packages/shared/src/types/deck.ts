@@ -357,6 +357,14 @@ export interface CanvasSlideData {
   elements: CanvasElement[];
 }
 
+export interface CuestagePackageManifest {
+  format: "cuestage-package-1";
+  exportedAt: string;
+  sourceDeckId: string;
+  sourceTitle: string;
+  mediaCount: number;
+}
+
 export type SlideLayout =
   | "anchor"
   | "bento"

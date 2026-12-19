@@ -64,6 +64,8 @@ export const localDraftProjectSchema = z
     title: text,
     design: z.enum(DESIGN_IDS).optional(),
     theme: z.custom<ThemeId>((v) => MOOD_THEME_LIST.some((t) => t.id === v)),
+    remoteDeckId: text.max(80).optional(),
+    remoteSyncedAt: z.number().finite().optional(),
     slides: z.array(slideSchema).min(1).max(80),
   })
   .strict()
