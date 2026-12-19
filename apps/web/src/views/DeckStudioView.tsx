@@ -53,11 +53,15 @@ import {
   Globe,
   GripVertical,
   HelpCircle,
+  Keyboard,
+  LayoutTemplate,
   Lock,
   LogOut,
   Monitor,
   MoreHorizontal,
   Palette,
+  Pin,
+  PinOff,
   Play,
   Plus,
   Radio,
@@ -65,6 +69,7 @@ import {
   RefreshCw,
   Save,
   Search,
+  Settings2,
   Share2,
   Sparkles,
   Trash2,
@@ -74,6 +79,7 @@ import {
   X
 } from "lucide-react";
 import { AiAssistModal } from "../components/AiAssistModal";
+import { convertSlideLayout } from "../utils/convertSlideLayout";
 import { ArchetypePickerModal } from "../components/ArchetypePickerModal";
 import { BroadcastModal } from "../components/BroadcastModal";
 import { PptxImportModal } from "../components/PptxImportModal";
@@ -158,9 +164,17 @@ export function DeckStudioView() {
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
 
   const [showPicker, setShowPicker] = useState(false);
+  const [pickerMode, setPickerMode] = useState<"add" | "replace">("add");
   const [pickerTargetProductId, setPickerTargetProductId] = useState<string | null | undefined>(
     undefined
   );
+  const [showShortcutsModal, setShowShortcutsModal] = useState(false);
+  const [pinnedPreview, setPinnedPreview] = useState(() => {
+    try { return localStorage.getItem("cuestage_pin_preview") !== "0"; } catch { return true; }
+  });
+  const [sectionSettingsOpen, setSectionSettingsOpen] = useState(false);
+  const [quickStartDismissed, setQuickStartDismissed] = useState(false);
+  const sectionSettingsRef = useRef<HTMLDetailsElement>(null);
   const [outline, setOutline] = useState(false);
   const [showPptxModal, setShowPptxModal] = useState(false);
   const [pptxTargetSection, setPptxTargetSection] = useState<string>("__new__");
@@ -568,12 +582,33 @@ export function DeckStudioView() {
           const newId = `${selId}-c-${Math.random().toString(36).slice(2, 5)}`;
           setSelectedSlideId(newId);
           emitStructureOp({ type: "duplicateSlide", slideId: selId, newSlideId: newId });
+          flashStatus("Слайд продублирован");
         }
       }
     };
+    const onGlobalKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const inField = target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable);
+      if (inField) return;
+      if (e.key === "?" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        setShowShortcutsModal((v) => !v);
+      } else if (e.altKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+        const cur = draftRef.current;
+        if (!cur || cur.slides.length === 0) return;
+        e.preventDefault();
+        const idx = Math.max(0, cur.slides.findIndex((s) => s.id === selectedSlideIdRef.current));
+        const nextIdx = e.key === "ArrowRight" ? Math.min(cur.slides.length - 1, idx + 1) : Math.max(0, idx - 1);
+        setSelectedSlideId(cur.slides[nextIdx].id);
+      }
+    };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [deckId, draft, saveStudioChanges, applyHistory]);
+    window.addEventListener("keydown", onGlobalKey);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keydown", onGlobalKey);
+    };
+  }, [deckId, draft, saveStudioChanges, applyHistory, flashStatus]);
 
   // Warn before closing tab with unsaved changes
   useEffect(() => {
@@ -1277,7 +1312,6 @@ export function DeckStudioView() {
             </button>
           )}
 
-          {statusMsg && <span className="text-xs text-emerald-300">{statusMsg}</span>}
           {errorMsg && <span role="alert" className="text-xs text-rose-300">{errorMsg}</span>}
           {saveConflict && hasUnsavedChanges && (
             <button type="button" className="px-2 py-1 rounded-lg text-xs border border-white/20"
@@ -1466,6 +1500,20 @@ export function DeckStudioView() {
                     <small>Сохранять правки через 4 секунды</small>
                   </span>
                   <b className="le-menu-pill" data-on={autosaveEnabled}>{autosaveEnabled ? "Вкл" : "Выкл"}</b>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setShowMoreMenu(false);
+                    setShowShortcutsModal(true);
+                  }}
+                >
+                  <Keyboard className="w-4 h-4" />
+                  <span>
+                    <strong>Горячие клавиши</strong>
+                    <small>Быстрые команды клавиатуры (?)</small>
+                  </span>
                 </button>
                 {team.teamMode && (
                   <button
@@ -1705,20 +1753,39 @@ export function DeckStudioView() {
               <span>Упростить фон для Zoom</span>
             </label>
           </details>
-          <div className="aurora-card p-3.5 space-y-2.5">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold uppercase tracking-wider text-amber-300">
-                {selectedProduct ? "Раздел " + selectedProduct.code : "Раздел"}
+          <details
+            ref={sectionSettingsRef}
+            open={sectionSettingsOpen}
+            onToggle={(e) => setSectionSettingsOpen((e.currentTarget as HTMLDetailsElement).open)}
+            className="le-section-details aurora-card"
+          >
+            <summary className="le-section-summary">
+              <span className="le-section-summary-title">
+                <Settings2 size={14} />
+                {selectedProduct
+                  ? `Раздел ${selectedProduct.code} · ${selectedProduct.name}`
+                  : "Настройки раздела"}
               </span>
+              {selectedProduct && (
+                <small>{Math.round((selectedProduct.slotDurationSec ?? 480) / 60)} мин</small>
+              )}
               <button
                 type="button"
                 data-desktop-chapter
-                onClick={handleAddChapter}
-                className="text-[11px] font-semibold text-amber-300 hover:text-amber-200 inline-flex items-center gap-1"
+                title="Новый раздел"
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  handleAddChapter();
+                  setSectionSettingsOpen(true);
+                }}
+                className="le-section-add-btn"
               >
-                <FolderPlus className="w-3.5 h-3.5" /> Новый раздел
+                <FolderPlus className="w-3.5 h-3.5" />
+                <span>Раздел</span>
               </button>
-            </div>
+            </summary>
+            <div className="p-3.5 pt-2.5 space-y-2.5 border-t border-white/10">
 
             {selectedSlide && (
               <div className="flex items-center gap-2">
@@ -1932,7 +1999,8 @@ export function DeckStudioView() {
                 </button>
               </div>
             )}
-          </div>
+            </div>
+          </details>
 
           {/* Nested Product -> Slides Tree */}
           <div className="aurora-card p-3.5 space-y-2.5">
@@ -2213,6 +2281,19 @@ export function DeckStudioView() {
                       <div className="flex items-center gap-0.5 shrink-0">
                         <button
                           type="button"
+                          title={`Настройки раздела ${product.name}`}
+                          aria-label={`Настройки раздела ${product.name}`}
+                          onClick={() => {
+                            setFocusedProductId(product.id);
+                            setSectionSettingsOpen(true);
+                            sectionSettingsRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+                          }}
+                          className="p-1 rounded text-slate-400 hover:bg-white/10"
+                        >
+                          <Settings2 className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
                           title={`Импортировать презентацию в раздел ${product.name}`}
                           aria-label={`Импортировать презентацию в раздел ${product.name}`}
                           onClick={() => {
@@ -2445,60 +2526,154 @@ export function DeckStudioView() {
             </select>
             <button type="button" onClick={()=>openPickerFor(undefined)}><Plus size={16}/>Слайд</button>
           </div>
-          <div className="le-studio-preview aurora-card overflow-hidden">
-            <StageCanvas
-              deck={draft}
-              snapshot={previewSnapshot}
-              overrideSlide={selectedSlide}
-              overrideStepIndex={clampedPreviewStep}
-              enableCurtain={false}
-            >
-              <SlideRenderer
+          {draft.slides.length <= 2 && !quickStartDismissed && draft.title === "Новая презентация" && (
+            <div className="le-quickstart-strip">
+              <div className="le-quickstart-text">
+                <strong>Быстрый старт</strong>
+                <span>Начните с готового макета, импортируйте файл или попросите ИИ собрать слайды.</span>
+              </div>
+              <div className="le-quickstart-actions">
+                <button type="button" onClick={() => { setPickerMode("add"); openPickerFor(undefined); }}>
+                  <LayoutTemplate size={14} /> Из шаблона
+                </button>
+                <button type="button" onClick={() => { setPptxTargetSection("__new__"); setShowPptxModal(true); }}>
+                  <FileUp size={14} /> PPTX / PDF
+                </button>
+                <button type="button" onClick={() => setShowAiModal(true)}>
+                  <Sparkles size={14} /> Собрать с ИИ
+                </button>
+                <button type="button" aria-label="Скрыть подсказку" className="le-qs-close" onClick={() => setQuickStartDismissed(true)}>
+                  <X size={14} />
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div className="le-preview-stage" data-pinned={pinnedPreview}>
+            <div className="le-studio-preview aurora-card overflow-hidden">
+              <StageCanvas
                 deck={draft}
                 snapshot={previewSnapshot}
                 overrideSlide={selectedSlide}
                 overrideStepIndex={clampedPreviewStep}
-                animate={false}
-                canvasInteractive={selectedSlide?.layout === "canvas"}
-                selectedCanvasElementId={selectedCanvasElementId}
-                onSelectCanvasElement={setSelectedCanvasElementId}
-                onUpdateCanvasElement={updateCanvasElement}
-                onDeleteCanvasElement={deleteCanvasElement}
-                onDuplicateCanvasElement={duplicateCanvasElement}
-              />
-            </StageCanvas>
-          </div>
+                enableCurtain={false}
+              >
+                <SlideRenderer
+                  deck={draft}
+                  snapshot={previewSnapshot}
+                  overrideSlide={selectedSlide}
+                  overrideStepIndex={clampedPreviewStep}
+                  animate={false}
+                  canvasInteractive={selectedSlide?.layout === "canvas"}
+                  selectedCanvasElementId={selectedCanvasElementId}
+                  onSelectCanvasElement={setSelectedCanvasElementId}
+                  onUpdateCanvasElement={updateCanvasElement}
+                  onDeleteCanvasElement={deleteCanvasElement}
+                  onDuplicateCanvasElement={duplicateCanvasElement}
+                />
+              </StageCanvas>
+            </div>
 
-          {maxStep > 0 && (
-            <div className="aurora-card px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-amber-300">
-                Шаги показа
-              </span>
-              <div className="flex flex-wrap items-center gap-1.5">
-                {Array.from({ length: maxStep + 1 }, (_, i) => {
-                  const isFinalBentoReveal =
-                    selectedSlide?.layout === "bento" &&
-                    Boolean(selectedSlide.data.revealImagesOnFocus) &&
-                    selectedSlide.data.revealAllAtEnd !== false &&
-                    i === selectedSlide.data.items.length + 1;
-                  return (
+            <div className="le-preview-bar" role="toolbar" aria-label="Управление предпросмотром">
+              <div className="le-preview-nav">
+                <button
+                  type="button"
+                  aria-label="Предыдущий слайд (Alt+←)"
+                  title="Предыдущий слайд (Alt+←)"
+                  disabled={selectedSlideIdx <= 0}
+                  onClick={() => setSelectedSlideId(draft.slides[selectedSlideIdx - 1].id)}
+                >
+                  <ArrowLeft size={14} />
+                </button>
+                <span>{selectedSlideIdx + 1} / {draft.slides.length}</span>
+                <button
+                  type="button"
+                  aria-label="Следующий слайд (Alt+→)"
+                  title="Следующий слайд (Alt+→)"
+                  disabled={selectedSlideIdx >= draft.slides.length - 1}
+                  onClick={() => setSelectedSlideId(draft.slides[selectedSlideIdx + 1].id)}
+                >
+                  <ArrowLeft size={14} style={{ transform: "rotate(180deg)" }} />
+                </button>
+              </div>
+
+              {maxStep > 0 && (
+                <div className="le-preview-steps" role="group" aria-label="Шаги показа">
+                  {Array.from({ length: maxStep + 1 }, (_, i) => {
+                    const isFinalBentoReveal =
+                      selectedSlide?.layout === "bento" &&
+                      Boolean(selectedSlide.data.revealImagesOnFocus) &&
+                      selectedSlide.data.revealAllAtEnd !== false &&
+                      i === selectedSlide.data.items.length + 1;
+                    return (
+                      <button
+                        key={i}
+                        type="button"
+                        aria-pressed={clampedPreviewStep === i}
+                        onClick={() => setPreviewStep(i)}
+                      >
+                        {i === 0 ? "Обзор" : isFinalBentoReveal ? "Вся" : `Шаг ${i}`}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              <div className="le-preview-tools">
+                {selectedSlide && (
+                  <>
                     <button
-                      key={i}
                       type="button"
-                      onClick={() => setPreviewStep(i)}
-                      className={`px-3 py-1 rounded-lg text-xs font-bold transition ${
-                        clampedPreviewStep === i
-                          ? "aurora-accent-gradient text-slate-950"
-                          : "bg-white/5 border border-white/15 text-slate-300 hover:text-white"
-                      }`}
+                      title="Сменить макет с сохранением текста"
+                      onClick={() => {
+                        setPickerMode("replace");
+                        setShowPicker(true);
+                      }}
                     >
-                      {i === 0 ? "Обзор" : isFinalBentoReveal ? "Вся картинка" : `Шаг ${i}`}
+                      <LayoutTemplate size={14} />
+                      <span>Макет</span>
                     </button>
-                  );
-                })}
+                    <button
+                      type="button"
+                      title="Дублировать слайд (Ctrl+D)"
+                      aria-label="Дублировать слайд"
+                      onClick={() => {
+                        const newId = `${selectedSlide.id}-c-${Math.random().toString(36).slice(2, 5)}`;
+                        setSelectedSlideId(newId);
+                        emitStructureOp({ type: "duplicateSlide", slideId: selectedSlide.id, newSlideId: newId });
+                        flashStatus("Слайд продублирован");
+                      }}
+                    >
+                      <Copy size={14} />
+                    </button>
+                  </>
+                )}
+                <button
+                  type="button"
+                  aria-pressed={pinnedPreview}
+                  title={pinnedPreview ? "Открепить превью" : "Закрепить превью при прокрутке"}
+                  aria-label="Закрепить превью"
+                  onClick={() => {
+                    setPinnedPreview((v) => {
+                      const next = !v;
+                      try { localStorage.setItem("cuestage_pin_preview", next ? "1" : "0"); } catch {}
+                      return next;
+                    });
+                  }}
+                >
+                  {pinnedPreview ? <Pin size={14} /> : <PinOff size={14} />}
+                </button>
+                <button
+                  type="button"
+                  title="Горячие клавиши (?)"
+                  aria-label="Горячие клавиши"
+                  onClick={() => setShowShortcutsModal(true)}
+                >
+                  <Keyboard size={14} />
+                </button>
               </div>
             </div>
-          )}
+          </div>
 
           {selectedSlide && (
             <SlideEditorPanel
@@ -2552,10 +2727,68 @@ export function DeckStudioView() {
 
       <ArchetypePickerModal
         open={showPicker}
-        onClose={() => setShowPicker(false)}
-        onPick={handleAddSlide}
+        mode={pickerMode}
+        currentLayout={selectedSlide?.layout}
+        onClose={() => {
+          setShowPicker(false);
+          setPickerMode("add");
+        }}
+        onPick={(layout, kind) => {
+          if (pickerMode === "replace" && selectedSlide) {
+            const converted = convertSlideLayout(selectedSlide, layout, kind);
+            pushHistory(`slide:${selectedSlide.id}:layout`);
+            setDraft((prev) => {
+              if (!prev) return prev;
+              const next: PublicPresentationConfig = {
+                ...prev,
+                slides: prev.slides.map((s) => (s.id === selectedSlide.id ? converted.slide : s)),
+                polls: converted.poll ? { ...prev.polls, [converted.poll.id]: converted.poll } : prev.polls,
+                quizzes: converted.quiz ? { ...prev.quizzes, [converted.quiz.id]: converted.quiz } : prev.quizzes
+              };
+              draftRef.current = next;
+              return next;
+            });
+            queueSlidePatch(converted.slide);
+            if (converted.poll) queueInteractivePatch("poll", converted.poll.id, converted.poll);
+            if (converted.quiz) queueInteractivePatch("quiz", converted.quiz.id, converted.quiz);
+            setShowPicker(false);
+            setPickerMode("add");
+            flashStatus("Макет изменён");
+            return;
+          }
+          setPickerMode("add");
+          handleAddSlide(layout, kind);
+        }}
         design={selectedSlide?.design && team.catalog.enabledPackIds.includes(selectedSlide.design) ? selectedSlide.design:undefined}
       />
+
+      {showShortcutsModal && (
+        <EditorDialog
+          title="Горячие клавиши Studio"
+          close={() => setShowShortcutsModal(false)}
+          footer={<button className="le-button le-play" onClick={() => setShowShortcutsModal(false)}>Понятно</button>}
+        >
+          <div className="le-shortcuts-grid">
+            <div><kbd>Ctrl + S</kbd><span>Сохранить презентацию</span></div>
+            <div><kbd>Ctrl + Z</kbd><span>Отменить действие</span></div>
+            <div><kbd>Ctrl + Shift + Z</kbd><span>Повторить действие</span></div>
+            <div><kbd>Ctrl + D</kbd><span>Дублировать текущий слайд</span></div>
+            <div><kbd>Alt + ← / →</kbd><span>Предыдущий / следующий слайд</span></div>
+            <div><kbd>?</kbd><span>Показать или скрыть эту справку</span></div>
+            <div><kbd>Esc</kbd><span>Закрыть открытое окно или меню</span></div>
+          </div>
+          <p className="le-hint" style={{ marginTop: 12 }}>
+            В пульте ведущего работают <kbd>← / →</kbd>, <kbd>L</kbd> (указка), <kbd>Q</kbd> (QR-код) и <kbd>B</kbd> (пауза экрана).
+          </p>
+        </EditorDialog>
+      )}
+
+      {statusMsg && (
+        <div className="le-toast" role="status" aria-live="polite">
+          <Check size={16} />
+          <span>{statusMsg}</span>
+        </div>
+      )}
 
       {deckMeta && (
         <ShareDeckModal

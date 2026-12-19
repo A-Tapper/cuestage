@@ -16,6 +16,8 @@ import { audienceLink, needsLocalViewer } from "../interactive/audienceLink";
 import { readPin, savePin, useRoom } from "../interactive/useRoom";
 import { QaDirectorControls } from "../interactive/modules/qa/QaDirectorControls";
 import { renderDirectorInteractiveControls } from "../interactive/registry";
+import { StageCanvas } from "../design-system/StageCanvas";
+import { SlideRenderer } from "../slides/SlideRenderer";
 import { Logo } from "../team/Logo";
 import { useTeam } from "../team/api";
 import "../interactive/director.css";
@@ -53,7 +55,7 @@ export function DirectorView() {
   const [laserMode,setLaserMode] = useState(false);
   const [slotRunning,setSlotRunning] = useState(false);
   const [slotRemaining,setSlotRemaining] = useState(480);
-  const [modal,setModal] = useState<"invite"|"stop"|null>(null);
+  const [modal,setModal] = useState<"invite"|"stop"|"shortcuts"|null>(null);
   const [copy,setCopy] = useState("");
   const [stopped,setStopped] = useState(false);
   const [busy,setBusy] = useState(false);
@@ -126,6 +128,9 @@ export function DirectorView() {
           if (v) socket.emit("stage:laser", { x: 0, y: 0, active: false });
           return !v;
         });
+      } else if (event.key === "?") {
+        event.preventDefault();
+        setModal("shortcuts");
       }
     };
     window.addEventListener("keydown",onKey);
@@ -365,12 +370,25 @@ export function DirectorView() {
                 <Link to={editPath} target="_blank" rel="noreferrer">Добавить в Studio</Link>
               </div>}
           </div>
-          <section>
+          <section className="dc-next-section">
             <span>{next?"Следующий слайд":"Последний слайд"}</span>
-            {next && <>
-              <h3>{slideTitle(next,deck)}</h3>
-              {next.speakerNotes?.trim() && <p data-large={large}>{next.speakerNotes}</p>}
-            </>}
+            {next && (
+              <div className="dc-next-card">
+                <div className="dc-next-mini" aria-hidden="true" inert>
+                  {next.layout !== "sandbox" ? (
+                    <StageCanvas deck={deck} snapshot={snapshot} overrideSlide={next} overrideStepIndex={0} enableCurtain={false}>
+                      <SlideRenderer deck={deck} snapshot={snapshot} overrideSlide={next} overrideStepIndex={0} animate={false} />
+                    </StageCanvas>
+                  ) : (
+                    <Monitor size={20} />
+                  )}
+                </div>
+                <div className="dc-next-meta">
+                  <h3>{slideTitle(next,deck)}</h3>
+                  {next.speakerNotes?.trim() && <p data-large={large}>{next.speakerNotes}</p>}
+                </div>
+              </div>
+            )}
           </section>
           {urlLocal && <div className="dc-demo">
             <strong>Демо на этом компьютере</strong>
@@ -379,7 +397,9 @@ export function DirectorView() {
               <a className="dc-btn" href={url} target="_blank" rel="noreferrer">Открыть как зритель<ExternalLink/></a>
             </> : <p>Начните вещание, чтобы открыть зал в отдельной вкладке и проверить голосование.</p>}
           </div>}
-          <div className="dc-tips">Листайте <kbd>←</kbd><kbd>→</kbd> · Указка <kbd>L</kbd> · QR <kbd>Q</kbd> · Пауза <kbd>B</kbd></div>
+          <button type="button" className="dc-tips dc-tips-btn" onClick={() => setModal("shortcuts")}>
+            Листайте <kbd>←</kbd><kbd>→</kbd> · Указка <kbd>L</kbd> · QR <kbd>Q</kbd> · Пауза <kbd>B</kbd> · <kbd>?</kbd>
+          </button>
         </section>
         <section className="dc-pane" hidden={tab!=="qa"}><QaDirectorControls questions={interactive.qa} products={deck.products}/></section>
         <section className="dc-pane" hidden={tab!=="settings"}>
@@ -400,6 +420,17 @@ export function DirectorView() {
       }}><Copy/>Скопировать ссылку</button>
       {copy && <p role="status">{copy}</p>}
       {live && !urlLocal && <a className="dc-btn" href={url} target="_blank" rel="noreferrer">Открыть как зритель</a>}
+    </DirectorDialog>}
+    {modal==="shortcuts" && <DirectorDialog title="Горячие клавиши пульта" close={()=>setModal(null)}>
+      <div className="dc-shortcuts">
+        <div><kbd>→</kbd> / <kbd>Пробел</kbd><span>Следующий шаг или слайд</span></div>
+        <div><kbd>←</kbd><span>Предыдущий шаг или слайд</span></div>
+        <div><kbd>L</kbd><span>Включить или выключить лазерную указку</span></div>
+        <div><kbd>Q</kbd><span>Показать или скрыть QR-код для зала</span></div>
+        <div><kbd>B</kbd><span>Чёрный экран / пауза</span></div>
+        <div><kbd>?</kbd><span>Открыть эту справку</span></div>
+      </div>
+      <footer><button className="dc-btn dc-primary" onClick={()=>setModal(null)}>Понятно</button></footer>
     </DirectorDialog>}
     {modal==="stop" && live && <DirectorDialog title="Остановить вещание?" close={()=>setModal(null)}>
       <p>Зрители отключатся от эфира. Ответы и вопросы сохранятся в результатах.</p>

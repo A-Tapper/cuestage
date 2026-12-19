@@ -6,14 +6,17 @@ import {
   CirclePlay,
   Cloud,
   CloudUpload,
+  Copy,
   Laptop,
   Plus,
   Presentation,
+  Radio,
   Search,
   Trash2,
   Upload,
   X
 } from "lucide-react";
+import { designArt } from "../handoff/coverArt";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { toStudioDeck, type DeckSummary, type LocalProject } from "@annual/shared";
 import { TeamHeader } from "./Logo";
@@ -165,9 +168,43 @@ export default function Workspace() {
     } catch { setActionError("Не получилось удалить черновик. Попробуйте ещё раз."); }
   }
 
+  async function duplicateStudioDeck(item: DeckSummary) {
+    if (busy) return;
+    setBusy(true);
+    setActionError("");
+    try {
+      const payload = await api<{ deck: Record<string, unknown> }>("/api/studio/decks/" + encodeURIComponent(item.id));
+      const baseTitle = (item.title || "Без названия").slice(0, 90);
+      await api("/api/studio/decks/import-json", "POST", {
+        config: { ...payload.deck, title: baseTitle + " (копия)" },
+        isPublic: false
+      });
+      setReload(n => n + 1);
+    } catch (e) {
+      setActionError(message(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function deleteStudioDeck(item: DeckSummary) {
+    if (busy) return;
+    if (!window.confirm("Удалить презентацию «" + (item.title || "Без названия") + "» из Studio? Это действие нельзя отменить.")) return;
+    setBusy(true);
+    setActionError("");
+    try {
+      await api("/api/studio/decks/" + encodeURIComponent(item.id), "DELETE");
+      setDecks(list => list.filter(d => d.id !== item.id));
+    } catch (e) {
+      setActionError(message(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const items = [
-    ...decks.map(item => ({ ...item, local: false, personal: item.role === "owner" || item.role === "editor", href: "/studio/" + encodeURIComponent(item.id) })),
-    ...drafts.map(item => ({ ...item, local: true, personal: true, href: "/local?id=" + encodeURIComponent(item.id) })),
+    ...decks.map(item => ({ ...item, local: false as const, personal: item.role === "owner" || item.role === "editor", href: "/studio/" + encodeURIComponent(item.id) })),
+    ...drafts.map(item => ({ ...item, local: true as const, personal: true, href: "/local?id=" + encodeURIComponent(item.id) })),
   ].sort((a, b) => Number(a.local) - Number(b.local) || Number(b.personal) - Number(a.personal) || b.updatedAt - a.updatedAt);
 
   const packs = catalog.packs.filter(pack => catalog.enabledPackIds.includes(pack.id));
@@ -274,17 +311,40 @@ export default function Workspace() {
         <ul>{filtered.slice(0, limit).map((item, index) => {
           const title = item.title || "Без названия";
           const recent = index === 0 && item.personal && !search && !item.local;
+          const packDesign = !item.local ? item.firstSlideDesign : undefined;
+          const isLive = !item.local && Boolean(item.broadcastLive);
+          const audience = !item.local ? item.broadcastAudienceCount ?? 0 : 0;
           return <li key={item.href} className={recent ? "ws-recent" : undefined}>
             <Link to={item.href}>
-              {item.local ? <RecentPreview key={item.id} login={login} item={item} /> :
-                <span className="ws-icon" data-local="false"><Presentation size={23} /></span>}
-              <div className="ws-name">{recent && <small>Продолжить работу</small>}<strong>{title}</strong></div>
+              {item.local ? (
+                <RecentPreview key={item.id} login={login} item={item} />
+              ) : (
+                <span className="ws-studio-cover" data-pack={packDesign || "classic"} aria-hidden="true">
+                  {packDesign && designArt[packDesign] ? (
+                    <img src={artworkUrl(designArt[packDesign])} alt="" />
+                  ) : (
+                    <Presentation size={22} />
+                  )}
+                </span>
+              )}
+              <div className="ws-name">
+                {recent && <small>Продолжить работу</small>}
+                <div className="ws-name-row">
+                  <strong>{title}</strong>
+                  {isLive && (
+                    <span className="ws-live-pill" title="Сейчас идёт вещание">
+                      <i aria-hidden="true" />
+                      В эфире{audience > 0 ? ` · ${audience}` : ""}
+                    </span>
+                  )}
+                </div>
+              </div>
               <span>{item.local ? <><Laptop size={16} />В браузере</> : <><Cloud size={17} />Studio</>}</span>
               <span>{slideCount(item.slidesCount)}</span>
               <time dateTime={new Date(item.updatedAt).toISOString()}>{date.format(item.updatedAt)}</time>
             </Link>
-            {item.local && (
-              <div style={{ display: "inline-flex", gap: 4 }}>
+            {item.local ? (
+              <div className="ws-row-actions">
                 <button
                   disabled={busy}
                   aria-label={"Перенести «" + title + "» в Studio"}
@@ -293,9 +353,40 @@ export default function Workspace() {
                 >
                   <CloudUpload size={17} />
                 </button>
-                <button aria-label={"Удалить черновик «" + title + "»"} onClick={() => void discard(item)}>
+                <button data-danger aria-label={"Удалить черновик «" + title + "»"} title="Удалить черновик" onClick={() => void discard(item)}>
                   <Trash2 size={17} />
                 </button>
+              </div>
+            ) : (
+              <div className="ws-row-actions">
+                <a
+                  href={"/director/" + encodeURIComponent(item.id)}
+                  target="_blank"
+                  rel="noreferrer"
+                  aria-label={"Открыть пульт ведущего для «" + title + "»"}
+                  title="Пульт ведущего"
+                >
+                  <Radio size={16} />
+                </a>
+                <button
+                  disabled={busy}
+                  aria-label={"Дублировать «" + title + "»"}
+                  title="Дублировать презентацию"
+                  onClick={() => void duplicateStudioDeck(item)}
+                >
+                  <Copy size={16} />
+                </button>
+                {item.role === "owner" && (
+                  <button
+                    data-danger
+                    disabled={busy}
+                    aria-label={"Удалить «" + title + "»"}
+                    title="Удалить презентацию"
+                    onClick={() => void deleteStudioDeck(item)}
+                  >
+                    <Trash2 size={16} />
+                  </button>
+                )}
               </div>
             )}
           </li>;
