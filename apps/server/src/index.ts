@@ -201,15 +201,34 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     const lines: string[] = [];
     lines.push("Тип,Раздел,Автор/Вариант,Текст/Вопрос,Голоса/Очки,Статус");
     for (const poll of bundle.polls) {
+      if (poll.pollMode === "wordcloud" && poll.words) {
+        for (const w of poll.words) {
+          lines.push(
+            [
+              escapeCsvCell("Облако слов"),
+              escapeCsvCell(poll.id),
+              escapeCsvCell(w.word),
+              escapeCsvCell(poll.question),
+              escapeCsvCell(w.count),
+              escapeCsvCell(poll.phase)
+            ].join(",")
+          );
+        }
+        continue;
+      }
       for (const opt of poll.options) {
         lines.push(
           [
-            escapeCsvCell("Опрос"),
+            escapeCsvCell(poll.pollMode === "rating" ? "Оценка 1-5" : "Опрос"),
             escapeCsvCell(poll.id),
             escapeCsvCell(opt.label),
             escapeCsvCell(poll.question),
             escapeCsvCell(opt.votes),
-            escapeCsvCell(poll.phase)
+            escapeCsvCell(
+              poll.pollMode === "rating" && poll.averageRating !== undefined
+                ? `${poll.phase} (avg ${poll.averageRating})`
+                : poll.phase
+            )
           ].join(",")
         );
       }
@@ -1088,6 +1107,10 @@ export async function startPresentationServer(options: ServerOptions = {}) {
       question?: string;
       options?: string[];
       multiSelect?: boolean;
+      pollMode?: "choice" | "rating" | "wordcloud";
+      ratingMinLabel?: string;
+      ratingMaxLabel?: string;
+      maxWordsPerUser?: number;
       correctIndex?: number;
       durationSec?: number;
       quizGroupId?: string;
@@ -1117,8 +1140,20 @@ export async function startPresentationServer(options: ServerOptions = {}) {
 
     if (kind === "poll") {
       const question = (body.question || "").trim();
-      const options = Array.isArray(body.options) ? body.options.map((o) => String(o).trim()).filter(Boolean) : [];
-      if (!question || options.length < 2 || options.length > 8) {
+      const pollMode =
+        body.pollMode === "rating" || body.pollMode === "wordcloud" ? body.pollMode : "choice";
+      const rawOptions = Array.isArray(body.options)
+        ? body.options.map((o) => String(o).trim()).filter(Boolean)
+        : [];
+      const options =
+        pollMode === "rating"
+          ? rawOptions.length >= 2
+            ? rawOptions.slice(0, 10)
+            : ["1", "2", "3", "4", "5"]
+          : pollMode === "wordcloud"
+            ? []
+            : rawOptions;
+      if (!question || (pollMode === "choice" && (options.length < 2 || options.length > 8))) {
         return reply.code(400).send({ error: "Для опроса нужен вопрос и от 2 до 8 непустых вариантов" });
       }
       interactiveId =
@@ -1131,7 +1166,13 @@ export async function startPresentationServer(options: ServerOptions = {}) {
         productId: targetProductId,
         question,
         options,
-        multiSelect: Boolean(body.multiSelect)
+        multiSelect: Boolean(body.multiSelect),
+        pollMode,
+        ...(body.ratingMinLabel?.trim() ? { ratingMinLabel: body.ratingMinLabel.trim().slice(0, 40) } : {}),
+        ...(body.ratingMaxLabel?.trim() ? { ratingMaxLabel: body.ratingMaxLabel.trim().slice(0, 40) } : {}),
+        ...(pollMode === "wordcloud"
+          ? { maxWordsPerUser: Math.max(1, Math.min(10, Number(body.maxWordsPerUser ?? 3) || 3)) }
+          : {})
       };
       deck.polls = { ...deck.polls, [interactiveId]: savedPoll };
     } else if (kind === "quiz") {

@@ -6,7 +6,8 @@ import {
   type FloorControlMode,
   type PresentationConfig,
   type PresentationSnapshot,
-  type Slide
+  type Slide,
+  type VideoPlaybackCommand
 } from "@annual/shared";
 import type { AppDatabase } from "../db/database.js";
 import type { InteractiveEngine } from "../interactive/engine.js";
@@ -18,6 +19,8 @@ interface PersistedSessionNav {
   curtainEffect: CurtainEffect;
   floorMode: FloorControlMode;
   manualSpeakerId: string | null;
+  qrOverlayOpen?: boolean;
+  phoneFollowEnabled?: boolean;
 }
 
 export class LiveSessionStore {
@@ -27,6 +30,11 @@ export class LiveSessionStore {
   private curtainEffect: CurtainEffect = "spotlights";
   private floorMode: FloorControlMode = "auto";
   private manualSpeakerId: string | null = null;
+  private blackout = false;
+  private qrOverlayOpen = false;
+  private phoneFollowEnabled = false;
+  private videoPlayback: VideoPlaybackCommand | null = null;
+  private videoNonce = 0;
 
   private speakerSockets = new Map<string, { speakerId: string; name: string; connectedAt: number }>();
   private audienceSockets = new Map<string, string>();
@@ -48,6 +56,8 @@ export class LiveSessionStore {
     this.curtainOpen = typeof saved.curtainOpen === "boolean" ? saved.curtainOpen : false;
     this.curtainEffect = saved.curtainEffect ?? cfg.curtain.effect ?? "spotlights";
     this.floorMode = saved.floorMode ?? "auto";
+    this.qrOverlayOpen = Boolean(saved.qrOverlayOpen);
+    this.phoneFollowEnabled = Boolean(saved.phoneFollowEnabled);
     this.manualSpeakerId =
       saved.manualSpeakerId && cfg.speakers.some((s) => s.id === saved.manualSpeakerId)
         ? saved.manualSpeakerId
@@ -75,7 +85,9 @@ export class LiveSessionStore {
       curtainOpen: this.curtainOpen,
       curtainEffect: this.curtainEffect,
       floorMode: this.floorMode,
-      manualSpeakerId: this.manualSpeakerId
+      manualSpeakerId: this.manualSpeakerId,
+      qrOverlayOpen: this.qrOverlayOpen,
+      phoneFollowEnabled: this.phoneFollowEnabled
     });
   }
 
@@ -100,6 +112,9 @@ export class LiveSessionStore {
     this.currentSlideIndex = 0;
     this.currentStepIndex = 0;
     this.curtainOpen = false;
+    this.blackout = false;
+    this.qrOverlayOpen = false;
+    this.videoPlayback = null;
     this.curtainEffect = this.config.curtain.effect ?? "spotlights";
     this.interactive.syncToSlide(this.getCurrentSlide());
     this.persistNav();
@@ -135,6 +150,7 @@ export class LiveSessionStore {
     if (nextIdx === this.currentSlideIndex && this.currentStepIndex === 0) return false;
     this.currentSlideIndex = nextIdx;
     this.currentStepIndex = 0;
+    this.videoPlayback = null;
     this.interactive.syncToSlide(this.getCurrentSlide());
     this.persistNav();
     return true;
@@ -195,6 +211,30 @@ export class LiveSessionStore {
   setCurtainEffect(effect: CurtainEffect): void {
     this.curtainEffect = effect;
     this.persistNav();
+  }
+
+  setBlackout(enabled: boolean): void {
+    this.blackout = Boolean(enabled);
+  }
+
+  setQrOverlay(open: boolean): void {
+    this.qrOverlayOpen = Boolean(open);
+    this.persistNav();
+  }
+
+  setPhoneFollow(enabled: boolean): void {
+    this.phoneFollowEnabled = Boolean(enabled);
+    this.persistNav();
+  }
+
+  setVideoCommand(slideId: string, action: "play" | "pause" | "restart"): void {
+    this.videoNonce += 1;
+    this.videoPlayback = {
+      slideId,
+      playing: action !== "pause",
+      restart: action === "restart",
+      nonce: this.videoNonce
+    };
   }
 
   setFloorMode(mode: FloorControlMode): void {
@@ -261,6 +301,10 @@ export class LiveSessionStore {
       currentStepIndex: this.currentStepIndex,
       curtainOpen: this.curtainOpen,
       curtainEffect: this.curtainEffect,
+      blackout: this.blackout,
+      qrOverlayOpen: this.qrOverlayOpen,
+      phoneFollowEnabled: this.phoneFollowEnabled,
+      videoPlayback: this.videoPlayback,
       floorMode: this.floorMode,
       manualSpeakerId: this.manualSpeakerId,
       activeSpeakerIds: this.getActiveSpeakerIds(),

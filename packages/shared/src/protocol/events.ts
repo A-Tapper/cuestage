@@ -21,7 +21,21 @@ export type OriginalMaster = { masks?: string[]; nodes: OriginalNode[]; slots: O
 export type OriginalCatalog = Record<string, OriginalMaster>;
 
 export type ActivityAck = (result: { ok: boolean; message?: string }) => void;
-export type AudienceChoices = { polls: Record<string, number>; quizzes: Record<string, number> };
+export type AudienceChoices = {
+  polls: Record<string, number>;
+  quizzes: Record<string, number>;
+  pollWords?: Record<string, string[]>;
+};
+export interface LaserPointerPayload {
+  x: number;
+  y: number;
+  active: boolean;
+}
+export interface StageMirrorSlidePayload {
+  slideIndex: number;
+  stepIndex: number;
+  slide: Slide | null;
+}
 export interface ClientToServerEvents {
   "slide:next": () => void;
   "slide:prev": () => void;
@@ -39,6 +53,13 @@ export interface ClientToServerEvents {
 
   "poll:setPhase": (payload: { pollId: string; phase: InteractivePhase }) => void;
   "poll:vote": (payload: { pollId: string; optionIndex: number; audienceId: string }, ack?: ActivityAck) => void;
+  "poll:submitWord": (payload: { pollId: string; word: string; audienceId: string }, ack?: ActivityAck) => void;
+
+  "stage:laser": (payload: LaserPointerPayload) => void;
+  "stage:setBlackout": (payload: { enabled: boolean }) => void;
+  "stage:setQrOverlay": (payload: { open: boolean }) => void;
+  "stage:setPhoneFollow": (payload: { enabled: boolean }) => void;
+  "stage:videoCommand": (payload: { slideId: string; action: "play" | "pause" | "restart" }) => void;
 
   "qa:submit": (payload: { productId: string | null; author: string; text: string; audienceId: string }, ack?: ActivityAck) => void;
   "qa:upvote": (payload: { questionId: string; audienceId: string }, ack?: ActivityAck) => void;
@@ -92,6 +113,8 @@ export interface ServerToClientEvents {
   "stage:originals": (catalog: OriginalCatalog, icons: Record<string, string>) => void;
   "deck:updated": (deck: PublicPresentationConfig) => void;
   "reaction:burst": (burst: ReactionBurstPayload) => void;
+  "stage:laser": (payload: LaserPointerPayload) => void;
+  "stage:mirrorSlide": (payload: StageMirrorSlidePayload) => void;
   "error:notice": (notice: ErrorNoticePayload) => void;
 
   // Collaborative Studio broadcasts

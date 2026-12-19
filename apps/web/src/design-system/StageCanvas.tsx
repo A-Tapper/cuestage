@@ -8,6 +8,7 @@ import {
   type Slide
 } from "@annual/shared";
 import { usesHandoff } from "../handoff/HandoffSlide";
+import { StyledMedia } from "../slides/layouts/StyledMedia";
 import { StageCurtain } from "./StageCurtain";
 
 interface StageCanvasProps {
@@ -175,32 +176,32 @@ export function StageCanvas({
       {isNativeCanvasFullscreen && slide?.layout === "canvas" && (
         <>
           {canvasBgMode === "image" && slide.data.backgroundImageUrl && (
-            <img
-              key={slide.id}
+            <StyledMedia
+              kind="image"
               src={slide.data.backgroundImageUrl}
               alt={slide.data.headline || "Слайд"}
-              draggable={false}
-              decoding="async"
-              style={{ objectFit: nativeFit }}
-              className="absolute inset-0 w-full h-full pointer-events-none"
+              fit={nativeFit}
+              mediaStyle={slide.data.mediaStyle}
+              className="absolute inset-0 w-full h-full"
+              pointerEventsNone
             />
           )}
           {canvasBgMode === "video" && slide.data.backgroundVideoUrl && (
-            <video
-              key={slide.data.backgroundVideoUrl}
+            <StyledMedia
+              kind="video"
               src={slide.data.backgroundVideoUrl}
-              autoPlay
-              loop
-              muted
-              playsInline
-              style={{ objectFit: nativeFit }}
-              className="absolute inset-0 w-full h-full bg-black pointer-events-none"
+              fit={nativeFit}
+              mediaStyle={slide.data.mediaStyle}
+              videoOptions={slide.data.backgroundVideoOptions}
+              slideId={slide.id}
+              syncPlayback
+              className="absolute inset-0 w-full h-full"
             />
           )}
           {canvasBgMode === "html" && slide.data.backgroundHtmlCode && (
             <iframe
               key={slide.id}
-              sandbox=""
+              sandbox={slide.data.allowBackgroundScripts ? "allow-scripts" : ""}
               srcDoc={slide.data.backgroundHtmlCode}
               title={slide.data.headline || "HTML-фон"}
               className="absolute inset-0 w-full h-full border-0 bg-transparent"
@@ -212,32 +213,32 @@ export function StageCanvas({
       {isNativeSandboxFullscreen && slide?.layout === "sandbox" && (
         <>
           {slide.data.mode === "image" && slide.data.mediaUrl && (
-            <img
-              key={slide.data.mediaUrl}
+            <StyledMedia
+              kind="image"
               src={slide.data.mediaUrl}
               alt={slide.data.headline || "Изображение"}
-              draggable={false}
-              decoding="async"
-              style={{ objectFit: nativeFit }}
-              className="absolute inset-0 w-full h-full pointer-events-none"
+              fit={nativeFit}
+              mediaStyle={slide.data.mediaStyle}
+              className="absolute inset-0 w-full h-full"
+              pointerEventsNone
             />
           )}
           {slide.data.mode === "video" && slide.data.mediaUrl && (
-            <video
-              key={slide.data.mediaUrl}
+            <StyledMedia
+              kind="video"
               src={slide.data.mediaUrl}
-              autoPlay
-              loop
-              muted
-              playsInline
-              style={{ objectFit: nativeFit }}
-              className="absolute inset-0 w-full h-full bg-black pointer-events-none"
+              fit={nativeFit}
+              mediaStyle={slide.data.mediaStyle}
+              videoOptions={slide.data.videoOptions}
+              slideId={slide.id}
+              syncPlayback
+              className="absolute inset-0 w-full h-full"
             />
           )}
           {slide.data.mode === "html" && slide.data.htmlCode && (
             <iframe
               key={slide.id}
-              sandbox=""
+              sandbox={slide.data.allowScripts ? "allow-scripts" : ""}
               srcDoc={slide.data.htmlCode}
               title={slide.data.headline || "HTML-блок"}
               className="absolute inset-0 w-full h-full border-0 bg-transparent"

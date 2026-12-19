@@ -72,6 +72,16 @@ export function createDatabase(dbFilePath: string): AppDatabase {
       answered_at INTEGER NOT NULL,
       PRIMARY KEY (quiz_id, audience_id)
     );
+
+    CREATE TABLE IF NOT EXISTS poll_words (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      poll_id TEXT NOT NULL,
+      audience_id TEXT NOT NULL,
+      word TEXT NOT NULL,
+      created_at INTEGER NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_poll_words_poll ON poll_words(poll_id, audience_id);
   `);
 
   const deckCols = db.prepare("PRAGMA table_info(decks)").all() as { name: string }[];

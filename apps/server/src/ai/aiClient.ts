@@ -908,6 +908,13 @@ function sanitizeNativeSlide(
       ...(typeof rawData.backgroundColor === "string" && rawData.backgroundColor.trim()
         ? { backgroundColor: clampStr(rawData.backgroundColor, "", 40) }
         : {}),
+      ...(rawData.mediaStyle && typeof rawData.mediaStyle === "object" && !Array.isArray(rawData.mediaStyle)
+        ? { mediaStyle: rawData.mediaStyle as SandboxData["mediaStyle"] }
+        : {}),
+      ...(rawData.videoOptions && typeof rawData.videoOptions === "object" && !Array.isArray(rawData.videoOptions)
+        ? { videoOptions: rawData.videoOptions as SandboxData["videoOptions"] }
+        : {}),
+      ...(typeof rawData.allowScripts === "boolean" ? { allowScripts: rawData.allowScripts } : {}),
       ...(typeof rawData.fullBleed === "boolean" ? { fullBleed: rawData.fullBleed } : {}),
       ...(typeof rawData.showHeader === "boolean" ? { showHeader: rawData.showHeader } : {}),
       ...(typeof rawData.showFooter === "boolean" ? { showFooter: rawData.showFooter } : {}),
@@ -1039,6 +1046,13 @@ function sanitizeNativeSlide(
         ...(typeof rec.htmlCode === "string" ? { htmlCode: rec.htmlCode.slice(0, 50_000) } : {}),
         ...(typeof rec.embedUrl === "string" ? { embedUrl: clampStr(rec.embedUrl, "", 1000) } : {}),
         ...(elFit ? { imageFit: elFit } : {}),
+        ...(rec.mediaStyle && typeof rec.mediaStyle === "object" && !Array.isArray(rec.mediaStyle)
+          ? { mediaStyle: rec.mediaStyle as CanvasElement["mediaStyle"] }
+          : {}),
+        ...(rec.videoOptions && typeof rec.videoOptions === "object" && !Array.isArray(rec.videoOptions)
+          ? { videoOptions: rec.videoOptions as CanvasElement["videoOptions"] }
+          : {}),
+        ...(typeof rec.allowScripts === "boolean" ? { allowScripts: rec.allowScripts } : {}),
         ...(Array.isArray(rec.rows)
           ? {
               rows: rec.rows
@@ -1063,6 +1077,17 @@ function sanitizeNativeSlide(
       ...(bgVid ? { backgroundVideoUrl: bgVid } : {}),
       ...(bgHtml ? { backgroundHtmlCode: bgHtml } : {}),
       imageFit: safeFit,
+      ...(rawData.mediaStyle && typeof rawData.mediaStyle === "object" && !Array.isArray(rawData.mediaStyle)
+        ? { mediaStyle: rawData.mediaStyle as CanvasSlideData["mediaStyle"] }
+        : {}),
+      ...(rawData.backgroundVideoOptions &&
+      typeof rawData.backgroundVideoOptions === "object" &&
+      !Array.isArray(rawData.backgroundVideoOptions)
+        ? { backgroundVideoOptions: rawData.backgroundVideoOptions as CanvasSlideData["backgroundVideoOptions"] }
+        : {}),
+      ...(typeof rawData.allowBackgroundScripts === "boolean"
+        ? { allowBackgroundScripts: rawData.allowBackgroundScripts }
+        : {}),
       ...(typeof rawData.fullBleed === "boolean" ? { fullBleed: rawData.fullBleed } : {}),
       ...(typeof rawData.showHeader === "boolean" ? { showHeader: rawData.showHeader } : {}),
       ...(typeof rawData.showFooter === "boolean" ? { showFooter: rawData.showFooter } : {}),

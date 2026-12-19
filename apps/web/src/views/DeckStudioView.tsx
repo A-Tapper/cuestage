@@ -56,6 +56,7 @@ import {
   LogOut,
   Monitor,
   Palette,
+  Play,
   Plus,
   Radio,
   Redo2,
@@ -67,7 +68,8 @@ import {
   Trash2,
   Undo2,
   Upload,
-  UserCheck
+  UserCheck,
+  X
 } from "lucide-react";
 import { AiAssistModal } from "../components/AiAssistModal";
 import { ArchetypePickerModal } from "../components/ArchetypePickerModal";
@@ -163,6 +165,11 @@ export function DeckStudioView() {
   const [showSectionImportModal, setShowSectionImportModal] = useState(false);
   const [sectionImportTarget, setSectionImportTarget] = useState<string>("__new__");
   const [showAiModal, setShowAiModal] = useState(false);
+  const [rehearsing, setRehearsing] = useState(false);
+  const [rehearsalStep, setRehearsalStep] = useState(0);
+  const [autosaveEnabled, setAutosaveEnabled] = useState(() => {
+    try { return localStorage.getItem("cuestage_autosave") === "1"; } catch { return false; }
+  });
 
 
   const [loadedVersion, setLoadedVersion] = useState<number>(1);
@@ -545,6 +552,47 @@ export function DeckStudioView() {
     window.addEventListener("beforeunload", onBeforeUnload);
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
   }, [deckId, hasUnsavedChanges]);
+
+  // Optional debounced autosave (4s)
+  useEffect(() => {
+    if (!autosaveEnabled || !deckId || !hasUnsavedChanges || saving || saveConflict) return;
+    const t = window.setTimeout(() => {
+      void saveStudioChanges();
+    }, 4000);
+    return () => window.clearTimeout(t);
+  }, [autosaveEnabled, deckId, hasUnsavedChanges, saving, saveConflict, draft, saveStudioChanges]);
+
+  // Fullscreen rehearsal keyboard controls
+  useEffect(() => {
+    if (!rehearsing || !draft) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setRehearsing(false);
+        return;
+      }
+      const idx = selectedSlideId ? Math.max(0, draft.slides.findIndex((s) => s.id === selectedSlideId)) : 0;
+      const curSlide = draft.slides[idx];
+      const maxS = getSlideMaxStep(curSlide);
+      if (e.key === "ArrowRight" || e.key === " " || e.key === "PageDown") {
+        e.preventDefault();
+        if (rehearsalStep < maxS) setRehearsalStep((v) => v + 1);
+        else if (idx + 1 < draft.slides.length) {
+          setSelectedSlideId(draft.slides[idx + 1].id);
+          setRehearsalStep(0);
+        }
+      } else if (e.key === "ArrowLeft" || e.key === "PageUp") {
+        e.preventDefault();
+        if (rehearsalStep > 0) setRehearsalStep((v) => v - 1);
+        else if (idx > 0) {
+          const prevSlide = draft.slides[idx - 1];
+          setSelectedSlideId(prevSlide.id);
+          setRehearsalStep(getSlideMaxStep(prevSlide));
+        }
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [rehearsing, draft, selectedSlideId, rehearsalStep]);
 
   const selectedSlideIdx = useMemo(() => {
     if (!draft || draft.slides.length === 0) return 0;
@@ -1086,21 +1134,73 @@ export function DeckStudioView() {
   };
 
   const updateCanvasElement = (elementId: string, patch: Partial<CanvasElement>) => {
-    if (!selectedSlide || selectedSlide.layout !== "canvas") return;
-    pushHistory(`canvas:${selectedSlide.id}:${elementId}`);
+    const base = draftRef.current;
+    const cur = base?.slides.find((s) => s.id === selectedSlideId);
+    if (!base || !cur || cur.layout !== "canvas") return;
+    pushHistory(`canvas:${cur.id}:${elementId}`);
     const updatedSlide: Slide = {
-      ...selectedSlide,
+      ...cur,
       data: {
-        ...selectedSlide.data,
-        elements: selectedSlide.data.elements.map((el) =>
+        ...cur.data,
+        elements: cur.data.elements.map((el) =>
           el.id === elementId ? { ...el, ...patch } : el
         )
       }
     };
-    setDraft({
-      ...draft,
-      slides: draft.slides.map((s) => (s.id === updatedSlide.id ? updatedSlide : s))
-    });
+    const next = {
+      ...base,
+      slides: base.slides.map((s) => (s.id === updatedSlide.id ? updatedSlide : s))
+    };
+    draftRef.current = next;
+    setDraft(next);
+    queueSlidePatch(updatedSlide);
+  };
+
+  const deleteCanvasElement = (elementId: string) => {
+    const base = draftRef.current;
+    const cur = base?.slides.find((s) => s.id === selectedSlideId);
+    if (!base || !cur || cur.layout !== "canvas") return;
+    pushHistory(`canvas-del:${cur.id}:${elementId}`);
+    const updatedSlide: Slide = {
+      ...cur,
+      data: { ...cur.data, elements: cur.data.elements.filter((el) => el.id !== elementId) }
+    };
+    const next = {
+      ...base,
+      slides: base.slides.map((s) => (s.id === updatedSlide.id ? updatedSlide : s))
+    };
+    draftRef.current = next;
+    setDraft(next);
+    setSelectedCanvasElementId(null);
+    queueSlidePatch(updatedSlide);
+  };
+
+  const duplicateCanvasElement = (elementId: string) => {
+    const base = draftRef.current;
+    const cur = base?.slides.find((s) => s.id === selectedSlideId);
+    if (!base || !cur || cur.layout !== "canvas") return;
+    const target = cur.data.elements.find((el) => el.id === elementId);
+    if (!target) return;
+    pushHistory(`canvas-dup:${cur.id}:${elementId}`);
+    const maxZ = Math.max(0, ...cur.data.elements.map((e) => e.zIndex ?? 0));
+    const copy: CanvasElement = {
+      ...structuredClone(target),
+      id: `el-${Math.random().toString(36).slice(2, 8)}`,
+      x: Math.min(1200, target.x + 24),
+      y: Math.min(640, target.y + 24),
+      zIndex: maxZ + 1
+    };
+    const updatedSlide: Slide = {
+      ...cur,
+      data: { ...cur.data, elements: [...cur.data.elements, copy] }
+    };
+    const next = {
+      ...base,
+      slides: base.slides.map((s) => (s.id === updatedSlide.id ? updatedSlide : s))
+    };
+    draftRef.current = next;
+    setDraft(next);
+    setSelectedCanvasElementId(copy.id);
     queueSlidePatch(updatedSlide);
   };
 
@@ -1231,6 +1331,32 @@ export function DeckStudioView() {
               <Share2 className="w-3.5 h-3.5 text-violet-300" /> Доступ
             </button>
           )}
+
+          <label
+            title="Автоматически сохранять правки через 4 секунды"
+            className="inline-flex items-center gap-1.5 text-[11px] text-slate-300 cursor-pointer px-2 py-1 rounded-lg bg-white/5 border border-white/10"
+          >
+            <input
+              type="checkbox"
+              checked={autosaveEnabled}
+              onChange={(e) => {
+                const next = e.target.checked;
+                setAutosaveEnabled(next);
+                try { localStorage.setItem("cuestage_autosave", next ? "1" : "0"); } catch {}
+              }}
+            />
+            <span>Авто</span>
+          </label>
+
+          <button
+            type="button"
+            disabled={draft.slides.length === 0}
+            onClick={() => { setRehearsalStep(0); setRehearsing(true); }}
+            title="Полноэкранная репетиция без запуска эфира"
+            className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-white/8 border border-white/15 text-slate-200 hover:bg-white/15 inline-flex items-center gap-1.5"
+          >
+            <Play className="w-3.5 h-3.5 text-emerald-300" /> Репетиция
+          </button>
 
           <button
             type="button"
@@ -2147,6 +2273,8 @@ export function DeckStudioView() {
                 selectedCanvasElementId={selectedCanvasElementId}
                 onSelectCanvasElement={setSelectedCanvasElementId}
                 onUpdateCanvasElement={updateCanvasElement}
+                onDeleteCanvasElement={deleteCanvasElement}
+                onDuplicateCanvasElement={duplicateCanvasElement}
               />
             </StageCanvas>
           </div>
@@ -2468,6 +2596,74 @@ export function DeckStudioView() {
           flashStatus(`ИИ добавил ${slides.length} сл.`);
         }}
       />
+
+      {rehearsing && previewSnapshot && selectedSlide && (
+        <div
+          className="fixed inset-0 z-[120] bg-[#050814] flex flex-col items-center justify-center p-4"
+          role="dialog"
+          aria-label="Репетиция презентации"
+        >
+          <div className="w-full max-w-[min(100vw-32px,calc((100vh-96px)*16/9))] shadow-2xl rounded-xl overflow-hidden">
+            <StageCanvas
+              deck={draft}
+              snapshot={{ ...previewSnapshot, currentStepIndex: rehearsalStep }}
+              overrideSlide={selectedSlide}
+              overrideStepIndex={rehearsalStep}
+              enableCurtain={false}
+            >
+              <SlideRenderer
+                deck={draft}
+                snapshot={{ ...previewSnapshot, currentStepIndex: rehearsalStep }}
+                overrideSlide={selectedSlide}
+                overrideStepIndex={rehearsalStep}
+                animate
+              />
+            </StageCanvas>
+          </div>
+          <div className="mt-4 flex items-center gap-3 bg-white/10 border border-white/15 rounded-full px-4 py-2 text-xs text-white backdrop-blur">
+            <button
+              type="button"
+              disabled={selectedSlideIdx === 0 && rehearsalStep === 0}
+              onClick={() => {
+                if (rehearsalStep > 0) setRehearsalStep((v) => v - 1);
+                else if (selectedSlideIdx > 0) {
+                  const prev = draft.slides[selectedSlideIdx - 1];
+                  setSelectedSlideId(prev.id);
+                  setRehearsalStep(getSlideMaxStep(prev));
+                }
+              }}
+              className="px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 disabled:opacity-40"
+            >
+              ← Назад
+            </button>
+            <span className="font-mono">
+              {selectedSlideIdx + 1} / {draft.slides.length}
+              {maxStep > 0 ? ` · шаг ${rehearsalStep + 1}/${maxStep + 1}` : ""}
+            </span>
+            <button
+              type="button"
+              disabled={selectedSlideIdx + 1 >= draft.slides.length && rehearsalStep >= maxStep}
+              onClick={() => {
+                if (rehearsalStep < maxStep) setRehearsalStep((v) => v + 1);
+                else if (selectedSlideIdx + 1 < draft.slides.length) {
+                  setSelectedSlideId(draft.slides[selectedSlideIdx + 1].id);
+                  setRehearsalStep(0);
+                }
+              }}
+              className="px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 disabled:opacity-40"
+            >
+              Вперёд →
+            </button>
+            <button
+              type="button"
+              onClick={() => setRehearsing(false)}
+              className="ml-2 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-rose-500/30 hover:bg-rose-500/45 text-rose-100"
+            >
+              <X className="w-3.5 h-3.5" /> Выйти (Esc)
+            </button>
+          </div>
+        </div>
+      )}
 
       {broadcastModalTarget && (
         <BroadcastModal

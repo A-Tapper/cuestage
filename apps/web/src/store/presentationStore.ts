@@ -2,9 +2,11 @@ import { create } from "zustand";
 import type {
   AudienceChoices,
   ErrorNoticePayload,
+  LaserPointerPayload,
   PresentationSnapshot,
   PublicPresentationConfig,
-  ReactionBurstPayload
+  ReactionBurstPayload,
+  StageMirrorSlidePayload
 } from "@annual/shared";
 
 const AUDIENCE_ID_KEY = "annual_audience_id";
@@ -44,12 +46,16 @@ interface PresentationStoreState {
   stageCanControl: boolean;
   stageCanUnlock: boolean;
   choices: AudienceChoices | null;
+  laser: LaserPointerPayload | null;
+  mirrorSlide: StageMirrorSlidePayload | null;
 
   setDeck: (deck: PublicPresentationConfig) => void;
   setSnapshot: (snapshot: PresentationSnapshot) => void;
   setConnected: (connected: boolean) => void;
   setConnectionError: (msg: string | null) => void;
   setNotice: (notice: ErrorNoticePayload | null) => void;
+  setLaser: (laser: LaserPointerPayload | null) => void;
+  setMirrorSlide: (mirror: StageMirrorSlidePayload | null) => void;
   pushReaction: (burst: ReactionBurstPayload) => void;
   removeReaction: (id: string) => void;
   setAudienceName: (name: string) => void;
@@ -68,12 +74,16 @@ export const usePresentationStore = create<PresentationStoreState>((set) => ({
   stageCanControl: false,
   stageCanUnlock: false,
   choices: null,
+  laser: null,
+  mirrorSlide: null,
 
   setDeck: (deck) => set({ deck }),
   setSnapshot: (snapshot) => set({ snapshot }),
   setConnected: (connected) => set({ connected }),
   setConnectionError: (connectionError) => set({ connectionError }),
   setNotice: (lastNotice) => set({ lastNotice }),
+  setLaser: (laser) => set({ laser }),
+  setMirrorSlide: (mirrorSlide) => set({ mirrorSlide }),
   pushReaction: (burst) =>
     set((state) => ({
       reactions: [...state.reactions.slice(-24), burst]

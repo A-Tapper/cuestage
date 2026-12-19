@@ -1,5 +1,5 @@
 import type { Product, Slide } from "@annual/shared";
-import { getImageFitClass } from "./imageFitClass";
+import { StyledMedia } from "./StyledMedia";
 
 interface Props {
   slide: Extract<Slide, { layout: "gallery" }>;
@@ -52,12 +52,15 @@ export function GalleryLayout({ slide, product, stepIndex }: Props) {
                 borderColor: isFocused ? "var(--p-accent)" : undefined
               }}
             >
-              <div className="flex-1 min-h-0 rounded-xl overflow-hidden bg-black/25 border st-border flex items-center justify-center relative">
+              <div className="flex-1 min-h-0 rounded-xl overflow-hidden border st-border flex items-center justify-center relative">
                 {item.url ? (
-                  <img
+                  <StyledMedia
+                    kind="image"
                     src={item.url}
                     alt={item.caption || item.tag || `Фото ${idx + 1}`}
-                    className={getImageFitClass(item.fit ?? "contain")}
+                    fit={item.fit ?? "contain"}
+                    mediaStyle={item.mediaStyle}
+                    className="absolute inset-0 w-full h-full"
                   />
                 ) : (
                   <div className="text-xs st-muted text-center px-4">

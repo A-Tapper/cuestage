@@ -1,7 +1,9 @@
 import { artworkUrl } from "../handoff/artwork";
 import { useEffect, useState } from "react";
 import { Navigate, useParams } from "react-router-dom";
-import { ArrowRight, BarChart3, MessageCircle, Pencil, RefreshCw } from "lucide-react";
+import { ArrowRight, BarChart3, MessageCircle, Monitor, Pencil, RefreshCw } from "lucide-react";
+import { StageCanvas } from "../design-system/StageCanvas";
+import { SlideRenderer } from "../slides/SlideRenderer";
 import { useRoom } from "../interactive/useRoom";
 import { QaAudienceWidget } from "../interactive/modules/qa/QaAudienceWidget";
 import { ReactionsAudienceBar } from "../interactive/modules/reactions/ReactionsAudienceBar";
@@ -14,8 +16,9 @@ export function AudienceView() {
   const { deckId } = useParams<{ deckId?: string }>();
   const audienceName = usePresentationStore(s => s.audienceName).trim();
   const setAudienceName = usePresentationStore(s => s.setAudienceName);
+  const mirrorSlide = usePresentationStore(s => s.mirrorSlide);
   const [question, setQuestion] = useState<{text:string; topic:string|null}>({text:"", topic:null});
-  const [tab, setTab] = useState<"interactive" | "qa">("interactive");
+  const [tab, setTab] = useState<"interactive" | "qa" | "slide">("interactive");
   const [joinedDeck, setJoinedDeck] = useState("");
   const [editingName, setEditingName] = useState(false);
   const [draft, setDraft] = useState(audienceName);
@@ -114,6 +117,11 @@ export function AudienceView() {
         <button aria-pressed={tab === "qa"} onClick={() => selectTab("qa")}>
           <MessageCircle size={18} />Вопросы {live.qa.filter(q => !q.hidden).length}
         </button>
+        {snapshot.phoneFollowEnabled && mirrorSlide?.slide && (
+          <button aria-pressed={tab === "slide"} onClick={() => selectTab("slide")}>
+            <Monitor size={18} />Слайд
+          </button>
+        )}
       </nav>
       {tab === "qa" && (hasOpen || results) && <button className="aud-now" onClick={() => selectTab("interactive")}>
         {hasOpen ? "Идёт голосование" : "Посмотреть итоги"} <ArrowRight size={17}/>
@@ -131,6 +139,29 @@ export function AudienceView() {
       <div hidden={tab !== "qa"}>
         <QaAudienceWidget draft={question} onDraft={setQuestion} questions={live.qa} products={deck.products} currentProductId={current?.productId ?? null} />
       </div>
+      {snapshot.phoneFollowEnabled && mirrorSlide?.slide && (
+        <div hidden={tab !== "slide"}>
+          <section className="aud-card" style={{ padding: 10 }}>
+            <div style={{ borderRadius: 12, overflow: "hidden" }}>
+              <StageCanvas
+                deck={deck}
+                snapshot={snapshot}
+                overrideSlide={mirrorSlide.slide}
+                overrideStepIndex={mirrorSlide.stepIndex}
+                enableCurtain={false}
+              >
+                <SlideRenderer
+                  deck={deck}
+                  snapshot={snapshot}
+                  overrideSlide={mirrorSlide.slide}
+                  overrideStepIndex={mirrorSlide.stepIndex}
+                  animate={false}
+                />
+              </StageCanvas>
+            </div>
+          </section>
+        </div>
+      )}
     </div>
     <ReactionsAudienceBar enabled={live.reactionsEnabled} />
   </main>;

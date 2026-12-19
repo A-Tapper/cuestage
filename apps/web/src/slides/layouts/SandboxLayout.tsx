@@ -1,6 +1,6 @@
 import type { Product, Slide } from "@annual/shared";
 import { Code2, Film, Globe, ImageIcon } from "lucide-react";
-import { getImageFitClass } from "./imageFitClass";
+import { StyledMedia } from "./StyledMedia";
 
 interface Props {
   slide: Extract<Slide, { layout: "sandbox" }>;
@@ -12,6 +12,9 @@ export function SandboxLayout({ slide, product }: Props) {
     mode,
     mediaUrl,
     imageFit,
+    mediaStyle,
+    videoOptions,
+    allowScripts,
     embedUrl,
     htmlCode,
     headline,
@@ -24,7 +27,6 @@ export function SandboxLayout({ slide, product }: Props) {
     showContent
   } = slide.data;
   const resolvedFit = imageFit ?? "contain";
-  const fitClass = getImageFitClass(resolvedFit);
   const isFullBleed = Boolean(fullBleed);
   const resolvedShowFrame = showFrame ?? !isFullBleed;
   const resolvedShowHeadline = (showHeadline ?? !isFullBleed) && Boolean(headline?.trim());
@@ -64,30 +66,32 @@ export function SandboxLayout({ slide, product }: Props) {
           >
             {mode === "video" &&
               (mediaUrl ? (
-                <video
-                  key={mediaUrl}
+                <StyledMedia
+                  kind="video"
                   src={mediaUrl}
-                  autoPlay
-                  loop
-                  muted
-                  playsInline
-                  style={{ objectFit: resolvedFit }}
-                  className={`absolute inset-0 w-full h-full bg-black ${fitClass}`}
+                  fit={resolvedFit}
+                  mediaStyle={mediaStyle}
+                  videoOptions={videoOptions}
+                  slideId={slide.id}
+                  syncPlayback
+                  className="absolute inset-0 w-full h-full"
                 />
               ) : (
                 <div className="flex flex-col items-center gap-2 st-muted text-sm">
                   <Film className="w-10 h-10 st-accent-text opacity-70" />
-                  <span>Загрузите MP4/WebM видео (без звука, зацикленное)</span>
+                  <span>Загрузите MP4/WebM видео</span>
                 </div>
               ))}
 
             {mode === "image" &&
               (mediaUrl ? (
-                <img
+                <StyledMedia
+                  kind="image"
                   src={mediaUrl}
                   alt={headline || "Изображение"}
-                  style={{ objectFit: resolvedFit }}
-                  className={`absolute inset-0 w-full h-full ${fitClass}`}
+                  fit={resolvedFit}
+                  mediaStyle={mediaStyle}
+                  className="absolute inset-0 w-full h-full"
                 />
               ) : (
                 <div className="flex flex-col items-center gap-2 st-muted text-sm">
@@ -114,7 +118,7 @@ export function SandboxLayout({ slide, product }: Props) {
             {mode === "html" &&
               (htmlCode ? (
                 <iframe
-                  sandbox=""
+                  sandbox={allowScripts ? "allow-scripts" : ""}
                   srcDoc={htmlCode}
                   title={headline || "HTML-блок"}
                   className="absolute inset-0 w-full h-full bg-transparent border-0"

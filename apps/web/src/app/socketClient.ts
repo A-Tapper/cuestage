@@ -21,6 +21,7 @@ export interface ConnectSocketOptions {
 
 let activeSocket: AppSocket | null = null;
 let noticeTimer: number | null = null;
+let laserTimer: number | null = null;
 
 export function getSocket(): AppSocket | null {
   return activeSocket;
@@ -51,6 +52,7 @@ export function connectPresentationSocket(opts: ConnectSocketOptions): () => voi
   activeSocket = socket;
   usePresentationStore.setState({
     choices: null, snapshot: null, participantId: "", stageCanControl: false, stageCanUnlock:false,
+    laser: null, mirrorSlide: null,
     deck: store.deck?.id === opts.deckId ? store.deck : null, lastNotice: null, connectionError: null
   });
   socket.on("session:access", access => {
@@ -91,6 +93,22 @@ export function connectPresentationSocket(opts: ConnectSocketOptions): () => voi
     window.setTimeout(() => {
       usePresentationStore.getState().removeReaction(burst.id);
     }, 2100);
+  });
+
+  socket.on("stage:laser", (laser) => {
+    if (activeSocket !== socket) return;
+    usePresentationStore.getState().setLaser(laser.active ? laser : null);
+    if (laserTimer) window.clearTimeout(laserTimer);
+    if (laser.active) {
+      laserTimer = window.setTimeout(() => {
+        usePresentationStore.getState().setLaser(null);
+      }, 2500);
+    }
+  });
+
+  socket.on("stage:mirrorSlide", (payload) => {
+    if (activeSocket !== socket) return;
+    usePresentationStore.getState().setMirrorSlide(payload.slide ? payload : null);
   });
 
   socket.on("error:notice", (notice) => {

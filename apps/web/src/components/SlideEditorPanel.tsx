@@ -19,8 +19,80 @@ import {
   type Slide,
   type ThemeId
 } from "@annual/shared";
-import { AlertTriangle, Eye, EyeOff, ImagePlus, Maximize2, Plus, Trash2 } from "lucide-react";
+import { AlertTriangle, Copy, Eye, EyeOff, ImagePlus, Maximize2, Plus, Trash2 } from "lucide-react";
 import { ImageUploader } from "./ImageUploader";
+
+const HTML_TEMPLATES: Array<{ label: string; scripts?: boolean; html: string }> = [
+  {
+    label: "KPI-карточка",
+    html: `<div style="margin:0;height:100vh;display:flex;align-items:center;justify-content:center;background:radial-gradient(circle at 20% 20%,#1e1b4b,#050814);font-family:system-ui,sans-serif;color:#fff;"><div style="text-align:center;padding:48px 64px;border:1px solid rgba(255,255,255,.15);border-radius:28px;background:rgba(255,255,255,.04);"><div style="font-size:18px;letter-spacing:.18em;color:#a78bfa;text-transform:uppercase;">Рост за год</div><div style="font-size:96px;font-weight:900;line-height:1.05;margin:12px 0;">+142%</div><div style="font-size:20px;color:#cbd5e1;">Выручка ключевых направлений</div></div></div>`
+  },
+  {
+    label: "Неоновый баннер",
+    html: `<div style="margin:0;height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;background:linear-gradient(135deg,#0f172a,#312e81,#0f172a);font-family:system-ui,sans-serif;color:#fff;text-align:center;padding:40px;"><div style="font-size:64px;font-weight:900;background:linear-gradient(90deg,#fbbf24,#f472b6,#60a5fa);-webkit-background-clip:text;color:transparent;">ИТОГИ ГОДА 2026</div><div style="font-size:24px;color:#e2e8f0;margin-top:16px;max-width:720px;">Главные запуски, цифры и планы на следующий год</div></div>`
+  },
+  {
+    label: "Живой счётчик JS",
+    scripts: true,
+    html: `<style>body{margin:0;height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#090d1f;color:#fff;font-family:system-ui,sans-serif;}#n{font-size:112px;font-weight:900;color:#fbbf24;}</style><div id="n">0</div><div style="font-size:22px;color:#94a3b8;">Запущено релизов</div><script>let v=0,t=128;const el=document.getElementById('n');const id=setInterval(()=>{v+=Math.ceil((t-v)/10);el.textContent=v;if(v>=t)clearInterval(id);},35);</script>`
+  }
+];
+
+function HtmlCodeEditor({
+  label,
+  value,
+  allowScripts,
+  placeholder,
+  rows = 5,
+  onChangeValue,
+  onChangeAllowScripts
+}: {
+  label: string;
+  value: string;
+  allowScripts: boolean;
+  placeholder?: string;
+  rows?: number;
+  onChangeValue: (val: string) => void;
+  onChangeAllowScripts: (val: boolean) => void;
+}) {
+  return (
+    <div className="space-y-1.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <label className="text-[11px] text-slate-300">{label}</label>
+        <label className="inline-flex items-center gap-1.5 text-[11px] text-amber-300 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={allowScripts}
+            onChange={(e) => onChangeAllowScripts(e.target.checked)}
+          />
+          <span>Разрешить JS</span>
+        </label>
+      </div>
+      <div className="flex flex-wrap gap-1">
+        {HTML_TEMPLATES.map((tpl) => (
+          <button
+            key={tpl.label}
+            type="button"
+            onClick={() => {
+              onChangeValue(tpl.html);
+              if (tpl.scripts) onChangeAllowScripts(true);
+            }}
+            className="px-2 py-0.5 rounded bg-white/5 border border-white/15 text-[10px] text-slate-300 hover:text-white hover:bg-white/10"
+          >
+            + {tpl.label}
+          </button>
+        ))}
+      </div>
+      <textarea
+        rows={rows}
+        value={value}
+        onChange={(e) => onChangeValue(e.target.value)}
+        placeholder={placeholder}
+        className="w-full rounded-lg bg-white/5 border border-white/15 px-2.5 py-1.5 text-xs font-mono text-slate-100"
+      />
+    </div>
+  );
+}
 
 function ScreenElementToggle({
   toggleKey,
@@ -477,8 +549,17 @@ export function SlideEditorPanel({
                           label={`Картинка / GIF для плашки #${idx + 1} (опционально)`}
                           imageUrl={item.imageUrl}
                           imageFit={item.imageFit ?? "contain"}
+                          mediaStyle={item.mediaStyle}
                           showFitToggle
                           authHeaders={authHeaders}
+                          onChangeMediaStyle={(style) =>
+                            onChangeSlide((s) => {
+                              if (s.layout !== "bento") return s;
+                              const items = [...s.data.items];
+                              items[idx] = { ...items[idx], mediaStyle: style };
+                              return { ...s, data: { ...s.data, items } };
+                            })
+                          }
                           onChangeUrl={(url) => {
                             if (!url) {
                               setOpenBentoMedia((prev) => ({ ...prev, [idx]: false }));
@@ -593,8 +674,15 @@ export function SlideEditorPanel({
               <ImageUploader
                 imageUrl={slide.data.imageUrl}
                 imageFit={slide.data.imageFit}
+                mediaStyle={slide.data.mediaStyle}
+                acceptVideo
                 showFitToggle
                 authHeaders={authHeaders}
+                onChangeMediaStyle={(style) =>
+                  onChangeSlide((s) =>
+                    s.layout === "media" ? { ...s, data: { ...s.data, mediaStyle: style } } : s
+                  )
+                }
                 onChangeUrl={(url) =>
                   onChangeSlide((s) =>
                     s.layout === "media" ? { ...s, data: { ...s.data, imageUrl: url } } : s
@@ -880,10 +968,14 @@ export function SlideEditorPanel({
                     label={slide.data.mode === "video" ? "Видеофайл (MP4 / WebM)" : "Картинка или мем"}
                     imageUrl={slide.data.mediaUrl}
                     imageFit={slide.data.imageFit}
+                    mediaStyle={slide.data.mediaStyle}
+                    videoOptions={slide.data.videoOptions}
                     showFitToggle
                     authHeaders={authHeaders}
                     onChangeUrl={(url) => patchSandbox({ mediaUrl: url })}
                     onChangeFit={(fit) => patchSandbox({ imageFit: fit })}
+                    onChangeMediaStyle={(style) => patchSandbox({ mediaStyle: style })}
+                    onChangeVideoOptions={(opts) => patchSandbox({ videoOptions: opts })}
                   />
                 )}
 
@@ -901,15 +993,13 @@ export function SlideEditorPanel({
                 )}
 
                 {slide.data.mode === "html" && (
-                  <div>
-                    <label className="text-xs text-slate-300">HTML-код (рендерится изолированно)</label>
-                    <textarea
-                      rows={5}
-                      value={slide.data.htmlCode || ""}
-                      onChange={(e) => patchSandbox({ htmlCode: e.target.value })}
-                      className="w-full mt-1 rounded-lg bg-white/5 border border-white/15 px-3 py-2 text-xs font-mono text-slate-100"
-                    />
-                  </div>
+                  <HtmlCodeEditor
+                    label="HTML-код (рендерится изолированно)"
+                    value={slide.data.htmlCode || ""}
+                    allowScripts={Boolean(slide.data.allowScripts)}
+                    onChangeValue={(val) => patchSandbox({ htmlCode: val })}
+                    onChangeAllowScripts={(val) => patchSandbox({ allowScripts: val })}
+                  />
                 )}
 
                 <div>
@@ -985,8 +1075,14 @@ export function SlideEditorPanel({
               <ImageUploader
                 imageUrl={slide.data.imageUrl}
                 imageFit={slide.data.imageFit}
+                mediaStyle={slide.data.mediaStyle}
                 showFitToggle
                 authHeaders={authHeaders}
+                onChangeMediaStyle={(style) =>
+                  onChangeSlide((s) =>
+                    s.layout === "showcase" ? { ...s, data: { ...s.data, mediaStyle: style } } : s
+                  )
+                }
                 onChangeUrl={(url) =>
                   onChangeSlide((s) =>
                     s.layout === "showcase" ? { ...s, data: { ...s.data, imageUrl: url } } : s
@@ -1136,8 +1232,14 @@ export function SlideEditorPanel({
               <ImageUploader
                 imageUrl={slide.data.imageUrl}
                 imageFit={slide.data.imageFit}
+                mediaStyle={slide.data.mediaStyle}
                 showFitToggle
                 authHeaders={authHeaders}
+                onChangeMediaStyle={(style) =>
+                  onChangeSlide((s) =>
+                    s.layout === "hero" ? { ...s, data: { ...s.data, mediaStyle: style } } : s
+                  )
+                }
                 onChangeUrl={(url) =>
                   onChangeSlide((s) =>
                     s.layout === "hero" ? { ...s, data: { ...s.data, imageUrl: url } } : s
@@ -1825,69 +1927,162 @@ export function SlideEditorPanel({
 
           {slide.layout === "interactive" &&
             slide.data.interactiveType === "poll" &&
-            polls[slide.data.interactiveId] && (
-              <div className="space-y-2.5">
-                <label className="text-xs text-slate-300">Вопрос опроса</label>
-                <input
-                  type="text"
-                  value={polls[slide.data.interactiveId].question}
-                  onChange={(e) =>
-                    onChangePoll(slide.data.interactiveId, (p) => ({ ...p, question: e.target.value }))
-                  }
-                  className="w-full rounded-lg bg-white/5 border border-white/15 px-3 py-2 text-xs text-white"
-                />
-                <div className="flex items-center justify-between">
-                  <label className="text-xs text-slate-300">Варианты ответа</label>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onChangePoll(slide.data.interactiveId, (p) => ({
-                        ...p,
-                        options: [...p.options, `Вариант ${p.options.length + 1}`]
-                      }))
-                    }
-                    className="text-[11px] text-amber-300 flex items-center gap-1 hover:underline"
-                  >
-                    <Plus className="w-3 h-3" /> Добавить вариант
-                  </button>
-                </div>
-                <div className="space-y-1.5">
-                  {polls[slide.data.interactiveId].options.map((opt, idx) => {
-                    const pid = slide.data.interactiveId;
-                    return (
-                      <div key={idx} className="flex items-center gap-2">
+            polls[slide.data.interactiveId] && (() => {
+              const pid = slide.data.interactiveId;
+              const poll = polls[pid];
+              const pollMode = poll.pollMode ?? "choice";
+              return (
+                <div className="space-y-2.5">
+                  <div className="flex flex-wrap gap-1.5">
+                    {(
+                      [
+                        ["choice", "Выбор"],
+                        ["rating", "Шкала 1–5"],
+                        ["wordcloud", "Облако слов"]
+                      ] as const
+                    ).map(([m, lbl]) => (
+                      <button
+                        key={m}
+                        type="button"
+                        data-poll-mode={m}
+                        onClick={() =>
+                          onChangePoll(pid, (p) => ({
+                            ...p,
+                            pollMode: m,
+                            options:
+                              m === "rating"
+                                ? p.options.length >= 2 && p.pollMode === "rating"
+                                  ? p.options
+                                  : ["1", "2", "3", "4", "5"]
+                                : m === "wordcloud"
+                                  ? []
+                                  : p.options.length >= 2
+                                    ? p.options
+                                    : ["Вариант 1", "Вариант 2"]
+                          }))
+                        }
+                        className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition ${
+                          pollMode === m
+                            ? "aurora-accent-gradient text-slate-950 border-transparent"
+                            : "bg-white/5 border-white/15 text-slate-300"
+                        }`}
+                      >
+                        {lbl}
+                      </button>
+                    ))}
+                  </div>
+                  <label className="text-xs text-slate-300">Вопрос опроса</label>
+                  <input
+                    type="text"
+                    value={poll.question}
+                    onChange={(e) => onChangePoll(pid, (p) => ({ ...p, question: e.target.value }))}
+                    className="w-full rounded-lg bg-white/5 border border-white/15 px-3 py-2 text-xs text-white"
+                  />
+
+                  {pollMode === "rating" && (
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="text-[11px] text-slate-400 block">Подпись для 1</label>
                         <input
                           type="text"
-                          value={opt}
+                          value={poll.ratingMinLabel || ""}
                           onChange={(e) =>
-                            onChangePoll(pid, (p) => {
-                              const nextOpts = [...p.options];
-                              nextOpts[idx] = e.target.value;
-                              return { ...p, options: nextOpts };
-                            })
+                            onChangePoll(pid, (p) => ({ ...p, ratingMinLabel: e.target.value }))
                           }
-                          className="flex-1 rounded bg-white/5 border border-white/15 px-2.5 py-1.5 text-xs text-white"
+                          placeholder="Слабо"
+                          className="w-full mt-0.5 rounded bg-white/5 border border-white/15 px-2 py-1 text-xs text-white"
                         />
-                        {polls[pid].options.length > 2 && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              onChangePoll(pid, (p) => ({
-                                ...p,
-                                options: p.options.filter((_, i) => i !== idx)
-                              }))
-                            }
-                            className="p-1 text-slate-400 hover:text-rose-300"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        )}
                       </div>
-                    );
-                  })}
+                      <div>
+                        <label className="text-[11px] text-slate-400 block">Подпись для 5</label>
+                        <input
+                          type="text"
+                          value={poll.ratingMaxLabel || ""}
+                          onChange={(e) =>
+                            onChangePoll(pid, (p) => ({ ...p, ratingMaxLabel: e.target.value }))
+                          }
+                          placeholder="Отлично"
+                          className="w-full mt-0.5 rounded bg-white/5 border border-white/15 px-2 py-1 text-xs text-white"
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {pollMode === "wordcloud" && (
+                    <div>
+                      <label className="text-[11px] text-slate-400 block">
+                        Макс. слов от одного участника (1–10)
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={10}
+                        value={poll.maxWordsPerUser ?? 3}
+                        onChange={(e) =>
+                          onChangePoll(pid, (p) => ({
+                            ...p,
+                            maxWordsPerUser: Math.max(1, Math.min(10, Number(e.target.value) || 3))
+                          }))
+                        }
+                        className="w-24 mt-0.5 rounded bg-white/5 border border-white/15 px-2 py-1 text-xs text-white"
+                      />
+                    </div>
+                  )}
+
+                  {pollMode === "choice" && (
+                    <>
+                      <div className="flex items-center justify-between">
+                        <label className="text-xs text-slate-300">Варианты ответа</label>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onChangePoll(pid, (p) => ({
+                              ...p,
+                              options: [...p.options, `Вариант ${p.options.length + 1}`]
+                            }))
+                          }
+                          className="text-[11px] text-amber-300 flex items-center gap-1 hover:underline"
+                        >
+                          <Plus className="w-3 h-3" /> Добавить вариант
+                        </button>
+                      </div>
+                      <div className="space-y-1.5">
+                        {poll.options.map((opt, idx) => (
+                          <div key={idx} className="flex items-center gap-2">
+                            <input
+                              type="text"
+                              value={opt}
+                              onChange={(e) =>
+                                onChangePoll(pid, (p) => {
+                                  const nextOpts = [...p.options];
+                                  nextOpts[idx] = e.target.value;
+                                  return { ...p, options: nextOpts };
+                                })
+                              }
+                              className="flex-1 rounded bg-white/5 border border-white/15 px-2.5 py-1.5 text-xs text-white"
+                            />
+                            {poll.options.length > 2 && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onChangePoll(pid, (p) => ({
+                                    ...p,
+                                    options: p.options.filter((_, i) => i !== idx)
+                                  }))
+                                }
+                                className="p-1 text-slate-400 hover:text-rose-300"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </>
+                  )}
                 </div>
-              </div>
-            )}
+              );
+            })()}
 
           {slide.layout === "interactive" &&
             slide.data.interactiveType === "quiz" &&
@@ -2319,8 +2514,17 @@ export function SlideEditorPanel({
                       label={`Файл кадра #${idx + 1}`}
                       imageUrl={item.url}
                       imageFit={item.fit ?? "contain"}
+                      mediaStyle={item.mediaStyle}
                       showFitToggle
                       authHeaders={authHeaders}
+                      onChangeMediaStyle={(style) =>
+                        onChangeSlide((s) => {
+                          if (s.layout !== "gallery") return s;
+                          const items = [...s.data.items];
+                          items[idx] = { ...items[idx], mediaStyle: style };
+                          return { ...s, data: { ...s.data, items } };
+                        })
+                      }
                       onChangeUrl={(url) =>
                         onChangeSlide((s) => {
                           if (s.layout !== "gallery") return s;
@@ -3135,10 +3339,12 @@ export function SlideEditorPanel({
                       label="Фоновое изображение слайда (опционально)"
                       imageUrl={slide.data.backgroundImageUrl}
                       imageFit={slide.data.imageFit ?? "contain"}
+                      mediaStyle={slide.data.mediaStyle}
                       showFitToggle
                       authHeaders={authHeaders}
                       onChangeUrl={(url) => patchCanvas({ backgroundImageUrl: url })}
                       onChangeFit={(fit) => patchCanvas({ imageFit: fit })}
+                      onChangeMediaStyle={(style) => patchCanvas({ mediaStyle: style })}
                     />
                   )}
 
@@ -3148,26 +3354,27 @@ export function SlideEditorPanel({
                       label="Фоновое видео слайда (MP4 / WebM)"
                       imageUrl={slide.data.backgroundVideoUrl}
                       imageFit={slide.data.imageFit ?? "contain"}
+                      mediaStyle={slide.data.mediaStyle}
+                      videoOptions={slide.data.backgroundVideoOptions}
                       showFitToggle
                       authHeaders={authHeaders}
                       onChangeUrl={(url) => patchCanvas({ backgroundVideoUrl: url })}
                       onChangeFit={(fit) => patchCanvas({ imageFit: fit })}
+                      onChangeMediaStyle={(style) => patchCanvas({ mediaStyle: style })}
+                      onChangeVideoOptions={(opts) => patchCanvas({ backgroundVideoOptions: opts })}
                     />
                   )}
 
                   {bgMode === "html" && (
-                    <div>
-                      <label className="text-[11px] text-slate-300 block mb-1">
-                        HTML-код фона (во весь слайд, изолированно)
-                      </label>
-                      <textarea
-                        rows={4}
-                        value={slide.data.backgroundHtmlCode || ""}
-                        onChange={(e) => patchCanvas({ backgroundHtmlCode: e.target.value })}
-                        placeholder="<style>body{margin:0;background:#0f172a;color:#fff}</style>..."
-                        className="w-full rounded-lg bg-white/5 border border-white/15 px-2.5 py-1.5 text-xs font-mono text-slate-100"
-                      />
-                    </div>
+                    <HtmlCodeEditor
+                      label="HTML-код фона (во весь слайд, изолированно)"
+                      value={slide.data.backgroundHtmlCode || ""}
+                      allowScripts={Boolean(slide.data.allowBackgroundScripts)}
+                      rows={4}
+                      placeholder="<style>body{margin:0;background:#0f172a;color:#fff}</style>..."
+                      onChangeValue={(val) => patchCanvas({ backgroundHtmlCode: val })}
+                      onChangeAllowScripts={(val) => patchCanvas({ allowBackgroundScripts: val })}
+                    />
                   )}
                 </div>
 
@@ -3307,12 +3514,55 @@ export function SlideEditorPanel({
                         </button>
                         <button
                           type="button"
-                          onClick={() =>
-                            updateSelectedEl({ zIndex: (selectedEl.zIndex ?? 1) + 1 })
-                          }
+                          onClick={() => {
+                            const maxZ = Math.max(0, ...elements.map((e) => e.zIndex ?? 0));
+                            const copy: CanvasElement = {
+                              ...structuredClone(selectedEl),
+                              id: `el-${Math.random().toString(36).slice(2, 8)}`,
+                              x: Math.min(1200, selectedEl.x + 24),
+                              y: Math.min(640, selectedEl.y + 24),
+                              zIndex: maxZ + 1
+                            };
+                            onChangeSlide((s) =>
+                              s.layout === "canvas"
+                                ? { ...s, data: { ...s.data, elements: [...s.data.elements, copy] } }
+                                : s
+                            );
+                            onSelectCanvasElement?.(copy.id);
+                          }}
+                          className="text-[11px] px-2 py-0.5 rounded bg-white/5 text-slate-300 hover:text-white inline-flex items-center gap-1"
+                        >
+                          <Copy className="w-3 h-3" /> Дубль
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => updateSelectedEl({ zIndex: (selectedEl.zIndex ?? 1) + 1 })}
+                          className="text-[11px] px-2 py-0.5 rounded bg-white/5 text-slate-300 hover:text-white"
+                          title="На слой выше"
+                        >
+                          Выше
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => updateSelectedEl({ zIndex: Math.max(0, (selectedEl.zIndex ?? 1) - 1) })}
+                          className="text-[11px] px-2 py-0.5 rounded bg-white/5 text-slate-300 hover:text-white"
+                          title="На слой ниже"
+                        >
+                          Ниже
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => updateSelectedEl({ zIndex: Math.max(0, ...elements.map((e) => e.zIndex ?? 0)) + 1 })}
                           className="text-[11px] px-2 py-0.5 rounded bg-white/5 text-slate-300 hover:text-white"
                         >
                           Наверх
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => updateSelectedEl({ zIndex: 0 })}
+                          className="text-[11px] px-2 py-0.5 rounded bg-white/5 text-slate-300 hover:text-white"
+                        >
+                          Назад
                         </button>
                         <button
                           type="button"
@@ -3437,10 +3687,12 @@ export function SlideEditorPanel({
                         label="Изображение элемента"
                         imageUrl={selectedEl.imageUrl}
                         imageFit={selectedEl.imageFit ?? "contain"}
+                        mediaStyle={selectedEl.mediaStyle}
                         showFitToggle
                         authHeaders={authHeaders}
                         onChangeUrl={(url) => updateSelectedEl({ imageUrl: url })}
                         onChangeFit={(fit) => updateSelectedEl({ imageFit: fit })}
+                        onChangeMediaStyle={(style) => updateSelectedEl({ mediaStyle: style })}
                       />
                     )}
 
@@ -3450,25 +3702,25 @@ export function SlideEditorPanel({
                         label="Видео элемента (MP4 / WebM)"
                         imageUrl={selectedEl.mediaUrl}
                         imageFit={selectedEl.imageFit ?? "contain"}
+                        mediaStyle={selectedEl.mediaStyle}
+                        videoOptions={selectedEl.videoOptions}
                         showFitToggle
                         authHeaders={authHeaders}
                         onChangeUrl={(url) => updateSelectedEl({ mediaUrl: url })}
                         onChangeFit={(fit) => updateSelectedEl({ imageFit: fit })}
+                        onChangeMediaStyle={(style) => updateSelectedEl({ mediaStyle: style })}
+                        onChangeVideoOptions={(opts) => updateSelectedEl({ videoOptions: opts })}
                       />
                     )}
 
                     {selectedEl.type === "html" && (
-                      <div>
-                        <label className="text-[11px] text-slate-300 block mb-1">
-                          HTML-код элемента (рендерится изолированно)
-                        </label>
-                        <textarea
-                          rows={5}
-                          value={selectedEl.htmlCode || ""}
-                          onChange={(e) => updateSelectedEl({ htmlCode: e.target.value })}
-                          className="w-full rounded bg-white/5 border border-white/15 px-2.5 py-1.5 text-xs font-mono text-white"
-                        />
-                      </div>
+                      <HtmlCodeEditor
+                        label="HTML-код элемента (рендерится изолированно)"
+                        value={selectedEl.htmlCode || ""}
+                        allowScripts={Boolean(selectedEl.allowScripts)}
+                        onChangeValue={(val) => updateSelectedEl({ htmlCode: val })}
+                        onChangeAllowScripts={(val) => updateSelectedEl({ allowScripts: val })}
+                      />
                     )}
 
                     {selectedEl.type === "embed" && (
@@ -3503,6 +3755,110 @@ export function SlideEditorPanel({
                         />
                       </div>
                     )}
+
+                    <div className="flex flex-wrap gap-1 pt-1 border-t border-white/10">
+                      <span className="text-[10px] text-slate-400 mr-1 self-center">Выровнять:</span>
+                      <button
+                        type="button"
+                        onClick={() => updateSelectedEl({ x: Math.round((1280 - selectedEl.w) / 2) })}
+                        className="px-2 py-0.5 rounded bg-white/5 border border-white/10 text-[10px] text-slate-300 hover:text-white"
+                      >
+                        Центр X
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => updateSelectedEl({ y: Math.round((720 - selectedEl.h) / 2) })}
+                        className="px-2 py-0.5 rounded bg-white/5 border border-white/10 text-[10px] text-slate-300 hover:text-white"
+                      >
+                        Центр Y
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => updateSelectedEl({ x: 48 })}
+                        className="px-2 py-0.5 rounded bg-white/5 border border-white/10 text-[10px] text-slate-300 hover:text-white"
+                      >
+                        Слева
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => updateSelectedEl({ x: Math.max(0, 1280 - selectedEl.w - 48) })}
+                        className="px-2 py-0.5 rounded bg-white/5 border border-white/10 text-[10px] text-slate-300 hover:text-white"
+                      >
+                        Справа
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2 text-[10px] text-slate-400 pt-1">
+                      <label>
+                        Прозрачность: {Math.round((selectedEl.style?.opacity ?? 1) * 100)}%
+                        <input
+                          type="range"
+                          min={10}
+                          max={100}
+                          step={5}
+                          value={Math.round((selectedEl.style?.opacity ?? 1) * 100)}
+                          onChange={(e) =>
+                            updateSelectedEl({
+                              style: { ...selectedEl.style, opacity: Number(e.target.value) / 100 }
+                            })
+                          }
+                          className="w-full accent-amber-400 mt-0.5"
+                        />
+                      </label>
+                      <label>
+                        Скругление: {selectedEl.style?.borderRadius ?? 0}px
+                        <input
+                          type="range"
+                          min={0}
+                          max={48}
+                          step={2}
+                          value={selectedEl.style?.borderRadius ?? 0}
+                          onChange={(e) =>
+                            updateSelectedEl({
+                              style: { ...selectedEl.style, borderRadius: Number(e.target.value) }
+                            })
+                          }
+                          className="w-full accent-amber-400 mt-0.5"
+                        />
+                      </label>
+                      <div className="flex items-end gap-1">
+                        <label className="flex-1">
+                          Рамка: {selectedEl.style?.borderWidth ?? 0}px
+                          <input
+                            type="range"
+                            min={0}
+                            max={12}
+                            step={1}
+                            value={selectedEl.style?.borderWidth ?? 0}
+                            onChange={(e) =>
+                              updateSelectedEl({
+                                style: {
+                                  ...selectedEl.style,
+                                  borderWidth: Number(e.target.value),
+                                  borderColor: selectedEl.style?.borderColor || "#f59e0b"
+                                }
+                              })
+                            }
+                            className="w-full accent-amber-400 mt-0.5"
+                          />
+                        </label>
+                        <input
+                          type="color"
+                          title="Цвет рамки"
+                          value={
+                            selectedEl.style?.borderColor?.startsWith("#")
+                              ? selectedEl.style.borderColor
+                              : "#f59e0b"
+                          }
+                          onChange={(e) =>
+                            updateSelectedEl({
+                              style: { ...selectedEl.style, borderColor: e.target.value }
+                            })
+                          }
+                          className="w-6 h-6 rounded bg-transparent border border-white/20 p-0 cursor-pointer shrink-0"
+                        />
+                      </div>
+                    </div>
 
                     <div className="grid grid-cols-4 gap-1.5 text-[10px] text-slate-400">
                       <label>

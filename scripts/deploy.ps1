@@ -142,6 +142,10 @@ tar -xzf $remoteTar -C /opt/annual-presentation
 rm -f $remoteTar
 cd /opt/annual-presentation
 /usr/local/bin/npm install --omit=dev --no-audit --no-fund
+cat > /etc/cron.d/cuestage-cleanup-uploads <<'CRON'
+0 4 * * 0 root /usr/local/bin/node /opt/annual-presentation/scripts/cleanup-uploads.mjs --db /var/lib/annual-presentation/presentation.sqlite --uploads /var/lib/annual-presentation/uploads --min-age-hours 168 --apply >> /var/log/cuestage-cleanup.log 2>&1
+CRON
+chmod 644 /etc/cron.d/cuestage-cleanup-uploads
 systemctl start annual-presentation
 sleep 2
 systemctl is-active annual-presentation

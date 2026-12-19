@@ -220,12 +220,31 @@ export function attachSocketGateway(
     timer.unref?.();
     expiryTimers.set(room.deckId,timer);
   }
+  function emitMirrorSlide(room: BroadcastRoom, state: Snapshot) {
+    const key = `live:${room.deckId}:audience`;
+    if (state.phoneFollowEnabled) {
+      io.to(key).emit("stage:mirrorSlide", {
+        slideIndex: state.currentSlideIndex,
+        stepIndex: state.currentStepIndex,
+        slide: room.views.stage.slides[state.currentSlideIndex] ?? null
+      });
+    } else {
+      io.to(key).emit("stage:mirrorSlide", {
+        slideIndex: state.currentSlideIndex,
+        stepIndex: state.currentStepIndex,
+        slide: null
+      });
+    }
+  }
   function emitState(room: BroadcastRoom) {
     const state=snapshot(room);
     scheduleExpiry(room,state);
     const key=`live:${room.deckId}`;
     io.to(key+":director").emit("session:snapshot",state);
     io.to(key).except(key+":director").emit("session:snapshot",publicSnapshot(state));
+    if (state.phoneFollowEnabled) {
+      emitMirrorSlide(room, state);
+    }
   }
   const broadcastSnapshotNow = (deckId: string) => {
     if (closed) return;
@@ -477,7 +496,11 @@ export function attachSocketGateway(
       return `live:${deckId}:participant:${id}`;
     }
     function getChoices(id: string) {
-      return { polls: interactive.poll.choicesFor(id), quizzes: interactive.quiz.choicesFor(id) };
+      return {
+        polls: interactive.poll.choicesFor(id),
+        quizzes: interactive.quiz.choicesFor(id),
+        pollWords: interactive.poll.wordsFor(id)
+      };
     }
     function sendChoices(target: LiveSocket) {
       const id = target.data.audienceId;
@@ -500,6 +523,13 @@ export function attachSocketGateway(
       store.registerAudienceSocket(socket.id, socket.data.audienceId!);
       sendChoices(socket);
       socket.emit("session:snapshot", publicSnapshot({ ...entered, audienceCount: store.getAudienceCount() }));
+      if (entered.phoneFollowEnabled) {
+        socket.emit("stage:mirrorSlide", {
+          slideIndex: entered.currentSlideIndex,
+          stepIndex: entered.currentStepIndex,
+          slide: room.views.stage.slides[entered.currentSlideIndex] ?? null
+        });
+      }
       scheduleBroadcastSnapshot(deckId);
     } else {
       socket.emit("session:snapshot", role==="director" ? entered : publicSnapshot(entered));
@@ -609,6 +639,59 @@ export function attachSocketGateway(
     socket.on("poll:vote", (payload, ack) => {
       const res=interactive.poll.vote(payload?.pollId,payload?.optionIndex,participant);
       replyToActivity(res,"POLL_VOTE_ERROR",ack,true);
+    });
+
+    socket.on("poll:submitWord", (payload, ack) => {
+      const res = interactive.poll.submitWord(payload?.pollId, payload?.word, participant);
+      replyToActivity(res, "POLL_WORD_ERROR", ack, true);
+    });
+
+    socket.on("stage:laser", (payload) => {
+      if (!assertCanControl()) return;
+      const x = Math.max(0, Math.min(1, Number(payload?.x) || 0));
+      const y = Math.max(0, Math.min(1, Number(payload?.y) || 0));
+      const active = Boolean(payload?.active);
+      io.to(`live:${deckId}:stage`)
+        .to(`live:${deckId}:director`)
+        .to(`live:${deckId}:speaker`)
+        .emit("stage:laser", { x, y, active });
+    });
+
+    socket.on("stage:setBlackout", ({ enabled }) => {
+      if (role !== "director" && !(role === "stage" && stageFailsafe)) {
+        reject(socket, "DIRECTOR_ONLY", "Управлять паузой экрана может только режиссёр");
+        return;
+      }
+      store.setBlackout(Boolean(enabled));
+      broadcastSnapshotNow(deckId);
+    });
+
+    socket.on("stage:setQrOverlay", ({ open }) => {
+      if (role !== "director" && !(role === "stage" && stageFailsafe)) {
+        reject(socket, "DIRECTOR_ONLY", "Управлять QR-кодом может только режиссёр");
+        return;
+      }
+      store.setQrOverlay(Boolean(open));
+      broadcastSnapshotNow(deckId);
+    });
+
+    socket.on("stage:setPhoneFollow", ({ enabled }) => {
+      if (role !== "director") {
+        reject(socket, "DIRECTOR_ONLY", "Управлять показом слайдов на телефонах может только режиссёр");
+        return;
+      }
+      store.setPhoneFollow(Boolean(enabled));
+      const nextState = snapshot(room);
+      broadcastSnapshotNow(deckId);
+      if (!enabled) emitMirrorSlide(room, nextState);
+    });
+
+    socket.on("stage:videoCommand", ({ slideId, action }) => {
+      if (!assertCanControl()) return;
+      if (action !== "play" && action !== "pause" && action !== "restart") return;
+      if (typeof slideId !== "string" || !slideId) return;
+      store.setVideoCommand(slideId, action);
+      broadcastSnapshotNow(deckId);
     });
 
     socket.on("qa:submit", (payload,ack) => {

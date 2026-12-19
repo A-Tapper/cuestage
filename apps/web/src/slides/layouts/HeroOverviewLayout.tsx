@@ -1,5 +1,5 @@
 import type { Product, Slide } from "@annual/shared";
-import { getImageFitClass } from "./imageFitClass";
+import { StyledMedia } from "./StyledMedia";
 
 interface Props {
   slide: Extract<Slide, { layout: "hero" }>;
@@ -9,7 +9,6 @@ interface Props {
 
 export function HeroOverviewLayout({ slide, product, stepIndex }: Props) {
   const hasImg = Boolean(slide.data.imageUrl);
-  const fitClass = getImageFitClass(slide.data.imageFit);
   const spotlightActive = Boolean(slide.data.progressiveSteps) && stepIndex > 0;
   const visibleHighlights = slide.data.highlights.filter((h) => h.trim().length > 0);
   const textSize = visibleHighlights.length >= 5 ? "text-[16px]" : "text-[18px]";
@@ -68,13 +67,16 @@ export function HeroOverviewLayout({ slide, product, stepIndex }: Props) {
         )}
       </div>
 
-      {hasImg && (
+      {hasImg && slide.data.imageUrl && (
         <div className="col-span-5 pt-6">
           <div className="st-card p-2 rounded-3xl overflow-hidden">
-            <img
+            <StyledMedia
+              kind="image"
               src={slide.data.imageUrl}
               alt={slide.data.headline}
-              className={`w-full h-[430px] rounded-[18px] ${fitClass}`}
+              fit={slide.data.imageFit ?? "contain"}
+              mediaStyle={slide.data.mediaStyle}
+              className="relative w-full h-[430px] rounded-[18px]"
             />
           </div>
         </div>

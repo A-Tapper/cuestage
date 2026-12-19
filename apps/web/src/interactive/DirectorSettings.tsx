@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Download, Scan } from "lucide-react";
+import { Download, Scan, Smartphone } from "lucide-react";
 import type { CurtainEffect, FloorControlMode, PresentationSnapshot, PublicPresentationConfig } from "@annual/shared";
 import { getSocket } from "../app/socketClient";
 import { ReactionsDirectorToggle } from "./modules/reactions/ReactionsDirectorToggle";
@@ -34,6 +34,14 @@ export function DirectorSettings({deck,snapshot,safe,toggleSafe,headers}:Props) 
   return <div className="dc-settings">
     <ReactionsDirectorToggle enabled={snapshot.interactive.reactionsEnabled}/>
     <button className="dc-toggle" role="switch" aria-checked={safe} onClick={toggleSafe}><Scan size={18}/>Зона Zoom на пульте<span/></button>
+    <button
+      className="dc-toggle"
+      role="switch"
+      aria-checked={Boolean(snapshot.phoneFollowEnabled)}
+      onClick={() => getSocket()?.emit("stage:setPhoneFollow", { enabled: !snapshot.phoneFollowEnabled })}
+    >
+      <Smartphone size={18}/>Показывать слайды зрителям<span/>
+    </button>
     <section>
       <h2>Заставка</h2>
       <label>Фон

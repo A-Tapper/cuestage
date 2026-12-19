@@ -82,3 +82,22 @@
 .show-window:has(> .show-question) {width:100%; height:100%}
 .show-page:has(.show-question) .show-toolbar {position:static; margin-bottom:1.5dvh}
 .show-page:has(.show-question)[data-idle=true] .show-toolbar:not(:focus-within) {display:none}
+.show-laser {
+  position:absolute; width:20px; height:20px; border-radius:999px;
+  transform:translate(-50%,-50%); pointer-events:none; z-index:45;
+  background:radial-gradient(circle, #fff 0%, #ff3b5c 38%, rgba(255,59,92,0) 72%);
+  box-shadow:0 0 18px 6px rgba(255,59,92,0.75);
+}
+.show-qr-float {
+  position:absolute; right:36px; bottom:58px; z-index:35; pointer-events:none;
+  background:#fff; color:#211d31; border-radius:24px; padding:18px;
+  display:flex; flex-direction:column; align-items:center; gap:8px; text-align:center;
+  box-shadow:0 20px 44px rgba(10,5,39,0.45); max-width:236px;
+}
+.show-qr-float strong {font-size:18px; font-weight:700; line-height:1.1}
+.show-qr-float small {font-size:13px; color:#5e5773; overflow-wrap:anywhere}
+.show-blackout {
+  position:absolute; inset:0; z-index:48; background:#05060b; color:rgba(255,255,255,0.28);
+  display:flex; align-items:center; justify-content:center; pointer-events:none;
+  font:600 28px/1 "T-Sans",system-ui,sans-serif; letter-spacing:0.18em; text-transform:uppercase;
+}

@@ -1,5 +1,5 @@
 import type { Product, Slide } from "@annual/shared";
-import { getImageFitClass } from "./imageFitClass";
+import { StyledMedia } from "./StyledMedia";
 
 interface Props {
   slide: Extract<Slide, { layout: "showcase" }>;
@@ -18,7 +18,6 @@ export function FeatureShowcaseLayout({ slide, product, stepIndex }: Props) {
   const linePath = `M ${pathPoints.join(" L ")}`;
   const areaPath = `${linePath} L 460 130 L 0 130 Z`;
   const gradId = `grad-${slide.id}`;
-  const fitClass = getImageFitClass(slide.data.imageFit);
   const spotlightActive = Boolean(slide.data.progressiveSteps) && stepIndex > 0;
   const visibleFeatures = slide.data.features.filter((f) => f.trim().length > 0);
   const compact = visibleFeatures.length >= 5;
@@ -67,10 +66,13 @@ export function FeatureShowcaseLayout({ slide, product, stepIndex }: Props) {
       <div className="col-span-6 pt-6">
         {slide.data.imageUrl ? (
           <div className="st-card p-2 rounded-3xl overflow-hidden">
-            <img
+            <StyledMedia
+              kind="image"
               src={slide.data.imageUrl}
               alt={slide.data.headline}
-              className={`w-full h-[440px] rounded-[18px] ${fitClass}`}
+              fit={slide.data.imageFit ?? "contain"}
+              mediaStyle={slide.data.mediaStyle}
+              className="relative w-full h-[440px] rounded-[18px]"
             />
           </div>
         ) : (

@@ -11,6 +11,13 @@ export interface ConnectedSpeakerInfo {
   connectedAt: number;
 }
 
+export interface VideoPlaybackCommand {
+  slideId: string;
+  playing: boolean;
+  nonce: number;
+  restart?: boolean;
+}
+
 export interface PresentationSnapshot {
   broadcastLive?: boolean;
   broadcastStartedAt?: number | null;
@@ -19,6 +26,10 @@ export interface PresentationSnapshot {
   currentStepIndex: number;
   curtainOpen: boolean;
   curtainEffect: CurtainEffect;
+  blackout?: boolean;
+  qrOverlayOpen?: boolean;
+  phoneFollowEnabled?: boolean;
+  videoPlayback?: VideoPlaybackCommand | null;
   floorMode: FloorControlMode;
   manualSpeakerId: string | null;
   activeSpeakerIds: string[];

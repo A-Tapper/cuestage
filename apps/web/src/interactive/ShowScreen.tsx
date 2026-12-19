@@ -2,6 +2,7 @@ import type { PresentationSnapshot, PublicPresentationConfig } from "@annual/sha
 import { QRCodeSVG } from "qrcode.react";
 import { StageCanvas } from "../design-system/StageCanvas";
 import { SlideRenderer } from "../slides/SlideRenderer";
+import { usePresentationStore } from "../store/presentationStore";
 import { QaStageOverlay } from "./modules/qa/QaStageOverlay";
 import { ReactionsOverlay } from "./modules/reactions/ReactionsOverlay";
 import "./show.css";
@@ -12,7 +13,8 @@ import { audienceLink, needsLocalViewer } from "./audienceLink";
 export function ShowScreen({deck,snapshot,safe}: {
   deck:PublicPresentationConfig; snapshot:PresentationSnapshot; safe:boolean;
 }) {
-  const {interactive, curtainOpen, curtainEffect} = snapshot;
+  const {interactive, curtainOpen, curtainEffect, blackout, qrOverlayOpen} = snapshot;
+  const laser = usePresentationStore(s => s.laser);
   const featured = interactive.qa.find(q => q.id === interactive.featuredQaId && !q.hidden);
   const url = audienceLink(deck);
   const title = deck.curtain.title || deck.title;
@@ -31,7 +33,26 @@ export function ShowScreen({deck,snapshot,safe}: {
           <small>{url.replace(/^https?:\/\//, "")}</small>
         </aside>}
       </section>}
+      {curtainOpen && qrOverlayOpen && !needsLocalViewer(url) && !blackout && (
+        <aside className="show-qr-float" aria-label="QR-код для входа зрителей">
+          <QRCodeSVG value={url} size={190} level="M" fgColor="#211d31" title="Войти по QR-коду"/>
+          <strong>Войти в зал</strong>
+          <small>{url.replace(/^https?:\/\//, "")}</small>
+        </aside>
+      )}
       <ReactionsOverlay/>
+      {laser?.active && !blackout && (
+        <div
+          className="show-laser"
+          aria-hidden="true"
+          style={{ left: `${laser.x * 100}%`, top: `${laser.y * 100}%` }}
+        />
+      )}
+      {blackout && (
+        <div className="show-blackout" role="status" aria-label="Пауза показа">
+          <span>Пауза</span>
+        </div>
+      )}
     </>}>
       <SlideRenderer deck={deck} snapshot={snapshot}/>
   </StageCanvas>;

@@ -1,6 +1,6 @@
-import { useRef, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import type { CanvasElement, Slide } from "@annual/shared";
-import { getImageFitClass } from "./imageFitClass";
+import { StyledMedia } from "./StyledMedia";
 
 interface CanvasSlideLayoutProps {
   slide: Extract<Slide, { layout: "canvas" }>;
@@ -8,16 +8,30 @@ interface CanvasSlideLayoutProps {
   selectedElementId?: string | null;
   onSelectElement?: (elementId: string | null) => void;
   onUpdateElement?: (elementId: string, patch: Partial<CanvasElement>) => void;
+  onDeleteElement?: (elementId: string) => void;
+  onDuplicateElement?: (elementId: string) => void;
 }
+
+interface SnapGuide {
+  axis: "x" | "y";
+  pos: number;
+}
+
+const SNAP_THRESHOLD = 8;
 
 export function CanvasSlideLayout({
   slide,
   interactive = false,
   selectedElementId,
   onSelectElement,
-  onUpdateElement
+  onUpdateElement,
+  onDeleteElement,
+  onDuplicateElement
 }: CanvasSlideLayoutProps) {
   const rootRef = useRef<HTMLDivElement>(null);
+  const [guides, setGuides] = useState<SnapGuide[]>([]);
+  const [editingId, setEditingId] = useState<string | null>(null);
+
   const {
     backgroundColor,
     backgroundMode,
@@ -25,6 +39,9 @@ export function CanvasSlideLayout({
     backgroundVideoUrl,
     backgroundHtmlCode,
     imageFit,
+    mediaStyle,
+    backgroundVideoOptions,
+    allowBackgroundScripts,
     showBackground,
     showHeadline,
     headline,
@@ -36,16 +53,60 @@ export function CanvasSlideLayout({
   const resolvedShowBg = showBackground !== false;
   const resolvedFit = imageFit ?? "contain";
 
-  const sorted = [...elements]
-    .filter((el) => !el.hidden)
-    .sort((a, b) => (a.zIndex ?? 0) - (b.zIndex ?? 0));
+  const visibleElements = elements.filter((el) => !el.hidden);
+  const sorted = [...visibleElements].sort((a, b) => (a.zIndex ?? 0) - (b.zIndex ?? 0));
+
+  useEffect(() => {
+    if (!interactive || !selectedElementId) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        editingId ||
+        (target instanceof Element && target.closest("input,textarea,select,[contenteditable=true],dialog")) ||
+        document.querySelector("dialog[open]")
+      ) {
+        return;
+      }
+      const selected = elements.find((el) => el.id === selectedElementId);
+      if (!selected) return;
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "d") {
+        if (onDuplicateElement) {
+          e.preventDefault();
+          onDuplicateElement(selected.id);
+        }
+        return;
+      }
+      if ((e.key === "Delete" || e.key === "Backspace") && onDeleteElement) {
+        e.preventDefault();
+        onDeleteElement(selected.id);
+        return;
+      }
+      const step = e.shiftKey ? 16 : 2;
+      if (e.key === "ArrowLeft" && onUpdateElement) {
+        e.preventDefault();
+        onUpdateElement(selected.id, { x: Math.max(-200, selected.x - step) });
+      } else if (e.key === "ArrowRight" && onUpdateElement) {
+        e.preventDefault();
+        onUpdateElement(selected.id, { x: Math.min(1240, selected.x + step) });
+      } else if (e.key === "ArrowUp" && onUpdateElement) {
+        e.preventDefault();
+        onUpdateElement(selected.id, { y: Math.max(-120, selected.y - step) });
+      } else if (e.key === "ArrowDown" && onUpdateElement) {
+        e.preventDefault();
+        onUpdateElement(selected.id, { y: Math.min(680, selected.y + step) });
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [interactive, selectedElementId, editingId, elements, onUpdateElement, onDeleteElement, onDuplicateElement]);
 
   const startDrag = (
     e: ReactPointerEvent<HTMLElement>,
     el: CanvasElement,
     mode: "move" | "resize"
   ) => {
-    if (!interactive || !onUpdateElement) return;
+    if (!interactive || !onUpdateElement || editingId === el.id) return;
     e.stopPropagation();
     e.preventDefault();
     onSelectElement?.(el.id);
@@ -63,15 +124,63 @@ export function CanvasSlideLayout({
     const origW = el.w;
     const origH = el.h;
 
+    const otherXTargets = [0, 640, 1280];
+    const otherYTargets = [0, 360, 720];
+    for (const other of visibleElements) {
+      if (other.id === el.id) continue;
+      otherXTargets.push(other.x, other.x + other.w / 2, other.x + other.w);
+      otherYTargets.push(other.y, other.y + other.h / 2, other.y + other.h);
+    }
+
     const onMove = (ev: PointerEvent) => {
       const dx = (ev.clientX - startClientX) * scaleX;
       const dy = (ev.clientY - startClientY) * scaleY;
       if (mode === "move") {
-        onUpdateElement(el.id, {
-          x: Math.round(Math.max(-200, Math.min(1240, origX + dx))),
-          y: Math.round(Math.max(-120, Math.min(680, origY + dy)))
-        });
+        let nextX = Math.round(Math.max(-200, Math.min(1240, origX + dx)));
+        let nextY = Math.round(Math.max(-120, Math.min(680, origY + dy)));
+        const nextGuides: SnapGuide[] = [];
+
+        if (!ev.altKey) {
+          const xAnchors: Array<[number, number]> = [
+            [nextX, 0],
+            [nextX + origW / 2, origW / 2],
+            [nextX + origW, origW]
+          ];
+          for (const target of otherXTargets) {
+            let snapped = false;
+            for (const [val, offset] of xAnchors) {
+              if (Math.abs(val - target) <= SNAP_THRESHOLD) {
+                nextX = Math.round(target - offset);
+                nextGuides.push({ axis: "x", pos: target });
+                snapped = true;
+                break;
+              }
+            }
+            if (snapped) break;
+          }
+
+          const yAnchors: Array<[number, number]> = [
+            [nextY, 0],
+            [nextY + origH / 2, origH / 2],
+            [nextY + origH, origH]
+          ];
+          for (const target of otherYTargets) {
+            let snapped = false;
+            for (const [val, offset] of yAnchors) {
+              if (Math.abs(val - target) <= SNAP_THRESHOLD) {
+                nextY = Math.round(target - offset);
+                nextGuides.push({ axis: "y", pos: target });
+                snapped = true;
+                break;
+              }
+            }
+            if (snapped) break;
+          }
+        }
+        setGuides(nextGuides);
+        onUpdateElement(el.id, { x: nextX, y: nextY });
       } else {
+        setGuides([]);
         onUpdateElement(el.id, {
           w: Math.round(Math.max(36, Math.min(1280, origW + dx))),
           h: Math.round(Math.max(24, Math.min(720, origH + dy)))
@@ -80,6 +189,7 @@ export function CanvasSlideLayout({
     };
 
     const onUp = () => {
+      setGuides([]);
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
     };
@@ -92,37 +202,43 @@ export function CanvasSlideLayout({
     <div
       ref={rootRef}
       onPointerDown={() => {
-        if (interactive) onSelectElement?.(null);
+        if (interactive) {
+          setEditingId(null);
+          onSelectElement?.(null);
+        }
       }}
       className="relative w-full h-full overflow-hidden flex-1"
       style={{ backgroundColor: backgroundColor || undefined }}
     >
       {resolvedShowBg && resolvedBgMode === "image" && backgroundImageUrl && (
-        <img
+        <StyledMedia
+          kind="image"
           src={backgroundImageUrl}
           alt={headline || "Фон слайда"}
-          draggable={false}
-          style={{ objectFit: resolvedFit }}
-          className={`absolute inset-0 w-full h-full ${getImageFitClass(resolvedFit)} pointer-events-none`}
+          fit={resolvedFit}
+          mediaStyle={mediaStyle}
+          className="absolute inset-0 w-full h-full"
+          pointerEventsNone
         />
       )}
 
       {resolvedShowBg && resolvedBgMode === "video" && backgroundVideoUrl && (
-        <video
-          key={backgroundVideoUrl}
+        <StyledMedia
+          kind="video"
           src={backgroundVideoUrl}
-          autoPlay
-          loop
-          muted
-          playsInline
-          style={{ objectFit: resolvedFit }}
-          className={`absolute inset-0 w-full h-full bg-black ${getImageFitClass(resolvedFit)} pointer-events-none`}
+          fit={resolvedFit}
+          mediaStyle={mediaStyle}
+          videoOptions={backgroundVideoOptions}
+          slideId={slide.id}
+          syncPlayback
+          className="absolute inset-0 w-full h-full"
+          pointerEventsNone={interactive}
         />
       )}
 
       {resolvedShowBg && resolvedBgMode === "html" && backgroundHtmlCode && (
         <iframe
-          sandbox=""
+          sandbox={allowBackgroundScripts ? "allow-scripts" : ""}
           srcDoc={backgroundHtmlCode}
           title={headline || "HTML-фон"}
           className="absolute inset-0 w-full h-full border-0 bg-transparent"
@@ -140,6 +256,7 @@ export function CanvasSlideLayout({
 
       {sorted.map((el) => {
         const isSelected = interactive && selectedElementId === el.id;
+        const isEditing = interactive && editingId === el.id;
         const st = el.style ?? {};
         const alignClass =
           st.align === "center"
@@ -151,7 +268,14 @@ export function CanvasSlideLayout({
         return (
           <div
             key={el.id}
+            data-canvas-el={el.id}
             onPointerDown={(e) => startDrag(e, el, "move")}
+            onDoubleClick={(e) => {
+              if (!interactive || (el.type !== "text" && el.type !== "shape")) return;
+              e.stopPropagation();
+              onSelectElement?.(el.id);
+              setEditingId(el.id);
+            }}
             className={`absolute overflow-hidden ${
               interactive ? "cursor-move select-none" : ""
             } ${isSelected ? "ring-2 ring-amber-400 shadow-[0_0_0_1px_rgba(0,0,0,0.6)]" : ""}`}
@@ -169,29 +293,51 @@ export function CanvasSlideLayout({
               opacity: st.opacity ?? 1
             }}
           >
-            {(el.type === "text" || el.type === "shape") && (
-              <div
-                className={`w-full h-full px-3 py-2 flex items-start whitespace-pre-line leading-snug ${alignClass}`}
-                style={{
-                  color: st.color || "var(--st-text)",
-                  fontSize: `${st.fontSize ?? 24}px`,
-                  fontWeight:
-                    st.fontWeight === "black" ? 900 : st.fontWeight === "bold" ? 700 : 400,
-                  fontStyle: st.fontStyle === "italic" ? "italic" : "normal"
-                }}
-              >
-                {el.content || ""}
-              </div>
-            )}
+            {(el.type === "text" || el.type === "shape") &&
+              (isEditing ? (
+                <textarea
+                  autoFocus
+                  value={el.content || ""}
+                  onChange={(e) => onUpdateElement?.(el.id, { content: e.target.value })}
+                  onBlur={() => setEditingId(null)}
+                  onKeyDown={(e) => {
+                    e.stopPropagation();
+                    if (e.key === "Escape") setEditingId(null);
+                  }}
+                  className={`w-full h-full px-3 py-2 bg-transparent resize-none outline-none leading-snug ${alignClass}`}
+                  style={{
+                    color: st.color || "var(--st-text)",
+                    fontSize: `${st.fontSize ?? 24}px`,
+                    fontWeight:
+                      st.fontWeight === "black" ? 900 : st.fontWeight === "bold" ? 700 : 400,
+                    fontStyle: st.fontStyle === "italic" ? "italic" : "normal"
+                  }}
+                />
+              ) : (
+                <div
+                  className={`w-full h-full px-3 py-2 flex items-start whitespace-pre-line leading-snug ${alignClass}`}
+                  style={{
+                    color: st.color || "var(--st-text)",
+                    fontSize: `${st.fontSize ?? 24}px`,
+                    fontWeight:
+                      st.fontWeight === "black" ? 900 : st.fontWeight === "bold" ? 700 : 400,
+                    fontStyle: st.fontStyle === "italic" ? "italic" : "normal"
+                  }}
+                >
+                  {el.content || ""}
+                </div>
+              ))}
 
             {el.type === "image" &&
               (el.imageUrl ? (
-                <img
+                <StyledMedia
+                  kind="image"
                   src={el.imageUrl}
                   alt=""
-                  draggable={false}
-                  style={{ objectFit: el.imageFit ?? "contain" }}
-                  className={`w-full h-full ${getImageFitClass(el.imageFit ?? "contain")}`}
+                  fit={el.imageFit ?? "contain"}
+                  mediaStyle={el.mediaStyle}
+                  className="relative w-full h-full"
+                  pointerEventsNone
                 />
               ) : (
                 <div className="w-full h-full flex items-center justify-center text-xs st-muted border border-dashed st-border">
@@ -201,15 +347,16 @@ export function CanvasSlideLayout({
 
             {el.type === "video" &&
               (el.mediaUrl ? (
-                <video
-                  key={el.mediaUrl}
+                <StyledMedia
+                  kind="video"
                   src={el.mediaUrl}
-                  autoPlay
-                  loop
-                  muted
-                  playsInline
-                  style={{ objectFit: el.imageFit ?? "contain" }}
-                  className={`w-full h-full bg-black ${getImageFitClass(el.imageFit ?? "contain")}`}
+                  fit={el.imageFit ?? "contain"}
+                  mediaStyle={el.mediaStyle}
+                  videoOptions={el.videoOptions}
+                  slideId={slide.id}
+                  syncPlayback
+                  className="relative w-full h-full"
+                  pointerEventsNone={interactive}
                 />
               ) : (
                 <div className="w-full h-full flex items-center justify-center text-xs st-muted border border-dashed st-border">
@@ -220,7 +367,7 @@ export function CanvasSlideLayout({
             {el.type === "html" &&
               (el.htmlCode ? (
                 <iframe
-                  sandbox=""
+                  sandbox={el.allowScripts ? "allow-scripts" : ""}
                   srcDoc={el.htmlCode}
                   title="HTML-блок"
                   className="w-full h-full border-0 bg-transparent"
@@ -289,6 +436,23 @@ export function CanvasSlideLayout({
           </div>
         );
       })}
+
+      {interactive &&
+        guides.map((g, i) =>
+          g.axis === "x" ? (
+            <div
+              key={`gx-${i}`}
+              className="absolute top-0 bottom-0 w-px bg-amber-400/90 pointer-events-none z-[100]"
+              style={{ left: g.pos }}
+            />
+          ) : (
+            <div
+              key={`gy-${i}`}
+              className="absolute left-0 right-0 h-px bg-amber-400/90 pointer-events-none z-[100]"
+              style={{ top: g.pos }}
+            />
+          )
+        )}
     </div>
   );
 }

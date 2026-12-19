@@ -56,6 +56,7 @@ export interface BentoItem {
   detail: string;
   imageUrl?: string;
   imageFit?: ImageFitMode;
+  mediaStyle?: MediaTreatment;
 }
 
 export interface BentoData {
@@ -68,6 +69,25 @@ export interface BentoData {
 }
 
 export type ImageFitMode = "contain" | "cover" | "fill";
+
+export type MediaBackdropMode = "none" | "blur" | "dark" | "light" | "custom";
+export type MediaBlendMode = "normal" | "multiply" | "screen" | "lighten";
+
+export interface MediaTreatment {
+  backdrop?: MediaBackdropMode;
+  backdropColor?: string;
+  blendMode?: MediaBlendMode;
+  edgeFeather?: number; // 0..35 (%)
+  cropZoom?: number;    // 1..1.5
+  radius?: number;      // 0..48 (px)
+}
+
+export interface VideoPlaybackOptions {
+  autoplay?: boolean; // default true
+  loop?: boolean;     // default true
+  muted?: boolean;    // default true
+  controls?: boolean; // default false
+}
 
 export interface ChapterDividerData {
   milestone: string;
@@ -85,6 +105,7 @@ export interface HeroOverviewData {
   highlights: string[];
   imageUrl?: string;
   imageFit?: ImageFitMode;
+  mediaStyle?: MediaTreatment;
   progressiveSteps?: boolean;
 }
 
@@ -120,6 +141,7 @@ export interface MediaSlideData {
   tag?: string;
   imageUrl?: string;
   imageFit?: ImageFitMode;
+  mediaStyle?: MediaTreatment;
   focusPoints?: MediaFocusPoint[];
 }
 
@@ -142,6 +164,7 @@ export interface FeatureShowcaseData {
   impact?: string;
   imageUrl?: string;
   imageFit?: ImageFitMode;
+  mediaStyle?: MediaTreatment;
   progressiveSteps?: boolean;
   mockupTitle?: string;
   mockupVersion?: string;
@@ -169,6 +192,9 @@ export interface SandboxData {
   mode: "image" | "video" | "embed" | "html";
   mediaUrl?: string;
   imageFit?: ImageFitMode;
+  mediaStyle?: MediaTreatment;
+  videoOptions?: VideoPlaybackOptions;
+  allowScripts?: boolean;
   embedUrl?: string;
   htmlCode?: string;
   caption?: string;
@@ -219,6 +245,7 @@ export interface GalleryItem {
   caption?: string;
   tag?: string;
   fit?: ImageFitMode;
+  mediaStyle?: MediaTreatment;
 }
 
 export interface GalleryData {
@@ -304,6 +331,9 @@ export interface CanvasElement {
   htmlCode?: string;
   embedUrl?: string;
   imageFit?: ImageFitMode;
+  mediaStyle?: MediaTreatment;
+  videoOptions?: VideoPlaybackOptions;
+  allowScripts?: boolean;
   rows?: string[][];
   style?: CanvasElementStyle;
 }
@@ -316,6 +346,9 @@ export interface CanvasSlideData {
   backgroundVideoUrl?: string;
   backgroundHtmlCode?: string;
   imageFit?: ImageFitMode;
+  mediaStyle?: MediaTreatment;
+  backgroundVideoOptions?: VideoPlaybackOptions;
+  allowBackgroundScripts?: boolean;
   fullBleed?: boolean;
   showHeader?: boolean;
   showFooter?: boolean;

@@ -31,6 +31,8 @@ interface SlideRendererProps {
   selectedCanvasElementId?: string | null;
   onSelectCanvasElement?: (id: string | null) => void;
   onUpdateCanvasElement?: (id: string, patch: Partial<CanvasElement>) => void;
+  onDeleteCanvasElement?: (id: string) => void;
+  onDuplicateCanvasElement?: (id: string) => void;
 }
 
 function renderLayout(
@@ -43,6 +45,8 @@ function renderLayout(
     selectedId?: string | null;
     onSelect?: (id: string | null) => void;
     onUpdate?: (id: string, patch: Partial<CanvasElement>) => void;
+    onDelete?: (id: string) => void;
+    onDuplicate?: (id: string) => void;
   }
 ) {
   const product = slide.productId
@@ -98,6 +102,8 @@ function renderLayout(
           selectedElementId={canvasOpts?.selectedId}
           onSelectElement={canvasOpts?.onSelect}
           onUpdateElement={canvasOpts?.onUpdate}
+          onDeleteElement={canvasOpts?.onDelete}
+          onDuplicateElement={canvasOpts?.onDuplicate}
         />
       );
   }
@@ -112,7 +118,9 @@ export function SlideRenderer({
   canvasInteractive,
   selectedCanvasElementId,
   onSelectCanvasElement,
-  onUpdateCanvasElement
+  onUpdateCanvasElement,
+  onDeleteCanvasElement,
+  onDuplicateCanvasElement
 }: SlideRendererProps) {
   const slide = overrideSlide ?? deck.slides[snapshot.currentSlideIndex] ?? deck.slides[0];
   if (!slide) return null;
@@ -140,7 +148,9 @@ export function SlideRenderer({
           interactive: canvasInteractive,
           selectedId: selectedCanvasElementId,
           onSelect: onSelectCanvasElement,
-          onUpdate: onUpdateCanvasElement
+          onUpdate: onUpdateCanvasElement,
+          onDelete: onDeleteCanvasElement,
+          onDuplicate: onDuplicateCanvasElement
         })}
       </motion.div>
     </AnimatePresence>

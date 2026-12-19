@@ -1,6 +1,6 @@
 import type { Product, Slide } from "@annual/shared";
 import { ImageIcon, ZoomIn } from "lucide-react";
-import { getImageFitClass } from "./imageFitClass";
+import { StyledMedia, isVideoMediaUrl } from "./StyledMedia";
 
 interface Props {
   slide: Extract<Slide, { layout: "media" }>;
@@ -9,7 +9,6 @@ interface Props {
 }
 
 export function MediaSlideLayout({ slide, product, stepIndex }: Props) {
-  const fitClass = getImageFitClass(slide.data.imageFit);
   const focusPoints = slide.data.focusPoints ?? [];
   const activeFocus = stepIndex > 0 ? focusPoints[stepIndex - 1] : undefined;
   const topTag =
@@ -50,23 +49,26 @@ export function MediaSlideLayout({ slide, product, stepIndex }: Props) {
         {slide.data.imageUrl ? (
           <div className="relative w-full h-full rounded-3xl overflow-hidden st-card p-1.5">
             <div className="w-full h-full rounded-[18px] overflow-hidden relative flex items-center justify-center">
-              {/\.(mp4|webm)(\?.*)?$/i.test(slide.data.imageUrl) ? (
-                <video
-                  key={slide.data.imageUrl}
+              {isVideoMediaUrl(slide.data.imageUrl) ? (
+                <StyledMedia
+                  kind="video"
                   src={slide.data.imageUrl}
-                  autoPlay
-                  loop
-                  muted
-                  playsInline
-                  style={{ ...transformStyle, objectFit: slide.data.imageFit ?? "contain" }}
-                  className={`absolute inset-0 w-full h-full bg-black ${fitClass}`}
+                  fit={slide.data.imageFit ?? "contain"}
+                  mediaStyle={slide.data.mediaStyle}
+                  slideId={slide.id}
+                  syncPlayback
+                  extraTransform={transformStyle}
+                  className="absolute inset-0 w-full h-full"
                 />
               ) : (
-                <img
+                <StyledMedia
+                  kind="image"
                   src={slide.data.imageUrl}
                   alt={slide.data.headline}
-                  style={{ ...transformStyle, objectFit: slide.data.imageFit ?? "contain" }}
-                  className={`absolute inset-0 w-full h-full ${fitClass}`}
+                  fit={slide.data.imageFit ?? "contain"}
+                  mediaStyle={slide.data.mediaStyle}
+                  extraTransform={transformStyle}
+                  className="absolute inset-0 w-full h-full"
                 />
               )}
 

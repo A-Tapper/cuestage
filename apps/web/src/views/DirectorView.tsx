@@ -3,8 +3,9 @@ import { Link, Navigate, useParams, useSearchParams } from "react-router-dom";
 import { QRCodeSVG } from "qrcode.react";
 import { getSlideMaxStep } from "@annual/shared";
 import {
-  BarChart3, ChevronLeft, ChevronRight, Copy, ExternalLink, EyeOff, MessageCircle, Monitor, Pencil, QrCode,
-  Radio, RefreshCw, Settings2, Square, StickyNote, Type, Users, X
+  BarChart3, ChevronLeft, ChevronRight, Clock as ClockIcon, Copy, ExternalLink, EyeOff, MessageCircle,
+  Monitor, MonitorOff, MousePointer2, Pause, Pencil, Play, QrCode,
+  Radio, RefreshCw, RotateCcw, Settings2, Square, StickyNote, Type, Users, X
 } from "lucide-react";
 import { getSocket } from "../app/socketClient";
 import { DirectorDialog } from "../interactive/DirectorDialog";
@@ -49,6 +50,9 @@ export function DirectorView() {
   const [tab,setTab] = useState<"notes"|"qa"|"settings">("notes");
   const [large,setLarge] = useState(false);
   const [safe,setSafe] = useState(false);
+  const [laserMode,setLaserMode] = useState(false);
+  const [slotRunning,setSlotRunning] = useState(false);
+  const [slotRemaining,setSlotRemaining] = useState(480);
   const [modal,setModal] = useState<"invite"|"stop"|null>(null);
   const [copy,setCopy] = useState("");
   const [stopped,setStopped] = useState(false);
@@ -66,6 +70,29 @@ export function DirectorView() {
   const last = index+1===(deck?.slides.length ?? 0) && step>=max;
   const live = snapshot?.broadcastLive === true;
   const intro = !snapshot?.curtainOpen;
+  const blackout = Boolean(snapshot?.blackout);
+  const qrOverlayOpen = Boolean(snapshot?.qrOverlayOpen);
+  const currentProduct = current?.productId ? deck?.products.find(p => p.id === current.productId) : undefined;
+  const productDuration = currentProduct?.slotDurationSec ?? 480;
+  const slideHasVideo = Boolean(
+    current &&
+      ((current.layout === "sandbox" && current.data.mode === "video" && current.data.mediaUrl) ||
+        (current.layout === "canvas" &&
+          ((current.data.backgroundMode === "video" && current.data.backgroundVideoUrl) ||
+            current.data.elements.some(e => e.type === "video" && !e.hidden && e.mediaUrl))) ||
+        (current.layout === "media" && current.data.imageUrl && /\.(mp4|webm|mov|m4v)(\?|$)/i.test(current.data.imageUrl)))
+  );
+
+  useEffect(() => {
+    setSlotRemaining(productDuration);
+    setSlotRunning(false);
+  }, [currentProduct?.id, productDuration]);
+
+  useEffect(() => {
+    if (!slotRunning || !ready) return;
+    const id = window.setInterval(() => setSlotRemaining(n => n - 1), 1000);
+    return () => window.clearInterval(id);
+  }, [slotRunning, ready]);
 
   useEffect(()=>{
     if (!live && modal==="stop") setModal(null);
@@ -76,8 +103,8 @@ export function DirectorView() {
     const onKey = (event:KeyboardEvent)=>{
       const target = event.target as HTMLElement;
       if (event.defaultPrevented || event.repeat || event.altKey || event.metaKey || event.ctrlKey ||
-        target?.closest("input,textarea,select,[contenteditable=true],dialog") || document.querySelector("dialog[open]")) return;
-      if (event.code==="Space" && target?.closest("a,button")) return;
+        (target instanceof Element && target.closest("input,textarea,select,[contenteditable=true],dialog")) || document.querySelector("dialog[open]")) return;
+      if (event.code==="Space" && target instanceof Element && target.closest("a,button")) return;
       const socket = getSocket();
       if (!socket?.connected) return;
       if (["ArrowRight","Space","PageDown"].includes(event.code)) {
@@ -87,11 +114,23 @@ export function DirectorView() {
       } else if (event.code==="ArrowLeft" || event.code==="PageUp") {
         event.preventDefault();
         if (!first) socket.emit("step:prev");
+      } else if (event.code === "KeyB") {
+        event.preventDefault();
+        socket.emit("stage:setBlackout", { enabled: !blackout });
+      } else if (event.code === "KeyQ") {
+        event.preventDefault();
+        socket.emit("stage:setQrOverlay", { open: !qrOverlayOpen });
+      } else if (event.code === "KeyL") {
+        event.preventDefault();
+        setLaserMode(v => {
+          if (v) socket.emit("stage:laser", { x: 0, y: 0, active: false });
+          return !v;
+        });
       }
     };
     window.addEventListener("keydown",onKey);
     return ()=>window.removeEventListener("keydown",onKey);
-  },[ready,first,last,intro]);
+  },[ready,first,last,intro,blackout,qrOverlayOpen]);
 
   async function broadcast(action:"start"|"stop") {
     if (!deckId || busy || !ready) return;
@@ -193,13 +232,77 @@ export function DirectorView() {
       <section className="dc-main">
         <div className="dc-monitor">
           <div className="dc-row dc-caption">
-            <strong>{intro?"На экране заставка":live?"На экране":"Предпросмотр"}</strong>
+            <strong>{blackout ? "Экран на паузе" : intro?"На экране заставка":live?"На экране":"Предпросмотр"}</strong>
             {interactive.featuredQaId && <button className="dc-btn" onClick={()=>getSocket()?.emit("qa:feature",{questionId:null})}><X/>Убрать вопрос</button>}
+            <button
+              className="dc-btn"
+              aria-pressed={laserMode}
+              title="Лазерная указка (L)"
+              onClick={() => {
+                setLaserMode(v => {
+                  if (v) getSocket()?.emit("stage:laser", { x: 0, y: 0, active: false });
+                  return !v;
+                });
+              }}
+            >
+              <MousePointer2/>Указка
+            </button>
+            {!urlLocal && !intro && (
+              <button
+                className="dc-btn"
+                aria-pressed={qrOverlayOpen}
+                title="Показать QR-код поверх слайда (Q)"
+                onClick={() => getSocket()?.emit("stage:setQrOverlay", { open: !qrOverlayOpen })}
+              >
+                <QrCode/>QR
+              </button>
+            )}
+            <button
+              className="dc-btn"
+              aria-pressed={blackout}
+              title="Чёрный экран / пауза (B)"
+              onClick={() => getSocket()?.emit("stage:setBlackout", { enabled: !blackout })}
+            >
+              <MonitorOff/>{blackout ? "Вернуть" : "Пауза"}
+            </button>
             {intro
               ? <button className="dc-btn" onClick={()=>setTab("settings")}><Settings2/>Настроить заставку</button>
-              : <button className="dc-btn" onClick={toggleIntro}><EyeOff/>Показать заставку</button>}
+              : <button className="dc-btn" onClick={toggleIntro}><EyeOff/>Заставка</button>}
           </div>
-          <div className="dc-screen"><ShowScreen deck={deck} snapshot={snapshot} safe={safe}/></div>
+          <div
+            className="dc-screen"
+            style={laserMode ? { cursor: "crosshair" } : undefined}
+            onPointerMove={(e) => {
+              if (!laserMode) return;
+              const rect = e.currentTarget.getBoundingClientRect();
+              if (rect.width <= 0 || rect.height <= 0) return;
+              const x = (e.clientX - rect.left) / rect.width;
+              const y = (e.clientY - rect.top) / rect.height;
+              const now = Date.now();
+              const prev = Number(e.currentTarget.dataset.lastLaser || "0");
+              if (now - prev < 35) return;
+              e.currentTarget.dataset.lastLaser = String(now);
+              getSocket()?.emit("stage:laser", { x, y, active: true });
+            }}
+            onPointerLeave={() => {
+              if (laserMode) getSocket()?.emit("stage:laser", { x: 0, y: 0, active: false });
+            }}
+          >
+            <ShowScreen deck={deck} snapshot={snapshot} safe={safe}/>
+          </div>
+          {slideHasVideo && (
+            <div className="dc-row" style={{ paddingTop: 6, gap: 6, justifyContent: "center" }}>
+              <button className="dc-btn" onClick={() => getSocket()?.emit("stage:videoCommand", { slideId: current.id, action: "play" })}>
+                <Play size={15}/>Пуск видео
+              </button>
+              <button className="dc-btn" onClick={() => getSocket()?.emit("stage:videoCommand", { slideId: current.id, action: "pause" })}>
+                <Pause size={15}/>Пауза видео
+              </button>
+              <button className="dc-btn" onClick={() => getSocket()?.emit("stage:videoCommand", { slideId: current.id, action: "restart" })}>
+                <RotateCcw size={15}/>С начала
+              </button>
+            </div>
+          )}
           <div className="dc-controls">
             <button className="dc-btn" disabled={first} onClick={()=>getSocket()?.emit("step:prev")}><ChevronLeft/>Назад</button>
             <div aria-live="polite"><strong>Слайд {index+1} из {deck.slides.length}</strong>
@@ -224,8 +327,34 @@ export function DirectorView() {
           <button aria-label="Настройки" title="Настройки" aria-pressed={tab==="settings"} onClick={()=>setTab("settings")}><Settings2/></button>
         </nav>
         <section key={current.id} className="dc-pane dc-notes" hidden={tab!=="notes"}>
-          <div className="dc-row"><span>{product?.name || "Текущий слайд"}</span>
-            <button className="dc-btn dc-icon" title="Увеличить заметки" aria-pressed={large} onClick={()=>setLarge(!large)}><Type/></button>
+          <div className="dc-row">
+            <span>{product?.name || "Текущий слайд"}</span>
+            <div style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+              <span
+                title="Таймер слота продукта"
+                style={{
+                  fontVariantNumeric: "tabular-nums",
+                  fontWeight: 700,
+                  fontSize: 12,
+                  color: slotRemaining < 0 ? "#dc2626" : slotRemaining < 60 ? "#d97706" : undefined,
+                  padding: "2px 6px",
+                  borderRadius: 6,
+                  background: "rgba(91,54,223,0.08)"
+                }}
+              >
+                <ClockIcon size={12} style={{ display: "inline", marginRight: 3 }} />
+                {slotRemaining < 0 ? "−" : ""}
+                {String(Math.floor(Math.abs(slotRemaining) / 60)).padStart(2, "0")}:
+                {String(Math.abs(slotRemaining) % 60).padStart(2, "0")}
+              </span>
+              <button className="dc-btn dc-icon" title={slotRunning ? "Пауза таймера" : "Запустить таймер"} onClick={() => setSlotRunning(v => !v)}>
+                {slotRunning ? <Pause size={13}/> : <Play size={13}/>}
+              </button>
+              <button className="dc-btn dc-icon" title="Сбросить таймер" onClick={() => { setSlotRunning(false); setSlotRemaining(productDuration); }}>
+                <RotateCcw size={13}/>
+              </button>
+              <button className="dc-btn dc-icon" title="Увеличить заметки" aria-pressed={large} onClick={()=>setLarge(!large)}><Type/></button>
+            </div>
           </div>
           <div key={current.id}>
             <h2>{slideTitle(current,deck)}</h2>
@@ -248,7 +377,7 @@ export function DirectorView() {
               <a className="dc-btn" href={url} target="_blank" rel="noreferrer">Открыть как зритель<ExternalLink/></a>
             </> : <p>Начните вещание, чтобы открыть зал в отдельной вкладке и проверить голосование.</p>}
           </div>}
-          <div className="dc-tips">Листайте стрелками <kbd>←</kbd><kbd>→</kbd> или пробелом</div>
+          <div className="dc-tips">Листайте <kbd>←</kbd><kbd>→</kbd> · Указка <kbd>L</kbd> · QR <kbd>Q</kbd> · Пауза <kbd>B</kbd></div>
         </section>
         <section className="dc-pane" hidden={tab!=="qa"}><QaDirectorControls questions={interactive.qa} products={deck.products}/></section>
         <section className="dc-pane" hidden={tab!=="settings"}>

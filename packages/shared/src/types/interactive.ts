@@ -2,12 +2,23 @@ import type { Slide } from "./deck.js";
 
 export type InteractivePhase = "idle" | "open" | "locked" | "revealed";
 
+export type PollMode = "choice" | "rating" | "wordcloud";
+
 export interface PollConfig {
   id: string;
   productId: string | null;
   question: string;
   options: string[];
   multiSelect?: boolean;
+  pollMode?: PollMode;
+  ratingMinLabel?: string;
+  ratingMaxLabel?: string;
+  maxWordsPerUser?: number;
+}
+
+export interface PollWordEntry {
+  word: string;
+  count: number;
 }
 
 export interface PollState {
@@ -15,6 +26,8 @@ export interface PollState {
   phase: InteractivePhase;
   counts: number[];
   totalVotes: number;
+  words?: PollWordEntry[];
+  averageRating?: number;
 }
 
 export interface QaQuestion {

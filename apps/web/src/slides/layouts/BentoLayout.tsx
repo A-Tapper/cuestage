@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from "framer-motion";
 import type { Product, Slide } from "@annual/shared";
-import { getImageFitClass } from "./imageFitClass";
+import { StyledMedia } from "./StyledMedia";
 
 interface Props {
   slide: Extract<Slide, { layout: "bento" }>;
@@ -159,13 +159,15 @@ export function BentoLayout({ slide, product, stepIndex }: Props) {
                     animate={{ opacity: 1, scale: 1 }}
                     exit={{ opacity: 0, scale: 0.94 }}
                     transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
-                    className="relative flex-1 min-h-0 w-full rounded-xl overflow-hidden bg-black/25"
+                    className="relative flex-1 min-h-0 w-full rounded-xl overflow-hidden"
                   >
-                    <img
+                    <StyledMedia
+                      kind="image"
                       src={item.imageUrl}
                       alt={item.title || ""}
-                      style={{ objectFit: resolvedFit }}
-                      className={`absolute inset-0 w-full h-full ${getImageFitClass(resolvedFit)}`}
+                      fit={resolvedFit}
+                      mediaStyle={item.mediaStyle}
+                      className="absolute inset-0 w-full h-full"
                     />
                   </motion.div>
                 )}

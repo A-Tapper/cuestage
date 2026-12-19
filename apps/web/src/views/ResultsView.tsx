@@ -10,7 +10,13 @@ type Option = { label:string; votes:number };
 type Question = { id:string; question:string };
 type Report = {
   title:string; deckId:string;
-  polls: (Question & { totalVotes:number; options:Option[] })[];
+  polls: (Question & {
+    pollMode?: "choice" | "rating" | "wordcloud";
+    averageRating?: number;
+    words?: { word: string; count: number }[];
+    totalVotes: number;
+    options: Option[];
+  })[];
   quiz: {
     quizzes: (Question & {
       quizGroupId?: string;
@@ -65,9 +71,23 @@ function Summary({data}:{data:Report}) {
           <h2>Голосования</h2><p>В этой презентации пока нет опросов и квизов.</p>
         </section>}
         {polls.map(p=><section key={"poll-"+p.id}>
-          <small>Опрос · Голосов {p.totalVotes}</small>
+          <small>
+            {p.pollMode === "rating"
+              ? `Оценка 1–5 · Ответов ${p.totalVotes}${p.averageRating !== undefined ? ` · Среднее ${p.averageRating.toFixed(2)}` : ""}`
+              : p.pollMode === "wordcloud"
+                ? `Облако слов · Ответов ${p.totalVotes}`
+                : `Опрос · Голосов ${p.totalVotes}`}
+          </small>
           <h2>{p.question}</h2>
-          <Distribution options={p.options} total={p.totalVotes}/>
+          {p.pollMode === "wordcloud" ? (
+            !p.words?.length ? <p>Ответов пока нет.</p> : (
+              <div className="rep-actions" style={{ flexWrap: "wrap" }}>
+                {p.words.map((w, i) => <span key={i}>{w.word} · {w.count}</span>)}
+              </div>
+            )
+          ) : (
+            <Distribution options={p.options} total={p.totalVotes}/>
+          )}
         </section>)}
         {quizzes.map(q=>{
           const options = q.counts.map((votes,i)=>({label:q.options?.[i] ?? "Вариант "+(i+1),votes}));

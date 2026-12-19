@@ -16,6 +16,9 @@ type Props = {
 
 export function LiveStage({ config, state, design = "bets", joinUrl, leaderboard, seconds, metaLabel }: Props) {
   const quiz = "totalAnswers" in state;
+  const pollCfg = !quiz ? (config as PollConfig) : null;
+  const pollSt = !quiz ? (state as PollState) : null;
+  const pollMode = pollCfg?.pollMode ?? "choice";
   const total = quiz ? state.totalAnswers : state.totalVotes;
   const showResults = state.phase === "revealed";
   const meta = state.phase === "idle" ? "Скоро начнём"
@@ -23,32 +26,113 @@ export function LiveStage({ config, state, design = "bets", joinUrl, leaderboard
     : state.phase === "locked" ? "Приём ответов закрыт" : "Результаты";
   const top = leaderboard?.slice(0, 5);
   const high = Math.max(0, ...state.counts);
+  const maxWordCount = Math.max(1, ...(pollSt?.words?.map((w) => w.count) ?? [1]));
+
   return <div className="live-frame">
     <div className={"live-slide live-" + design + (quiz ? " live-quiz" : "")}>
       <div className="live-body">
         <div className="live-meta">
-          <span>{metaLabel || (quiz ? "Квиз" : "Опрос")}</span>
+          <span>
+            {metaLabel || (quiz ? "Квиз" : pollMode === "rating" ? "Оценка 1–5" : pollMode === "wordcloud" ? "Облако слов" : "Опрос")}
+          </span>
           <strong>{meta}</strong>
           <span>Ответов {total}</span>
         </div>
         <h2 style={{fontSize:config.question.length > 90 ? "3cqw" : config.question.length > 50 ? "3.55cqw" : "4.2cqw"}}>{config.question}</h2>
-        <div className="live-options" data-dense={config.options.length > 4}>
-          {config.options.map((option, i) => {
-            const count = state.counts[i] || 0;
-            const correct = quiz && state.phase === "revealed" && state.correctIndex === i;
-            const winning = correct || (!quiz && count > 0 && count === high);
-            const pct = total ? Math.round(count / total * 100) : 0;
-            return <div key={i} className="live-answer" data-winner={winning}>
-              <b>{quiz ? String.fromCharCode(65 + i) : i+1}</b>
-              <span>{option}</span>
-              {correct && <Check aria-label="Правильный ответ" strokeWidth={3} />}
-              {(showResults || (!quiz && state.phase !== "idle")) && <>
-                <small>{count}</small><strong>{pct}%</strong>
-                <div><i style={{width:pct+"%"}} /></div>
-              </>}
-            </div>;
-          })}
-        </div>
+
+        {!quiz && pollMode === "wordcloud" ? (
+          <div
+            className="live-wordcloud"
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: "12px 18px",
+              padding: "18px 8px",
+              flex: 1,
+              minHeight: 0,
+              alignContent: "center"
+            }}
+          >
+            {!pollSt?.words?.length ? (
+              <div style={{ opacity: 0.65, fontSize: "2cqw" }}>
+                {state.phase === "idle" ? "Ждём начала сбора ответов…" : "Отправьте первое слово с телефона!"}
+              </div>
+            ) : (
+              pollSt.words.map((w, i) => {
+                const ratio = w.count / maxWordCount;
+                const size = 1.55 + ratio * 2.8;
+                return (
+                  <span
+                    key={w.word + "-" + i}
+                    style={{
+                      fontSize: `${size.toFixed(2)}cqw`,
+                      fontWeight: ratio > 0.6 ? 900 : 700,
+                      lineHeight: 1.05,
+                      padding: "0.18em 0.45em",
+                      borderRadius: "999px",
+                      background: ratio > 0.65 ? "rgba(255,221,45,0.22)" : "rgba(255,255,255,0.1)",
+                      border: "1px solid rgba(255,255,255,0.18)",
+                      opacity: 0.65 + ratio * 0.35
+                    }}
+                  >
+                    {w.word} <small style={{ fontSize: "0.52em", opacity: 0.72 }}>{w.count}</small>
+                  </span>
+                );
+              })
+            )}
+          </div>
+        ) : !quiz && pollMode === "rating" ? (
+          <div style={{ display: "flex", flexDirection: "column", gap: "18px", flex: 1, justifyContent: "center" }}>
+            <div style={{ display: "flex", alignItems: "baseline", gap: "14px" }}>
+              <strong style={{ fontSize: "6.4cqw", fontWeight: 900, lineHeight: 1 }}>
+                {pollSt?.averageRating !== undefined ? pollSt.averageRating.toFixed(1) : "—"}
+              </strong>
+              <span style={{ fontSize: "2cqw", opacity: 0.75 }}>из {config.options.length}</span>
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: `repeat(${config.options.length}, 1fr)`, gap: "12px", alignItems: "end", height: "180px" }}>
+              {config.options.map((opt, i) => {
+                const count = state.counts[i] || 0;
+                const pct = total ? Math.round((count / total) * 100) : 0;
+                const barH = Math.max(8, pct);
+                return (
+                  <div key={i} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "6px", height: "100%", justifyContent: "flex-end" }}>
+                    <small style={{ fontSize: "1.2cqw", fontWeight: 700 }}>{count > 0 ? `${pct}%` : ""}</small>
+                    <div style={{ width: "100%", flex: 1, display: "flex", alignItems: "flex-end", background: "rgba(255,255,255,0.08)", borderRadius: "12px", overflow: "hidden" }}>
+                      <div style={{ width: "100%", height: `${barH}%`, background: count > 0 && count === high ? "#ffdd2d" : "rgba(147,115,252,0.85)", transition: "height 0.35s ease" }} />
+                    </div>
+                    <b style={{ fontSize: "1.7cqw" }}>{opt}</b>
+                  </div>
+                );
+              })}
+            </div>
+            {(pollCfg?.ratingMinLabel || pollCfg?.ratingMaxLabel) && (
+              <div style={{ display: "flex", justifyContent: "space-between", fontSize: "1.25cqw", opacity: 0.75 }}>
+                <span>{pollCfg?.ratingMinLabel || ""}</span>
+                <span>{pollCfg?.ratingMaxLabel || ""}</span>
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="live-options" data-dense={config.options.length > 4}>
+            {config.options.map((option, i) => {
+              const count = state.counts[i] || 0;
+              const correct = quiz && state.phase === "revealed" && state.correctIndex === i;
+              const winning = correct || (!quiz && count > 0 && count === high);
+              const pct = total ? Math.round(count / total * 100) : 0;
+              return <div key={i} className="live-answer" data-winner={winning}>
+                <b>{quiz ? String.fromCharCode(65 + i) : i+1}</b>
+                <span>{option}</span>
+                {correct && <Check aria-label="Правильный ответ" strokeWidth={3} />}
+                {(showResults || (!quiz && state.phase !== "idle")) && <>
+                  <small>{count}</small><strong>{pct}%</strong>
+                  <div><i style={{width:pct+"%"}} /></div>
+                </>}
+              </div>;
+            })}
+          </div>
+        )}
       </div>
       <aside>
         {showResults && !!top?.length ?

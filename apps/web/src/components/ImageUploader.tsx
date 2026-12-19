@@ -1,6 +1,7 @@
 import { useRef, useState, type DragEvent } from "react";
-import type { ImageFitMode } from "@annual/shared";
+import type { ImageFitMode, MediaTreatment, VideoPlaybackOptions } from "@annual/shared";
 import { ImagePlus, Loader2, Trash2, Upload } from "lucide-react";
+import { MediaStyleControls } from "./MediaStyleControls";
 
 interface ImageUploaderProps {
   imageUrl?: string;
@@ -8,6 +9,10 @@ interface ImageUploaderProps {
   showFitToggle?: boolean;
   acceptVideo?: boolean;
   label?: string;
+  mediaStyle?: MediaTreatment;
+  videoOptions?: VideoPlaybackOptions;
+  onChangeMediaStyle?: (style: MediaTreatment | undefined) => void;
+  onChangeVideoOptions?: (opts: VideoPlaybackOptions | undefined) => void;
   authHeaders: Record<string, string>;
   onChangeUrl: (url: string | undefined) => void;
   onChangeFit?: (fit: ImageFitMode) => void;
@@ -60,6 +65,10 @@ export function ImageUploader({
   showFitToggle = false,
   acceptVideo = false,
   label = "Изображение слайда",
+  mediaStyle,
+  videoOptions,
+  onChangeMediaStyle,
+  onChangeVideoOptions,
   authHeaders,
   onChangeUrl,
   onChangeFit
@@ -235,6 +244,16 @@ export function ImageUploader({
           </div>
         )}
       </div>
+
+      {imageUrl && (onChangeMediaStyle || (isVideoUrl && onChangeVideoOptions)) && (
+        <MediaStyleControls
+          isVideo={Boolean(isVideoUrl)}
+          mediaStyle={mediaStyle}
+          videoOptions={videoOptions}
+          onChangeMediaStyle={onChangeMediaStyle ?? (() => {})}
+          onChangeVideoOptions={onChangeVideoOptions}
+        />
+      )}
 
       {error && <div className="text-xs text-rose-300">{error}</div>}
     </div>
