@@ -65,11 +65,11 @@
 
 .cw-demo {display:flex; flex-direction:column}
 .cw-demo > header {display:flex; align-items:center; justify-content:space-between; width:92%; margin:0 auto; min-height:84px; gap:20px}
-.cw-demo ol {display:flex; gap:24px; font-size:15px; color:var(--violet); font-weight:500}
-.cw-demo li {display:flex; gap:9px; align-items:center}
-.cw-demo li span {width:29px; height:29px; display:grid; place-items:center; border-radius:50%; background:var(--violet); color:white}
-.cw-demo li[aria-current] ~ li {color:var(--sub)}
-.cw-demo li[aria-current] ~ li span {color:inherit; background:#f4f3f8}
+.cw-demo > header ol {display:flex; gap:24px; font-size:15px; color:var(--violet); font-weight:500}
+.cw-demo > header ol li {display:flex; gap:9px; align-items:center}
+.cw-demo > header ol li span {width:29px; height:29px; flex:none; display:grid; place-items:center; border-radius:50%; background:var(--violet); color:white}
+.cw-demo > header ol li[aria-current] ~ li {color:var(--sub)}
+.cw-demo > header ol li[aria-current] ~ li span {color:inherit; background:#f4f3f8}
 .cw-leave {display:flex; align-items:center; gap:8px; height:44px; color:var(--sub); font-size:15px; margin-left:48px}
 .cw-leave:hover {color:var(--violet)}
 .cw-tutorial {
@@ -130,7 +130,7 @@
   .cw-login {grid-template-columns:1fr .85fr; padding:14px}
   .cw-login-main {padding-inline:6% 10%}
   .cw-tutorial {grid-template-columns:38% 58%}
-  .cw-demo ol {gap:14px; font-size:14px}
+  .cw-demo > header ol {gap:14px; font-size:14px}
   .cw-leave {margin-left:0}
 }
 @media(max-width:760px){
@@ -141,7 +141,7 @@
   .cw-login-main:has(input[name=displayName]) form {margin-top:32px}
   .cw-poster {display:none}
   .cw-demo > header {min-height:68px}
-  .cw-demo ol {display:none}
+  .cw-demo > header ol {display:none}
   .cw-tutorial {grid-template-columns:1fr; gap:22px; padding:20px 0 40px; width:min(90%,530px)}
   .cw-board {grid-column:auto; grid-row:auto; border-radius:20px}
   .cw-sheet {padding:5%; margin:0; border-radius:12px}
@@ -193,13 +193,15 @@
 .cw-step-btn {display:flex; align-items:center; gap:9px; color:inherit; font:inherit; background:transparent; border:0; padding:0}
 .cw-step-btn:hover {color:#3d1fb3}
 .cw-tutorial-wide {grid-template-columns:36% 59%; row-gap:20px; align-items:center; padding-top:20px}
-.cw-tutorial-wide .cw-description {align-self:center}
+.cw-tutorial-wide .cw-description {align-self:center; min-width:0}
+.cw-tutorial-wide .cw-description h1 {font-size:clamp(28px,2.7vw,44px); overflow-wrap:break-word}
 .cw-tutorial-wide .cw-board {grid-row:auto; aspect-ratio:auto; min-height:460px; justify-content:flex-start; gap:16px; padding:24px}
 .cw-tutorial-wide .cw-actions {margin-top:22px; display:grid; gap:10px}
 .cw-feature-list {list-style:none; padding:0; margin:18px 0 0; display:grid; gap:11px}
-.cw-feature-list li {display:flex; gap:10px; align-items:flex-start; font-size:14.5px; color:#3d3752; line-height:1.4}
-.cw-feature-list li svg {color:var(--violet); flex:none; margin-top:2px}
-.cw-feature-list strong {color:var(--ink)}
+.cw-feature-list li {display:flex; gap:10px; align-items:flex-start; font-size:14.5px; color:#3d3752; line-height:1.45}
+.cw-feature-list li svg {color:var(--violet); flex:none; margin-top:3px}
+.cw-feature-list li span {flex:1; min-width:0; display:block}
+.cw-feature-list strong {color:var(--ink); font-weight:600}
 .cw-designs-compact {margin:18px 0 0}
 .cw-designs-compact button {min-height:52px; padding:6px 12px}
 .cw-designs-compact button span {font-size:15px}
@@ -276,12 +278,14 @@
 .cw-flow-card[data-tone=cloud] .cw-flow-head svg {color:var(--violet)}
 .cw-flow-card[data-tone=local] .cw-flow-head svg {color:#159466}
 .cw-flow-card p {font-size:13.5px; color:#5a5370}
-.cw-flow-card ul {margin:0; padding-left:18px; display:grid; gap:6px; font-size:13.5px; color:#312b45}
+.cw-flow-card ul {list-style:disc; margin:0; padding-left:18px; display:grid; gap:6px; font-size:13.5px; color:#312b45}
 .cw-flow-note {grid-column:1/-1; background:#ffffffcc; border:1px solid #d9d1ff; border-radius:12px; padding:12px 14px; font-size:13.5px; color:#362e52}
 .cw-flow-note code, .cw-flow-card code {background:#f2effd; color:#4b27c7; padding:1px 6px; border-radius:6px; font-size:.9em}
 
 /* Stage 3: Live Broadcast Sandbox */
-.cw-live-sandbox {width:min(92%, 1080px); gap:18px; display:grid}
+.cw-player.cw-live-sandbox,
+.cw-player.cw-live-sandbox:has(.cw-quiz),
+.cw-player.cw-live-sandbox:has(.cw-finish) {width:min(92%, 1080px); gap:18px; display:grid}
 .cw-live-head {display:flex; justify-content:space-between; align-items:flex-end; gap:16px; flex-wrap:wrap}
 .cw-kicker {display:block; color:var(--violet); font-size:14px; font-weight:600; margin-bottom:6px}
 .cw-live-head h1 {font-size:clamp(28px,2.8vw,40px)}
@@ -333,6 +337,7 @@
 .cw-nav-next:hover:not(:disabled) {background:#f4f1ff; color:var(--violet)}
 .cw-nav-next:disabled {opacity:.45}
 .cw-audience-lab {background:#faf9fe; border:1px solid var(--line); border-radius:18px; padding:18px; display:grid; gap:14px}
+.cw-audience-lab .cw-tabs {justify-self:center; align-self:center}
 .cw-rating-lab, .cw-words-lab {display:grid; gap:12px; text-align:center}
 .cw-rating-lab h2, .cw-words-lab h2 {font-size:19px; font-weight:600}
 .cw-rating-buttons {display:flex; justify-content:center; gap:10px}
@@ -353,7 +358,7 @@
 .cw-word-chips button {padding:6px 12px; border-radius:999px; background:white; border:1px solid var(--line); font-size:13px; color:#4b4462}
 .cw-word-chips button:hover {border-color:var(--violet); color:var(--violet)}
 .cw-finish-ready {border-top:1px solid var(--line); border-bottom:0; padding-top:20px; padding-bottom:10px; margin:8px 0 0}
-.cw-finish-actions {display:flex; gap:10px; flex-wrap:wrap; align-items:center}
+.cw-finish-actions {display:flex; gap:10px; flex-wrap:nowrap; align-items:center; flex:none}
 .cw-secondary {
   display:inline-flex; align-items:center; justify-content:center; min-height:52px; padding:12px 20px;
   border-radius:14px; border:1px solid #d9d5e6; background:white; color:var(--ink); font-weight:500;
@@ -363,6 +368,7 @@
 .cw-live-sandbox .cw-controls {margin-top:0}
 @media(max-width:960px){
   .cw-tutorial-wide {grid-template-columns:1fr}
+  .cw-tutorial-wide .cw-board {grid-column:auto; grid-row:auto; min-height:0}
   .cw-before-after {grid-template-columns:1fr}
   .cw-ba-arrow {justify-self:center; transform:rotate(90deg)}
   .cw-workflow-grid {grid-template-columns:1fr}
@@ -370,6 +376,6 @@
 @media(max-width:760px){
   .cw-tutorial-wide .cw-board {padding:16px}
   .cw-preset-row button[data-full-toggle] {margin-left:0}
-  .cw-finish-actions {flex-direction:column; width:100%}
+  .cw-finish-actions {flex-direction:column; flex-wrap:wrap; width:100%}
   .cw-finish-actions button {width:100%}
 }
