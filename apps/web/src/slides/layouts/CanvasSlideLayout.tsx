@@ -208,7 +208,7 @@ export function CanvasSlideLayout({
         }
       }}
       className="relative w-full h-full overflow-hidden flex-1"
-      style={{ backgroundColor: backgroundColor || undefined }}
+      style={{ background: backgroundColor || undefined }}
     >
       {resolvedShowBg && resolvedBgMode === "image" && backgroundImageUrl && (
         <StyledMedia
@@ -285,7 +285,7 @@ export function CanvasSlideLayout({
               width: el.w,
               height: el.h,
               zIndex: el.zIndex ?? 1,
-              backgroundColor: st.backgroundColor || undefined,
+              background: st.backgroundColor || undefined,
               borderColor: st.borderColor || undefined,
               borderWidth: st.borderWidth ? `${st.borderWidth}px` : undefined,
               borderStyle: st.borderWidth ? "solid" : undefined,
@@ -403,7 +403,12 @@ export function CanvasSlideLayout({
                         key={rIdx}
                         className={rIdx === 0 ? "font-bold" : ""}
                         style={{
-                          backgroundColor: rIdx === 0 ? "rgba(255,255,255,0.08)" : undefined
+                          backgroundColor:
+                            rIdx === 0
+                              ? st.color && /^#([0-5]|6[0-9a-f])/i.test(st.color)
+                                ? "rgba(91,54,223,0.06)"
+                                : "rgba(255,255,255,0.08)"
+                              : undefined
                         }}
                       >
                         {row.map((cell, cIdx) => (

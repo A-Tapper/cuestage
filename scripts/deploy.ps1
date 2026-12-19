@@ -93,6 +93,12 @@ try {
     }
   }
 
+  $serverTemplatesSrc = Join-Path $repoRoot "data\server-templates"
+  if (Test-Path $serverTemplatesSrc) {
+    New-Item -ItemType Directory -Path (Join-Path $stageDir "data") -Force | Out-Null
+    Copy-Item $serverTemplatesSrc (Join-Path $stageDir "data\server-templates") -Recurse -Force
+  }
+
   Write-Host "[2/4] Archiving production bundle..."
   & tar -czf $tarPath -C $stageDir .
   if ($LASTEXITCODE -ne 0) { throw "tar failed" }

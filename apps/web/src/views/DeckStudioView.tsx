@@ -80,7 +80,7 @@ import {
 } from "lucide-react";
 import { AiAssistModal } from "../components/AiAssistModal";
 import { convertSlideLayout } from "../utils/convertSlideLayout";
-import { ArchetypePickerModal } from "../components/ArchetypePickerModal";
+import { ArchetypePickerModal, type ServerSlideTemplate } from "../components/ArchetypePickerModal";
 import { BroadcastModal } from "../components/BroadcastModal";
 import { PptxImportModal } from "../components/PptxImportModal";
 import { SectionImportModal, type SectionImportPayload } from "../components/SectionImportModal";
@@ -165,6 +165,8 @@ export function DeckStudioView() {
 
   const [showPicker, setShowPicker] = useState(false);
   const [pickerMode, setPickerMode] = useState<"add" | "replace">("add");
+  const [pickerInitialCategory, setPickerInitialCategory] = useState<string | undefined>(undefined);
+  const [serverTemplates, setServerTemplates] = useState<ServerSlideTemplate[]>([]);
   const [pickerTargetProductId, setPickerTargetProductId] = useState<string | null | undefined>(
     undefined
   );
@@ -609,6 +611,20 @@ export function DeckStudioView() {
       window.removeEventListener("keydown", onGlobalKey);
     };
   }, [deckId, draft, saveStudioChanges, applyHistory, flashStatus]);
+
+  useEffect(() => {
+    if (!deckId) return;
+    let alive = true;
+    fetch("/api/studio/server-templates", { headers: authHeaders, cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : { templates: [] }))
+      .then((data: { templates?: ServerSlideTemplate[] }) => {
+        if (alive && Array.isArray(data.templates)) setServerTemplates(data.templates);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [deckId, authHeaders]);
 
   // Warn before closing tab with unsaved changes
   useEffect(() => {
@@ -2533,9 +2549,21 @@ export function DeckStudioView() {
                 <span>Начните с готового макета, импортируйте файл или попросите ИИ собрать слайды.</span>
               </div>
               <div className="le-quickstart-actions">
-                <button type="button" onClick={() => { setPickerMode("add"); openPickerFor(undefined); }}>
+                <button type="button" onClick={() => { setPickerMode("add"); setPickerInitialCategory(undefined); openPickerFor(undefined); }}>
                   <LayoutTemplate size={14} /> Из шаблона
                 </button>
+                {serverTemplates.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPickerMode("add");
+                      setPickerInitialCategory("Коллекция сервера");
+                      openPickerFor(undefined);
+                    }}
+                  >
+                    <Palette size={14} /> Шаблоны сервера ({serverTemplates.length})
+                  </button>
+                )}
                 <button type="button" onClick={() => { setPptxTargetSection("__new__"); setShowPptxModal(true); }}>
                   <FileUp size={14} /> PPTX / PDF
                 </button>
@@ -2728,10 +2756,86 @@ export function DeckStudioView() {
       <ArchetypePickerModal
         open={showPicker}
         mode={pickerMode}
+        initialCategory={pickerInitialCategory}
         currentLayout={selectedSlide?.layout}
+        serverTemplates={serverTemplates}
+        onPickServerTemplate={(tpl) => {
+          const cloned = structuredClone(tpl.slide);
+          const suffix = Math.random().toString(36).slice(2, 7);
+          cloned.data.elements = cloned.data.elements.map((el, i) => ({
+            ...el,
+            id: `${el.id}-${suffix}-${i}`
+          }));
+
+          if (pickerMode === "replace" && selectedSlide) {
+            const curData = selectedSlide.data as unknown as Record<string, unknown>;
+            const prevHeadline =
+              (typeof curData.headline === "string" && curData.headline.trim()) ||
+              (typeof curData.milestone === "string" && curData.milestone.trim()) ||
+              (typeof curData.quote === "string" && curData.quote.trim()) ||
+              "";
+            if (prevHeadline) {
+              const titleEl = [...cloned.data.elements]
+                .filter((el) => el.type === "text" && (el.style?.fontSize ?? 0) >= 34)
+                .sort((a, b) => (b.style?.fontSize ?? 0) - (a.style?.fontSize ?? 0))[0];
+              if (titleEl) {
+                titleEl.content = prevHeadline;
+                cloned.data.headline = prevHeadline;
+              }
+            }
+            const nextSlide: Slide = {
+              ...cloned,
+              id: selectedSlide.id,
+              productId: selectedSlide.productId,
+              speakerNotes: selectedSlide.speakerNotes
+            };
+            pushHistory(`slide:${selectedSlide.id}:tpl`);
+            setDraft((prev) => {
+              if (!prev) return prev;
+              const next: PublicPresentationConfig = {
+                ...prev,
+                slides: prev.slides.map((s) => (s.id === selectedSlide.id ? nextSlide : s))
+              };
+              draftRef.current = next;
+              return next;
+            });
+            queueSlidePatch(nextSlide);
+            setShowPicker(false);
+            setPickerMode("add");
+            setPickerInitialCategory(undefined);
+            flashStatus(`Применён шаблон «${tpl.name}»`);
+            return;
+          }
+
+          const targetProductId =
+            pickerTargetProductId !== undefined ? pickerTargetProductId : (selectedSlide?.productId ?? null);
+          const newSlide: Slide = {
+            ...cloned,
+            id: `slide-tpl-${suffix}`,
+            productId: targetProductId
+          };
+          pushHistory("slide:add-tpl");
+          setDraft((prev) => {
+            if (!prev) return prev;
+            const insertAt = selectedSlide ? prev.slides.findIndex((s) => s.id === selectedSlide.id) + 1 : prev.slides.length;
+            const slides = [...prev.slides];
+            slides.splice(Math.max(0, insertAt), 0, newSlide);
+            const next = { ...prev, slides };
+            draftRef.current = next;
+            return next;
+          });
+          setDirtySlideIds((prev) => new Set([...prev, newSlide.id]));
+          setStructureDirty(true);
+          setSelectedSlideId(newSlide.id);
+          setShowPicker(false);
+          setPickerMode("add");
+          setPickerInitialCategory(undefined);
+          flashStatus(`Добавлен шаблон «${tpl.name}»`);
+        }}
         onClose={() => {
           setShowPicker(false);
           setPickerMode("add");
+          setPickerInitialCategory(undefined);
         }}
         onPick={(layout, kind) => {
           if (pickerMode === "replace" && selectedSlide) {

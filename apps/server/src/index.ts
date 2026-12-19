@@ -65,6 +65,10 @@ import { registerTeamAccess, teamRequestOrigin } from "./team/routes.js";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_DB_PATH = path.resolve(__dirname, "../../../data/presentation.sqlite");
 const DEFAULT_UPLOADS_DIR = path.resolve(__dirname, "../../../data/uploads");
+const DEFAULT_SERVER_TEMPLATES_PATH = path.resolve(
+  __dirname,
+  "../../../data/server-templates/templates.json"
+);
 const TEAM_ARCHIVE_DIR = path.resolve(__dirname, "../../../data");
 const WEB_DIST_DIR = process.env.CUESTAGE_WEB_DIR || path.resolve(__dirname, "../../web/dist");
 
@@ -517,6 +521,23 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     const caps = await detectExactCapabilities();
     const defaultAiRouterUrl = getDefaultLlmRouterUrl() || undefined;
     return { ...caps, defaultAiRouterUrl };
+  });
+
+  app.get("/api/studio/server-templates", async (req, reply) => {
+    if (teamMode && !req.teamUser) {
+      return reply.code(401).send({ error: "Требуется вход" });
+    }
+    reply.header("Cache-Control", "private, no-cache");
+    const filePath = process.env.CUESTAGE_SERVER_TEMPLATES_PATH || DEFAULT_SERVER_TEMPLATES_PATH;
+    if (!fs.existsSync(filePath)) {
+      return { templates: [] };
+    }
+    try {
+      const raw = JSON.parse(fs.readFileSync(filePath, "utf8")) as { templates?: unknown };
+      return { templates: Array.isArray(raw.templates) ? raw.templates : [] };
+    } catch {
+      return { templates: [] };
+    }
   });
 
   app.get("/api/studio/design-guide", async (req) => {

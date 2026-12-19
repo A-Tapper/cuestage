@@ -1,13 +1,35 @@
-import { useMemo, useState } from "react";
-import { SLIDE_ARCHETYPES, createDefaultSlide, type DesignId, type SlideLayout } from "@annual/shared";
+import { useEffect, useMemo, useState } from "react";
+import {
+  SLIDE_ARCHETYPES,
+  createDefaultSlide,
+  type DesignId,
+  type PresentationSnapshot,
+  type PublicPresentationConfig,
+  type Slide,
+  type SlideLayout
+} from "@annual/shared";
 import { Search } from "lucide-react";
+import { StageCanvas } from "../design-system/StageCanvas";
+import { SlideRenderer } from "../slides/SlideRenderer";
 import { HandoffSlide, usesHandoff } from "../handoff/HandoffSlide";
 import { EditorDialog } from "../local/EditorDialog";
+
+export interface ServerSlideTemplate {
+  id: string;
+  name: string;
+  category: string;
+  source: string;
+  description: string;
+  slide: Extract<Slide, { layout: "canvas" }>;
+}
 
 interface ArchetypePickerModalProps {
   open: boolean;
   onClose: () => void;
   onPick: (layout: SlideLayout, kind?: "poll" | "quiz" | "quiz-results") => void;
+  serverTemplates?: ServerSlideTemplate[];
+  onPickServerTemplate?: (template: ServerSlideTemplate) => void;
+  initialCategory?: string;
   design?: DesignId;
   mode?: "add" | "replace";
   currentLayout?: SlideLayout;
@@ -22,12 +44,65 @@ const POPULAR_KEYS = new Set([
   "interactive:quiz"
 ]);
 
+const SERVER_TAB = "Коллекция сервера";
+
 const templates = SLIDE_ARCHETYPES.map((t) => ({
   ...t,
   sample: createDefaultSlide(null, t.layout, t.kind).slide
 }));
 
-const categories = ["Популярные", "Все", ...new Set(templates.map((t) => t.category))];
+const baseCategories = ["Популярные", "Все", ...new Set(templates.map((t) => t.category))];
+
+function ServerTemplatePreview({ slide }: { slide: Extract<Slide, { layout: "canvas" }> }) {
+  const miniDeck = useMemo<PublicPresentationConfig>(
+    () => ({
+      title: "",
+      subtitle: "",
+      year: 2026,
+      stageKey: "",
+      curtain: { badge: "", title: "", subtitle: "", effect: "spotlights" },
+      speakers: [],
+      products: [],
+      slides: [slide],
+      polls: {},
+      quizzes: {}
+    }),
+    [slide]
+  );
+  const miniSnapshot = useMemo<PresentationSnapshot>(
+    () => ({
+      activeDeckId: "preview",
+      currentSlideIndex: 0,
+      currentStepIndex: 0,
+      curtainOpen: true,
+      curtainEffect: "spotlights",
+      floorMode: "open",
+      manualSpeakerId: null,
+      activeSpeakerIds: [],
+      connectedSpeakers: [],
+      audienceCount: 0,
+      updatedAt: 0,
+      interactive: {
+        activePollId: null,
+        polls: {},
+        activeQuizId: null,
+        quizzes: {},
+        leaderboard: [],
+        qa: [],
+        featuredQaId: null,
+        reactionsEnabled: false
+      }
+    }),
+    []
+  );
+  return (
+    <div className="le-srv-preview" aria-hidden="true" inert>
+      <StageCanvas deck={miniDeck} snapshot={miniSnapshot} overrideSlide={slide} overrideStepIndex={0} enableCurtain={false}>
+        <SlideRenderer deck={miniDeck} snapshot={miniSnapshot} overrideSlide={slide} overrideStepIndex={0} animate={false} />
+      </StageCanvas>
+    </div>
+  );
+}
 
 function LayoutWireframe({ layout, kind }: { layout: SlideLayout; kind?: "poll" | "quiz" | "quiz-results" }) {
   return (
@@ -162,15 +237,49 @@ export function ArchetypePickerModal({
   open,
   onClose,
   onPick,
+  serverTemplates = [],
+  onPickServerTemplate,
+  initialCategory,
   design,
   mode = "add",
   currentLayout
 }: ArchetypePickerModalProps) {
-  const [category, setCategory] = useState("Популярные");
+  const hasServer = serverTemplates.length > 0 && Boolean(onPickServerTemplate);
+  const categories = useMemo(
+    () => (hasServer ? [baseCategories[0], SERVER_TAB, ...baseCategories.slice(1)] : baseCategories),
+    [hasServer]
+  );
+  const [category, setCategory] = useState(initialCategory || "Популярные");
   const [query, setQuery] = useState("");
 
+  useEffect(() => {
+    if (!open) return;
+    if (initialCategory && (initialCategory !== SERVER_TAB || hasServer)) {
+      setCategory(initialCategory);
+    } else if (category === SERVER_TAB && !hasServer) {
+      setCategory("Популярные");
+    }
+    setQuery("");
+  }, [open, initialCategory, hasServer]);
+
+  const q = query.trim().toLowerCase();
+
+  const filteredServer = useMemo(() => {
+    if (!hasServer) return [];
+    if (!q && category !== SERVER_TAB) return [];
+    return serverTemplates.filter((t) => {
+      if (!q) return true;
+      return (
+        t.name.toLowerCase().includes(q) ||
+        t.description.toLowerCase().includes(q) ||
+        t.category.toLowerCase().includes(q) ||
+        t.source.toLowerCase().includes(q)
+      );
+    });
+  }, [hasServer, serverTemplates, category, q]);
+
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    if (!q && category === SERVER_TAB) return [];
     return templates.filter((t) => {
       const catMatch = q
         ? true
@@ -187,7 +296,7 @@ export function ArchetypePickerModal({
         t.category.toLowerCase().includes(q)
       );
     });
-  }, [category, query]);
+  }, [category, q]);
 
   if (!open) return null;
 
@@ -198,9 +307,11 @@ export function ArchetypePickerModal({
       wide
       footer={
         <p className="le-hint">
-          {mode === "replace"
-            ? "Заголовок, подпись и пункты текущего слайда перенесутся в новый макет автоматически."
-            : "В примерах показаны учебные данные. Замените их своими."}
+          {category === SERVER_TAB
+            ? "Серверные шаблоны полностью редактируемые — кликните дважды по любому тексту на холсте."
+            : mode === "replace"
+              ? "Заголовок, подпись и пункты текущего слайда перенесутся в новый макет автоматически."
+              : "В примерах показаны учебные данные. Замените их своими."}
         </p>
       }
     >
@@ -210,13 +321,13 @@ export function ArchetypePickerModal({
             <button
               key={c}
               type="button"
-              aria-pressed={!query.trim() && category === c}
+              aria-pressed={!q && category === c}
               onClick={() => {
                 setQuery("");
                 setCategory(c);
               }}
             >
-              {c}
+              {c === SERVER_TAB ? `${SERVER_TAB} (${serverTemplates.length})` : c}
             </button>
           ))}
         </div>
@@ -231,12 +342,29 @@ export function ArchetypePickerModal({
           />
         </label>
       </div>
-      {filtered.length === 0 ? (
+      {filtered.length === 0 && filteredServer.length === 0 ? (
         <p className="le-hint" style={{ padding: "24px 0", textAlign: "center" }}>
           По запросу «{query}» макетов не найдено.
         </p>
       ) : (
         <div className="le-picker">
+          {filteredServer.map((tpl) => (
+            <button
+              key={tpl.id}
+              type="button"
+              onClick={() => onPickServerTemplate?.(tpl)}
+              aria-label={tpl.name}
+            >
+              <div className="le-sample" aria-hidden="true">
+                <ServerTemplatePreview slide={tpl.slide} />
+              </div>
+              <strong>
+                {tpl.name}
+                <span className="le-source-badge">{tpl.category}</span>
+              </strong>
+              <small>{tpl.description}</small>
+            </button>
+          ))}
           {filtered.map(({ sample, layout, kind, label, description }) => {
             const isCurrent = mode === "replace" && currentLayout === layout;
             return (
