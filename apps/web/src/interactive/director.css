@@ -41,8 +41,19 @@
 .dc-main {gap:16px}
 .dc-monitor {flex:1; align-items:center; justify-content:center; gap:12px; container-type:size}
 .dc-monitor>.dc-row,.dc-screen,.dc-controls {width:min(100%,calc((100cqh - 108px) * 16 / 9))}
-.dc-caption {min-height:36px}
+.dc-caption {min-height:36px; gap:10px; flex-wrap:wrap}
 .dc-caption strong {font-weight:500; font-size:15px; color:var(--muted); margin-right:auto}
+.dc-stage-tools {
+  display:inline-flex; align-items:center; flex-wrap:wrap; gap:3px; padding:3px;
+  border-radius:12px; background:#f2f0f8; border:1px solid var(--line);
+}
+.dc-stage-tools .dc-btn {
+  padding:5px 10px; font-size:13px; min-height:30px; border:0; border-radius:9px;
+  background:transparent; box-shadow:none; color:#4b4462;
+}
+.dc-stage-tools .dc-btn:hover {background:white; color:var(--violet)}
+.dc-stage-tools .dc-btn[aria-pressed=true] {background:white; color:var(--violet); box-shadow:0 1px 3px #28134418}
+.dc-stage-tools .dc-btn svg {width:15px; height:15px}
 .dc-caption .dc-btn {padding:7px 12px; font-size:13px; min-height:36px}
 .dc-caption .dc-btn svg {width:16px}
 .dc-screen {border-radius:18px; overflow:hidden; box-shadow:0 1px 3px #28134412,0 10px 30px #28134409; outline:1px solid #30235112; background:white; flex:none}

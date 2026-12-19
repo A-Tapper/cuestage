@@ -159,6 +159,9 @@ export function SlideEditorPanel({
   onChangeQuiz
 }: SlideEditorPanelProps) {
   const [openBentoMedia, setOpenBentoMedia] = useState<Record<number, boolean>>({});
+  const [activeTab, setActiveTab] = useState<"content" | "appearance" | "notes">("content");
+  const hasAppearanceOverride = Boolean(slide.themeOverride || slide.bgStyle || slide.accentOverride);
+  const hasSpeakerNotes = Boolean(slide.speakerNotes.trim());
   const warnings = getSlideGuardrailWarnings(slide);
   const original = activeOriginal(slide);
   const uploadOriginalSlotImage = async (file: File): Promise<string> => {
@@ -191,87 +194,146 @@ export function SlideEditorPanel({
         </div>
       )}
 
-      <div className="grid grid-cols-1 md:grid-cols-12 gap-5">
-        <div className="md:col-span-7 space-y-3.5">
-          <div className="space-y-2.5 pb-2 border-b border-white/10">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-semibold uppercase tracking-wider text-amber-300">
-                {SLIDE_ARCHETYPES.find(a=>a.layout===slide.layout && (slide.layout!=="interactive" || slide.data.interactiveType===a.kind))?.label || "Содержимое слайда"}
-              </span>
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-white/10">
+        <span className="text-xs font-semibold uppercase tracking-wider text-amber-300">
+          {SLIDE_ARCHETYPES.find(a=>a.layout===slide.layout && (slide.layout!=="interactive" || slide.data.interactiveType===a.kind))?.label || "Содержимое слайда"}
+        </span>
+        <div className="le-editor-tabs" role="tablist" aria-label="Разделы редактора слайда">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "content"}
+            onClick={() => setActiveTab("content")}
+          >
+            Контент
+          </button>
+          <button
+            type="button"
+            role="tab"
+            data-appearance-tab
+            aria-selected={activeTab === "appearance"}
+            onClick={() => setActiveTab("appearance")}
+          >
+            Оформление
+            {hasAppearanceOverride && <i aria-hidden="true" />}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "notes"}
+            onClick={() => setActiveTab("notes")}
+          >
+            Суфлёр
+            {hasSpeakerNotes && <i aria-hidden="true" />}
+          </button>
+        </div>
+      </div>
 
-              <div className="flex flex-wrap items-center gap-2">
-                <select
-                  title="Тема слайда"
-                  value={slide.themeOverride || ""}
-                  onChange={(e) => {
-                    const val = e.target.value as ThemeId | "";
-                    onChangeSlide((s) => ({ ...s, themeOverride: val || undefined }));
-                  }}
-                  className="rounded-lg bg-white/5 border border-white/15 px-2.5 py-1 text-[11px] text-white"
-                >
-                  <option value="" className="bg-[#0B1121]">Тема: как у раздела</option>
-                  {MOOD_THEME_LIST.map((t) => (
-                    <option key={t.id} value={t.id} className="bg-[#0B1121]">
-                      {t.name} ({t.polarity === "light" ? "Светлая" : "Тёмная"})
-                    </option>
-                  ))}
-                </select>
-
-                <select
-                  title="Фон слайда"
-                  value={slide.bgStyle || ""}
-                  onChange={(e) => {
-                    const val = e.target.value as BgStyle | "";
-                    onChangeSlide((s) => ({ ...s, bgStyle: val || undefined }));
-                  }}
-                  className="rounded-lg bg-white/5 border border-white/15 px-2.5 py-1 text-[11px] text-white"
-                >
-                  <option value="" className="bg-[#0B1121]">Фон: как у раздела</option>
-                  {BG_STYLE_OPTIONS.map((b) => (
-                    <option key={b.id} value={b.id} className="bg-[#0B1121]">
-                      Фон: {b.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[11px] text-slate-400">Акцент слайда:</span>
-              <div className="flex items-center gap-1">
-                {QUICK_ACCENT_COLORS.slice(0, 8).map((hex) => (
-                  <button
-                    key={hex}
-                    type="button"
-                    title={hex}
-                    onClick={() => onChangeSlide((s) => ({ ...s, accentOverride: hex }))}
-                    className={`w-4 h-4 rounded-full border transition ${
-                      slide.accentOverride?.toLowerCase() === hex.toLowerCase()
-                        ? "border-white scale-110 ring-1 ring-white/60"
-                        : "border-white/25 hover:scale-110"
-                    }`}
-                    style={{ backgroundColor: hex }}
-                  />
+      {activeTab === "appearance" && (
+        <div className="space-y-4 py-1" role="tabpanel" aria-label="Оформление слайда">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <label className="space-y-1 block">
+              <span className="text-xs text-slate-300">Тема слайда</span>
+              <select
+                title="Тема слайда"
+                value={slide.themeOverride || ""}
+                onChange={(e) => {
+                  const val = e.target.value as ThemeId | "";
+                  onChangeSlide((s) => ({ ...s, themeOverride: val || undefined }));
+                }}
+                className="w-full rounded-lg bg-white/5 border border-white/15 px-3 py-2 text-xs text-white"
+              >
+                <option value="" className="bg-[#0B1121]">Тема: как у раздела</option>
+                {MOOD_THEME_LIST.map((t) => (
+                  <option key={t.id} value={t.id} className="bg-[#0B1121]">
+                    {t.name} ({t.polarity === "light" ? "Светлая" : "Тёмная"})
+                  </option>
                 ))}
-              </div>
-              <input
-                type="color"
-                title="Произвольный цвет акцента слайда"
-                value={slide.accentOverride || "#F59E0B"}
-                onChange={(e) => onChangeSlide((s) => ({ ...s, accentOverride: e.target.value }))}
-                className="w-6 h-5 rounded bg-transparent border border-white/20 cursor-pointer p-0"
-              />
-              {slide.accentOverride && (
-                <button
-                  type="button"
-                  onClick={() => onChangeSlide((s) => ({ ...s, accentOverride: undefined }))}
-                  className="text-[10px] text-slate-400 hover:text-white underline"
-                >
-                  Сбросить
-                </button>
-              )}
-            </div>
+              </select>
+            </label>
+
+            <label className="space-y-1 block">
+              <span className="text-xs text-slate-300">Фон слайда</span>
+              <select
+                title="Фон слайда"
+                value={slide.bgStyle || ""}
+                onChange={(e) => {
+                  const val = e.target.value as BgStyle | "";
+                  onChangeSlide((s) => ({ ...s, bgStyle: val || undefined }));
+                }}
+                className="w-full rounded-lg bg-white/5 border border-white/15 px-3 py-2 text-xs text-white"
+              >
+                <option value="" className="bg-[#0B1121]">Фон: как у раздела</option>
+                {BG_STYLE_OPTIONS.map((b) => (
+                  <option key={b.id} value={b.id} className="bg-[#0B1121]">
+                    Фон: {b.label}
+                  </option>
+                ))}
+              </select>
+            </label>
           </div>
+
+          <div className="flex flex-wrap items-center gap-2.5 pt-2 border-t border-white/10">
+            <span className="text-xs text-slate-400">Акцент слайда:</span>
+            <div className="flex items-center gap-1.5">
+              {QUICK_ACCENT_COLORS.slice(0, 8).map((hex) => (
+                <button
+                  key={hex}
+                  type="button"
+                  title={hex}
+                  onClick={() => onChangeSlide((s) => ({ ...s, accentOverride: hex }))}
+                  className={`w-5 h-5 rounded-full border transition ${
+                    slide.accentOverride?.toLowerCase() === hex.toLowerCase()
+                      ? "border-white scale-110 ring-2 ring-white/60"
+                      : "border-white/25 hover:scale-110"
+                  }`}
+                  style={{ backgroundColor: hex }}
+                />
+              ))}
+            </div>
+            <input
+              type="color"
+              title="Произвольный цвет акцента слайда"
+              value={slide.accentOverride || "#F59E0B"}
+              onChange={(e) => onChangeSlide((s) => ({ ...s, accentOverride: e.target.value }))}
+              className="w-7 h-6 rounded bg-transparent border border-white/20 cursor-pointer p-0"
+            />
+            {slide.accentOverride && (
+              <button
+                type="button"
+                onClick={() => onChangeSlide((s) => ({ ...s, accentOverride: undefined }))}
+                className="text-xs text-slate-400 hover:text-white underline"
+              >
+                Сбросить
+              </button>
+            )}
+          </div>
+          <p className="text-[11px] text-slate-400">
+            Эти настройки переопределяют оформление только для текущего слайда. Чтобы изменить стиль всего раздела или презентации, нажмите кнопку «Стиль» вверху.
+          </p>
+        </div>
+      )}
+
+      {activeTab === "notes" && (
+        <div className="space-y-2.5 py-1" role="tabpanel" aria-label="Заметки спикера">
+          <label className="text-xs font-semibold text-amber-300 block">
+            Заметки спикера (суфлёр)
+          </label>
+          <textarea
+            rows={8}
+            value={slide.speakerNotes}
+            onChange={(e) => onChangeSlide((s) => ({ ...s, speakerNotes: e.target.value }))}
+            placeholder="Подсказки, которые увидите только вы в пульте во время эфира..."
+            className="w-full rounded-xl bg-white/5 border border-white/15 px-3.5 py-2.5 text-sm text-slate-100 leading-relaxed focus:outline-none focus:border-amber-400"
+          />
+          <p className="text-[11px] text-slate-400 leading-relaxed">
+            Используйте «Шаги предпросмотра» под экраном выше, чтобы проверить прожектор, наезд камеры (Zoom/Pan) и переключение «Было ↔ Стало».
+          </p>
+        </div>
+      )}
+
+      <div hidden={activeTab !== "content"} role="tabpanel" aria-label="Контент слайда">
+        <div className="space-y-3.5">
 
           {slide.layout === "anchor" && (
             <>
@@ -846,7 +908,7 @@ export function SlideEditorPanel({
                 <div className="p-2.5 rounded-xl bg-white/[0.03] border border-white/10 space-y-2">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-300">
-                      Элементы на экране
+                      Режим экрана
                     </span>
                     <ScreenElementToggle
                       toggleKey="fullBleed"
@@ -866,44 +928,49 @@ export function SlideEditorPanel({
                       }}
                     />
                   </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    <ScreenElementToggle
-                      toggleKey="showHeader"
-                      label="Шапка"
-                      active={showHeader}
-                      onClick={() => patchSandbox({ showHeader: !showHeader })}
-                    />
-                    <ScreenElementToggle
-                      toggleKey="showFooter"
-                      label="Прогресс"
-                      active={showFooter}
-                      onClick={() => patchSandbox({ showFooter: !showFooter })}
-                    />
-                    <ScreenElementToggle
-                      toggleKey="showFrame"
-                      label="Рамка"
-                      active={showFrame}
-                      onClick={() => patchSandbox({ showFrame: !showFrame })}
-                    />
-                    <ScreenElementToggle
-                      toggleKey="showHeadline"
-                      label="Заголовок"
-                      active={showHeadline}
-                      onClick={() => patchSandbox({ showHeadline: !showHeadline })}
-                    />
-                    <ScreenElementToggle
-                      toggleKey="showContent"
-                      label="Контент"
-                      active={showContent}
-                      onClick={() => patchSandbox({ showContent: !showContent })}
-                    />
-                    <ScreenElementToggle
-                      toggleKey="showCaption"
-                      label="Подпись"
-                      active={showCaption}
-                      onClick={() => patchSandbox({ showCaption: !showCaption })}
-                    />
-                  </div>
+                  <details className="le-screen-details">
+                    <summary>
+                      Элементы экрана ({[showHeader, showFooter, showFrame, showHeadline, showContent, showCaption].filter(Boolean).length} из 6 включено)
+                    </summary>
+                    <div className="flex flex-wrap gap-1.5">
+                      <ScreenElementToggle
+                        toggleKey="showHeader"
+                        label="Шапка"
+                        active={showHeader}
+                        onClick={() => patchSandbox({ showHeader: !showHeader })}
+                      />
+                      <ScreenElementToggle
+                        toggleKey="showFooter"
+                        label="Прогресс"
+                        active={showFooter}
+                        onClick={() => patchSandbox({ showFooter: !showFooter })}
+                      />
+                      <ScreenElementToggle
+                        toggleKey="showFrame"
+                        label="Рамка"
+                        active={showFrame}
+                        onClick={() => patchSandbox({ showFrame: !showFrame })}
+                      />
+                      <ScreenElementToggle
+                        toggleKey="showHeadline"
+                        label="Заголовок"
+                        active={showHeadline}
+                        onClick={() => patchSandbox({ showHeadline: !showHeadline })}
+                      />
+                      <ScreenElementToggle
+                        toggleKey="showContent"
+                        label="Контент"
+                        active={showContent}
+                        onClick={() => patchSandbox({ showContent: !showContent })}
+                      />
+                      <ScreenElementToggle
+                        toggleKey="showCaption"
+                        label="Подпись"
+                        active={showCaption}
+                        onClick={() => patchSandbox({ showCaption: !showCaption })}
+                      />
+                    </div>
+                  </details>
                 </div>
 
                 <div className="grid grid-cols-12 gap-2 items-end">
@@ -3229,7 +3296,7 @@ export function SlideEditorPanel({
                 <div className="p-2.5 rounded-xl bg-white/[0.03] border border-white/10 space-y-2">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-300">
-                      Элементы на экране
+                      Режим экрана
                     </span>
                     <ScreenElementToggle
                       toggleKey="fullBleed"
@@ -3246,32 +3313,37 @@ export function SlideEditorPanel({
                       }}
                     />
                   </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    <ScreenElementToggle
-                      toggleKey="showHeader"
-                      label="Шапка"
-                      active={showHeader}
-                      onClick={() => patchCanvas({ showHeader: !showHeader })}
-                    />
-                    <ScreenElementToggle
-                      toggleKey="showFooter"
-                      label="Прогресс"
-                      active={showFooter}
-                      onClick={() => patchCanvas({ showFooter: !showFooter })}
-                    />
-                    <ScreenElementToggle
-                      toggleKey="showBackground"
-                      label="Фон"
-                      active={showBackground}
-                      onClick={() => patchCanvas({ showBackground: !showBackground })}
-                    />
-                    <ScreenElementToggle
-                      toggleKey="showHeadline"
-                      label="Заголовок"
-                      active={showHeadline}
-                      onClick={() => patchCanvas({ showHeadline: !showHeadline })}
-                    />
-                  </div>
+                  <details className="le-screen-details">
+                    <summary>
+                      Элементы экрана ({[showHeader, showFooter, showBackground, showHeadline].filter(Boolean).length} из 4 включено)
+                    </summary>
+                    <div className="flex flex-wrap gap-1.5">
+                      <ScreenElementToggle
+                        toggleKey="showHeader"
+                        label="Шапка"
+                        active={showHeader}
+                        onClick={() => patchCanvas({ showHeader: !showHeader })}
+                      />
+                      <ScreenElementToggle
+                        toggleKey="showFooter"
+                        label="Прогресс"
+                        active={showFooter}
+                        onClick={() => patchCanvas({ showFooter: !showFooter })}
+                      />
+                      <ScreenElementToggle
+                        toggleKey="showBackground"
+                        label="Фон"
+                        active={showBackground}
+                        onClick={() => patchCanvas({ showBackground: !showBackground })}
+                      />
+                      <ScreenElementToggle
+                        toggleKey="showHeadline"
+                        label="Заголовок"
+                        active={showHeadline}
+                        onClick={() => patchCanvas({ showHeadline: !showHeadline })}
+                      />
+                    </div>
+                  </details>
                 </div>
 
                 <div className="grid grid-cols-12 gap-2 items-end">
@@ -3903,23 +3975,6 @@ export function SlideEditorPanel({
               </div>
             );
           })()}
-        </div>
-
-        {/* Right Column: Speaker Notes */}
-        <div className="md:col-span-5 space-y-2.5">
-          <label className="text-xs font-semibold uppercase tracking-wider text-amber-300 block">
-            Заметки спикера (суфлёр)
-          </label>
-          <textarea
-            rows={8}
-            value={slide.speakerNotes}
-            onChange={(e) => onChangeSlide((s) => ({ ...s, speakerNotes: e.target.value }))}
-            placeholder="Подсказки, которые увидите только вы в пульте во время эфира..."
-            className="w-full rounded-xl bg-white/5 border border-white/15 px-3.5 py-2.5 text-xs text-slate-100 leading-relaxed focus:outline-none focus:border-amber-400"
-          />
-          <p className="text-[11px] text-slate-400 leading-relaxed">
-            Используйте «Шаги предпросмотра» под экраном выше, чтобы проверить прожектор, наезд камеры (Zoom/Pan) и переключение «Было ↔ Стало».
-          </p>
         </div>
       </div>
     </div>

@@ -31,13 +31,20 @@ export function ExportButton({
   studio = false,
   deckId,
   authHeaders,
+  externalOpen,
+  onExternalClose,
+  hideTrigger = false,
 }: {
   getDeck: () => PublicPresentationConfig;
   studio?: boolean;
   deckId?: string;
   authHeaders?: Record<string, string>;
+  externalOpen?: boolean;
+  onExternalClose?: () => void;
+  hideTrigger?: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  const isOpen = externalOpen !== undefined ? externalOpen : open;
   const [format, setFormat] = useState<ExportFormat | "package">("html");
   const [editable, setEditable] = useState(true);
   const [steps, setSteps] = useState(false);
@@ -60,6 +67,7 @@ export function ExportButton({
     setOpen(false);
     setError("");
     setDone("");
+    onExternalClose?.();
   };
   async function save() {
     setError("");
@@ -95,16 +103,18 @@ export function ExportButton({
   }
   return (
     <>
-      <button
-        className={studio ? "le-studio-button" : "le-button le-export"}
-        aria-label="Экспорт"
-        title="Экспорт"
-        onClick={() => setOpen(true)}
-      >
-        <Download />
-        <span>Экспорт</span>
-      </button>
-      {open && (
+      {!hideTrigger && (
+        <button
+          className={studio ? "le-studio-button" : "le-button le-export"}
+          aria-label="Экспорт"
+          title="Экспорт"
+          onClick={() => setOpen(true)}
+        >
+          <Download />
+          <span>Экспорт</span>
+        </button>
+      )}
+      {isOpen && (
         <EditorDialog
           title="Экспорт презентации"
           close={close}

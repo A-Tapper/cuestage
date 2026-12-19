@@ -1,8 +1,9 @@
+import { DESIGN_PACKS, toStudioDeck, type DeckSummary, type DesignId } from "@annual/shared";
 import { readOriginals, replaceOriginals } from "../handoff/originals";
-import type { DesignId } from "@annual/shared";
 import { lazy, Suspense, useCallback, useEffect, useState, useRef } from "react";
 import { Navigate, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { api, defaults, message, TeamContext, type Session, type TeamUser, type Catalog } from "./api";
+import { demo } from "../local/project";
 const Welcome = lazy(() => import("./Welcome").then((m) => ({ default: m.Welcome })));
 
 export function TeamGate() {
@@ -100,8 +101,28 @@ export function TeamGate() {
             bootstrap={bootstrap}
             onUser={updateUser}
             replay={replay}
-            onFinish={(style,unavailable) => navigate(style ? "/local?design=" + style : "/",
-              {replace:true, state:unavailable ? {unavailable:true} : null})}
+            onFinish={async (style, unavailable, mode) => {
+              if (mode === "studio" && style) {
+                try {
+                  const chosen = style === "classic" ? undefined : style;
+                  const packName = DESIGN_PACKS.find((p) => p.id === chosen)?.name || "Пример";
+                  const config = toStudioDeck({ ...demo, title: "Пример · " + packName, design: chosen }, true);
+                  const res = await api<{ ok: boolean; deck: DeckSummary }>("/api/studio/decks/import-json", "POST", {
+                    config,
+                    isPublic: false
+                  });
+                  navigate("/studio/" + encodeURIComponent(res.deck.id), {
+                    replace: true,
+                    state: unavailable ? { unavailable: true } : null
+                  });
+                  return;
+                } catch {
+                  navigate("/", { replace: true, state: unavailable ? { unavailable: true } : null });
+                  return;
+                }
+              }
+              navigate("/", { replace: true, state: unavailable ? { unavailable: true } : null });
+            }}
           />
         ) : denied ? (
           <Navigate to="/" replace />

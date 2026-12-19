@@ -52,9 +52,11 @@ import {
   FolderPlus,
   Globe,
   GripVertical,
+  HelpCircle,
   Lock,
   LogOut,
   Monitor,
+  MoreHorizontal,
   Palette,
   Play,
   Plus,
@@ -165,6 +167,12 @@ export function DeckStudioView() {
   const [showSectionImportModal, setShowSectionImportModal] = useState(false);
   const [sectionImportTarget, setSectionImportTarget] = useState<string>("__new__");
   const [showAiModal, setShowAiModal] = useState(false);
+  const [showMoreMenu, setShowMoreMenu] = useState(false);
+  const [showImportMenu, setShowImportMenu] = useState(false);
+  const [showExportModal, setShowExportModal] = useState(false);
+  const moreMenuRef = useRef<HTMLDivElement>(null);
+  const importMenuRef = useRef<HTMLDivElement>(null);
+  const packageInputRef = useRef<HTMLInputElement>(null);
   const [rehearsing, setRehearsing] = useState(false);
   const [rehearsalStep, setRehearsalStep] = useState(0);
   const [autosaveEnabled, setAutosaveEnabled] = useState(() => {
@@ -286,6 +294,31 @@ export function DeckStudioView() {
       if(request===latestList.current)setListError(e instanceof Error ? e.message : "Не удалось загрузить презентации.");
     }finally{ if(request===latestList.current)setListLoading(false); }
   },[userLogin,authHeaders]);
+  useEffect(() => {
+    if (!showMoreMenu && !showImportMenu) return;
+    const onDown = (e: MouseEvent) => {
+      const target = e.target as Node | null;
+      if (showMoreMenu && moreMenuRef.current && target && !moreMenuRef.current.contains(target)) {
+        setShowMoreMenu(false);
+      }
+      if (showImportMenu && importMenuRef.current && target && !importMenuRef.current.contains(target)) {
+        setShowImportMenu(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setShowMoreMenu(false);
+        setShowImportMenu(false);
+      }
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [showMoreMenu, showImportMenu]);
+
   useEffect(()=>{
     if (!userLogin || deckId)return;
     void fetchDecksList();
@@ -1255,6 +1288,29 @@ export function DeckStudioView() {
           )}
         </div>
         <div className="le-studio-actions" inert={saving} data-history={historyVersion}>
+          <div className="le-studio-undo-group inline-flex items-center rounded-lg bg-white/5 border border-white/15 overflow-hidden">
+            <button
+              type="button"
+              disabled={saving || historyRef.current.past.length === 0}
+              onClick={() => applyHistory("undo")}
+              title="Отменить (Ctrl+Z)"
+              aria-label="Отменить (Ctrl+Z)"
+              className="p-1.5 text-slate-200 hover:bg-white/10 disabled:opacity-30"
+            >
+              <Undo2 className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              disabled={saving || historyRef.current.future.length === 0}
+              onClick={() => applyHistory("redo")}
+              title="Повторить (Ctrl+Shift+Z)"
+              aria-label="Повторить (Ctrl+Shift+Z)"
+              className="p-1.5 text-slate-200 hover:bg-white/10 disabled:opacity-30 border-l border-white/10"
+            >
+              <Redo2 className="w-4 h-4" />
+            </button>
+          </div>
+
           <StudioStyleButton
             slides={draft.slides}
             index={selectedSlideIdx}
@@ -1297,109 +1353,172 @@ export function DeckStudioView() {
               queueProductPatch(updated);
             }}
           />
-          <ExportButton studio deckId={deckId} authHeaders={authHeaders} getDeck={() => draft} />
-          <label
-            title="Обновить эту презентацию из пакета .cuestage.zip"
-            className="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-white/8 border border-white/15 text-slate-200 hover:bg-white/15 inline-flex items-center gap-1.5 cursor-pointer"
-          >
-            <Upload className="w-3.5 h-3.5 text-amber-300" />
-            <span>Из .zip</span>
-            <input
-              type="file"
-              accept=".zip,.cuestage.zip,application/zip"
-              hidden
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                e.target.value = "";
-                if (!file || !deckId) return;
-                void (async () => {
-                  try {
-                    const res = await importPackageFile(file, { targetDeckId: deckId, authHeaders });
-                    if (res.deck?.id) {
-                      await loadStudioDeck(true);
-                      flashStatus(`Обновлено из .cuestage.zip (медиа: ${res.importedMedia ?? 0})`);
-                    }
-                  } catch (err) {
-                    setErrorMsg(err instanceof Error ? err.message : "Ошибка импорта .cuestage.zip");
-                  }
-                })();
-              }}
-            />
-          </label>
-
-          <div className="inline-flex items-center rounded-lg bg-white/5 border border-white/15 overflow-hidden">
-            <button
-              type="button"
-              disabled={saving || historyRef.current.past.length === 0}
-              onClick={() => applyHistory("undo")}
-              title="Отменить (Ctrl+Z)"
-              aria-label="Отменить (Ctrl+Z)"
-              className="p-1.5 text-slate-200 hover:bg-white/10 disabled:opacity-30"
-            >
-              <Undo2 className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              disabled={saving || historyRef.current.future.length === 0}
-              onClick={() => applyHistory("redo")}
-              title="Повторить (Ctrl+Shift+Z)"
-              aria-label="Повторить (Ctrl+Shift+Z)"
-              className="p-1.5 text-slate-200 hover:bg-white/10 disabled:opacity-30 border-l border-white/10"
-            >
-              <Redo2 className="w-3.5 h-3.5" />
-            </button>
-          </div>
-
-          {deckMeta && (
-            <button
-              type="button"
-              onClick={() => setShareTargetDeck(deckMeta)}
-              className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-white/8 border border-white/15 text-slate-200 hover:bg-white/15 inline-flex items-center gap-1.5"
-            >
-              <Share2 className="w-3.5 h-3.5 text-violet-300" /> Доступ
-            </button>
-          )}
-
-          <label
-            title="Автоматически сохранять правки через 4 секунды"
-            className="inline-flex items-center gap-1.5 text-[11px] text-slate-300 cursor-pointer px-2 py-1 rounded-lg bg-white/5 border border-white/10"
-          >
-            <input
-              type="checkbox"
-              checked={autosaveEnabled}
-              onChange={(e) => {
-                const next = e.target.checked;
-                setAutosaveEnabled(next);
-                try { localStorage.setItem("cuestage_autosave", next ? "1" : "0"); } catch {}
-              }}
-            />
-            <span>Авто</span>
-          </label>
-
-          <button
-            type="button"
-            disabled={draft.slides.length === 0}
-            onClick={() => { setRehearsalStep(0); setRehearsing(true); }}
-            title="Полноэкранная репетиция без запуска эфира"
-            className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-white/8 border border-white/15 text-slate-200 hover:bg-white/15 inline-flex items-center gap-1.5"
-          >
-            <Play className="w-3.5 h-3.5 text-emerald-300" /> Репетиция
-          </button>
 
           <button
             type="button"
             disabled={saving || !hasUnsavedChanges}
             onClick={() => void saveStudioChanges()}
-            title="Сохранить изменения (Ctrl+S)"
-            className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition ${
+            title={autosaveEnabled ? "Сохранить изменения (Ctrl+S) · Автосохранение включено" : "Сохранить изменения (Ctrl+S)"}
+            className={`le-save-btn px-3.5 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition ${
               hasUnsavedChanges
                 ? "reflect-btn-primary"
                 : "bg-white/8 border border-white/15 text-slate-400"
             }`}
           >
             {hasUnsavedChanges ? <Save className="w-3.5 h-3.5" /> : <Check className="w-3.5 h-3.5 text-emerald-400" />}
-            {saving ? "Сохранение…" : hasUnsavedChanges ? "Сохранить" : "Сохранено"}
+            <span>{saving ? "Сохранение…" : hasUnsavedChanges ? "Сохранить" : "Сохранено"}</span>
+            {autosaveEnabled && <i className="le-autosave-dot" title="Автосохранение включено" aria-hidden="true" />}
           </button>
+
+          <div className="le-studio-menu-wrap" ref={moreMenuRef}>
+            <button
+              type="button"
+              data-studio-more-trigger
+              aria-label="Ещё действия"
+              aria-haspopup="menu"
+              aria-expanded={showMoreMenu}
+              onClick={() => {
+                setShowImportMenu(false);
+                setShowMoreMenu((v) => !v);
+              }}
+              className="le-studio-more-btn"
+            >
+              <MoreHorizontal className="w-4 h-4" />
+              <span>Ещё</span>
+              <ChevronDown className="w-3.5 h-3.5 opacity-70" />
+            </button>
+            {showMoreMenu && (
+              <div className="le-studio-menu" role="menu" aria-label="Дополнительные действия">
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={draft.slides.length === 0}
+                  onClick={() => {
+                    setShowMoreMenu(false);
+                    setRehearsalStep(0);
+                    setRehearsing(true);
+                  }}
+                >
+                  <Play className="w-4 h-4" />
+                  <span>
+                    <strong>Репетиция</strong>
+                    <small>Полноэкранный прогон слайдов без эфира</small>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setShowMoreMenu(false);
+                    setShowExportModal(true);
+                  }}
+                >
+                  <Download className="w-4 h-4" />
+                  <span>
+                    <strong>Экспорт</strong>
+                    <small>HTML, PDF, PowerPoint или .cuestage.zip</small>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setShowMoreMenu(false);
+                    packageInputRef.current?.click();
+                  }}
+                >
+                  <Upload className="w-4 h-4" />
+                  <span>
+                    <strong>Обновить из .cuestage.zip</strong>
+                    <small>Загрузить правки от локального агента</small>
+                  </span>
+                </button>
+                {deckMeta && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setShowMoreMenu(false);
+                      setShareTargetDeck(deckMeta);
+                    }}
+                  >
+                    <Share2 className="w-4 h-4" />
+                    <span>
+                      <strong>Доступ и соавторы</strong>
+                      <small>Пригласить коллег по логину или открыть ссылку</small>
+                    </span>
+                  </button>
+                )}
+                <hr />
+                <button
+                  type="button"
+                  role="menuitemcheckbox"
+                  aria-checked={autosaveEnabled}
+                  onClick={() => {
+                    const next = !autosaveEnabled;
+                    setAutosaveEnabled(next);
+                    try { localStorage.setItem("cuestage_autosave", next ? "1" : "0"); } catch {}
+                  }}
+                >
+                  <Save className="w-4 h-4" />
+                  <span>
+                    <strong>Автосохранение</strong>
+                    <small>Сохранять правки через 4 секунды</small>
+                  </span>
+                  <b className="le-menu-pill" data-on={autosaveEnabled}>{autosaveEnabled ? "Вкл" : "Выкл"}</b>
+                </button>
+                {team.teamMode && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setShowMoreMenu(false);
+                      if (hasUnsavedChanges) window.open("/demo", "_blank", "noopener,noreferrer");
+                      else navigate("/demo");
+                    }}
+                  >
+                    <HelpCircle className="w-4 h-4" />
+                    <span>
+                      <strong>Гид по возможностям</strong>
+                      <small>Интерактивный обзор с живыми примерами</small>
+                    </span>
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+
+          <ExportButton
+            hideTrigger
+            externalOpen={showExportModal}
+            onExternalClose={() => setShowExportModal(false)}
+            studio
+            deckId={deckId}
+            authHeaders={authHeaders}
+            getDeck={() => draft}
+          />
+          <input
+            ref={packageInputRef}
+            type="file"
+            accept=".zip,.cuestage.zip,application/zip"
+            hidden
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = "";
+              if (!file || !deckId) return;
+              void (async () => {
+                try {
+                  const res = await importPackageFile(file, { targetDeckId: deckId, authHeaders });
+                  if (res.deck?.id) {
+                    await loadStudioDeck(true);
+                    flashStatus(`Обновлено из .cuestage.zip (медиа: ${res.importedMedia ?? 0})`);
+                  }
+                } catch (err) {
+                  setErrorMsg(err instanceof Error ? err.message : "Ошибка импорта .cuestage.zip");
+                }
+              })();
+            }}
+          />
 
           <button
             type="button"
@@ -1487,27 +1606,70 @@ export function DeckStudioView() {
               <Sparkles className="w-3.5 h-3.5" /> ИИ-помощник
             </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                setPptxTargetSection("__new__");
-                setShowPptxModal(true);
-              }}
-              className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-500/15 border border-amber-400/40 text-amber-200 hover:bg-amber-500/25 inline-flex items-center gap-1.5"
-            >
-              <FileUp className="w-3.5 h-3.5" /> Импорт PPTX/PDF
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setSectionImportTarget("__new__");
-                setShowSectionImportModal(true);
-              }}
-              className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-500/15 border border-emerald-400/40 text-emerald-200 hover:bg-emerald-500/25 inline-flex items-center gap-1.5"
-            >
-              <FolderInput className="w-3.5 h-3.5" /> В раздел из Studio/JSON
-            </button>
+            <div className="le-studio-menu-wrap" ref={importMenuRef} style={{ flex: 1 }}>
+              <button
+                type="button"
+                data-studio-import-trigger
+                aria-haspopup="menu"
+                aria-expanded={showImportMenu}
+                onClick={() => {
+                  setShowMoreMenu(false);
+                  setShowImportMenu((v) => !v);
+                }}
+                className="w-full px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5"
+              >
+                <FileUp className="w-3.5 h-3.5" /> Импорт
+                <ChevronDown className="w-3.5 h-3.5 opacity-70" />
+              </button>
+              {showImportMenu && (
+                <div className="le-studio-menu le-studio-menu-left" role="menu" aria-label="Варианты импорта">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setShowImportMenu(false);
+                      setPptxTargetSection("__new__");
+                      setShowPptxModal(true);
+                    }}
+                  >
+                    <FileUp className="w-4 h-4" />
+                    <span>
+                      <strong>PowerPoint / PDF</strong>
+                      <small>Слайды картинками или через ИИ с проверкой шрифтов</small>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setShowImportMenu(false);
+                      setSectionImportTarget("__new__");
+                      setShowSectionImportModal(true);
+                    }}
+                  >
+                    <FolderInput className="w-4 h-4" />
+                    <span>
+                      <strong>Раздел из Studio / JSON</strong>
+                      <small>Добавить слайды коллеги в раздел</small>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setShowImportMenu(false);
+                      packageInputRef.current?.click();
+                    }}
+                  >
+                    <Upload className="w-4 h-4" />
+                    <span>
+                      <strong>Обновить из .cuestage.zip</strong>
+                      <small>Подтянуть архив локального агента</small>
+                    </span>
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
           <details className="le-studio-opts aurora-card">
             <summary>Настройки презентации</summary>

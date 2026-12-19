@@ -214,7 +214,7 @@ export default function Workspace() {
     <main>
       <div className="ws-title">
         <h1>Презентации</h1>
-        <Link to="/demo"><CirclePlay size={19} />Пройти демо</Link>
+        <Link to="/demo"><CirclePlay size={19} />Как всё работает (Гид)</Link>
       </div>
       {unavailable && <div role="status" className="ws-unavailable">
         Выбранный стиль больше недоступен. Начните с другого примера или с пустого слайда.

@@ -233,41 +233,43 @@ export function DirectorView() {
         <div className="dc-monitor">
           <div className="dc-row dc-caption">
             <strong>{blackout ? "Экран на паузе" : intro?"На экране заставка":live?"На экране":"Предпросмотр"}</strong>
-            {interactive.featuredQaId && <button className="dc-btn" onClick={()=>getSocket()?.emit("qa:feature",{questionId:null})}><X/>Убрать вопрос</button>}
-            <button
-              className="dc-btn"
-              aria-pressed={laserMode}
-              title="Лазерная указка (L)"
-              onClick={() => {
-                setLaserMode(v => {
-                  if (v) getSocket()?.emit("stage:laser", { x: 0, y: 0, active: false });
-                  return !v;
-                });
-              }}
-            >
-              <MousePointer2/>Указка
-            </button>
-            {!urlLocal && !intro && (
+            <div className="dc-stage-tools" role="toolbar" aria-label="Инструменты экрана">
+              {interactive.featuredQaId && <button className="dc-btn" onClick={()=>getSocket()?.emit("qa:feature",{questionId:null})}><X/>Убрать вопрос</button>}
               <button
                 className="dc-btn"
-                aria-pressed={qrOverlayOpen}
-                title="Показать QR-код поверх слайда (Q)"
-                onClick={() => getSocket()?.emit("stage:setQrOverlay", { open: !qrOverlayOpen })}
+                aria-pressed={laserMode}
+                title="Лазерная указка (L)"
+                onClick={() => {
+                  setLaserMode(v => {
+                    if (v) getSocket()?.emit("stage:laser", { x: 0, y: 0, active: false });
+                    return !v;
+                  });
+                }}
               >
-                <QrCode/>QR
+                <MousePointer2/>Указка
               </button>
-            )}
-            <button
-              className="dc-btn"
-              aria-pressed={blackout}
-              title="Чёрный экран / пауза (B)"
-              onClick={() => getSocket()?.emit("stage:setBlackout", { enabled: !blackout })}
-            >
-              <MonitorOff/>{blackout ? "Вернуть" : "Пауза"}
-            </button>
-            {intro
-              ? <button className="dc-btn" onClick={()=>setTab("settings")}><Settings2/>Настроить заставку</button>
-              : <button className="dc-btn" onClick={toggleIntro}><EyeOff/>Заставка</button>}
+              {!urlLocal && !intro && (
+                <button
+                  className="dc-btn"
+                  aria-pressed={qrOverlayOpen}
+                  title="Показать QR-код поверх слайда (Q)"
+                  onClick={() => getSocket()?.emit("stage:setQrOverlay", { open: !qrOverlayOpen })}
+                >
+                  <QrCode/>QR
+                </button>
+              )}
+              <button
+                className="dc-btn"
+                aria-pressed={blackout}
+                title="Чёрный экран / пауза (B)"
+                onClick={() => getSocket()?.emit("stage:setBlackout", { enabled: !blackout })}
+              >
+                <MonitorOff/>{blackout ? "Вернуть" : "Пауза"}
+              </button>
+              {intro
+                ? <button className="dc-btn" onClick={()=>setTab("settings")}><Settings2/>Настроить заставку</button>
+                : <button className="dc-btn" onClick={toggleIntro}><EyeOff/>Заставка</button>}
+            </div>
           </div>
           <div
             className="dc-screen"
