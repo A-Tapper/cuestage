@@ -6,6 +6,7 @@ import {
   getQuizGroupMeta,
   PRESENTATION_CONFIG,
   type CurtainConfig,
+  type DeckRevision,
   type DeckSummary,
   type PollConfig,
   type PresentationConfig,
@@ -135,14 +136,52 @@ function studioFingerprint(deck: PresentationConfig) {
 }
 
 export class DeckStore {
-  private readonly studioVersions = new Map<string, Map<number, ReturnType<typeof studioFingerprint>>>();
-  private rememberStudioVersion(record: ParsedDeckRecord) {
-    const versions = this.studioVersions.get(record.id) ?? new Map<number, ReturnType<typeof studioFingerprint>>();
-    versions.set(record.version, studioFingerprint(record.config));
-    if (versions.size > 32) versions.delete(versions.keys().next().value!);
-    this.studioVersions.delete(record.id);
-    this.studioVersions.set(record.id, versions);
-    if (this.studioVersions.size > 100) this.studioVersions.delete(this.studioVersions.keys().next().value!);
+  private archivedConfig(deckId: string, version: number): PresentationConfig | undefined {
+    if (!Number.isSafeInteger(version) || version < 1) return;
+    const row = this.db.db.prepare("SELECT config_json FROM deck_history WHERE deck_id = ? AND version = ?")
+      .get(deckId, version);
+    if (row) return JSON.parse(String(row.config_json)) as PresentationConfig;
+  }
+
+  history(deckId: string, login: string) {
+    const rec = this.loadDeckRecord(deckId);
+    if (!rec || !login || !this.isOwnerRecord(rec, login)) return;
+    const revisions = this.db.db.prepare(
+      "SELECT version, title, saved_at AS savedAt, slide_count AS slideCount FROM deck_history WHERE deck_id = ? ORDER BY version DESC"
+    ).all(deckId).map((row): DeckRevision => ({
+      version: Number(row.version), title: String(row.title),
+      savedAt: Number(row.savedAt), slideCount: Number(row.slideCount)
+    }));
+    return { version: rec.version, revisions };
+  }
+
+  restore(deckId: string, login: string, version: number, baseVersion?: number) {
+    const rec = this.loadDeckRecord(deckId);
+    if (!rec || !login || !this.isOwnerRecord(rec, login)) {
+      return { ok: false, status: 403, message: "Только владелец может восстановить версию." } as const;
+    }
+    if (rec.version !== baseVersion) return this.versionConflict();
+    const snapshot = this.archivedConfig(deckId, version);
+    if (!snapshot) return { ok: false, status: 404, message: "Версия не найдена в истории." } as const;
+    // The snapshot is server-owned. Its attachments may no longer be on the current slides.
+    snapshot.directorPin = rec.config.directorPin;
+    snapshot.stageKey = rec.config.stageKey;
+    const designError = this.teamDesigns?.validateChanges(snapshot.slides, rec.config.slides);
+    if (designError) return { ok: false, status: 400, message: designError } as const;
+    return this.replaceContent(rec, snapshot, login);
+  }
+
+  private versionConflict() {
+    return { ok: false, status: 409, message: "Версии не совпадают. Откройте свежую версию в Studio или импортируйте файл как копию." } as const;
+  }
+
+  private replaceContent(rec: ParsedDeckRecord, next: PresentationConfig, login: string) {
+    const error = this.interactiveChangeError(rec.id, next);
+    if (error) return { ok: false, status: 409, message: error } as const;
+    const version = this.persistDeckRecord(rec.id, next, rec.version);
+    if (!version) return this.versionConflict();
+    const updated = this.loadDeckRecord(rec.id) ?? { ...rec, config: next, version };
+    return { ok: true, deck: this.toSummary(updated, login), version } as const;
   }
   private activeDeckId: string = DEFAULT_DECK_ID;
   private config: PresentationConfig;
@@ -233,23 +272,20 @@ export class DeckStore {
     return this.teamUploads?.attachmentError(config, login, id => Boolean(login) && this.canAccessDeck(id, login));
   }
 
-  private persistDeckRecord(deckId: string, config: PresentationConfig): number {
-    const before = this.loadDeckRecord(deckId);
-    if (before) this.rememberStudioVersion(before);
+  private persistDeckRecord(deckId: string, config: PresentationConfig, expectedVersion?: number): number {
     config.id = deckId;
     const now = Date.now();
-    this.db.db
-      .prepare("UPDATE decks SET title = ?, config_json = ?, updated_at = ?, version = version + 1 WHERE id = ?")
-      .run(config.title, JSON.stringify(config), now, deckId);
+    const row = this.db.db.prepare(
+      "UPDATE decks SET title = ?, config_json = ?, updated_at = ?, version = version + 1 " +
+      "WHERE id = ? AND version = coalesce(?, version) RETURNING version"
+    ).get(config.title, JSON.stringify(config), now, deckId, expectedVersion ?? null);
+    if (!row) return 0;
 
     if (deckId === this.activeDeckId) {
       this.config = config;
     }
 
-    const row = this.db.db.prepare("SELECT version FROM decks WHERE id = ?").get(deckId) as
-      | { version: number }
-      | undefined;
-    return Number(row?.version ?? 1);
+    return Number(row.version);
   }
 
   private persistActiveConfig(): void {
@@ -598,6 +634,7 @@ export class DeckStore {
     deckId: string,
     rawConfig: Partial<PresentationConfig>,
     actorLogin: string,
+    baseVersion: number | undefined,
     titleOverride?: string
   ): { ok: true; deck: DeckSummary; version: number } | { ok: false; status: number; message: string } {
     const rec = this.loadDeckRecord(deckId);
@@ -606,6 +643,7 @@ export class DeckStore {
     if (!this.canAccessRecord(rec, login)) {
       return { ok: false, status: 403, message: "Нет доступа к этой презентации" };
     }
+    if (baseVersion !== rec.version) return this.versionConflict();
     const slides = Array.isArray(rawConfig.slides) ? rawConfig.slides : [];
     if (slides.length < 1 || slides.some((s) => !s || typeof s !== "object" || typeof s.id !== "string")) {
       return { ok: false, status: 400, message: "Добавьте хотя бы один слайд с идентификатором" };
@@ -630,9 +668,7 @@ export class DeckStore {
       polls: rawConfig.polls && typeof rawConfig.polls === "object" ? rawConfig.polls : rec.config.polls,
       quizzes: rawConfig.quizzes && typeof rawConfig.quizzes === "object" ? rawConfig.quizzes : rec.config.quizzes
     };
-    const version = this.persistDeckRecord(deckId, merged);
-    const updatedRec = this.loadDeckRecord(deckId) ?? { ...rec, config: merged, version };
-    return { ok: true, deck: this.toSummary(updatedRec, login), version };
+    return this.replaceContent(rec, merged, login);
   }
 
   // Granular collaborative studio mutations
@@ -1001,7 +1037,8 @@ export class DeckStore {
     const remoteVersion = rec.version;
     const mergedWithRemote = Number(payload.baseVersion || 0) < remoteVersion;
     if (payload.baseVersion !== remoteVersion) {
-      const base = this.studioVersions.get(deckId)?.get(payload.baseVersion);
+      const archived = this.archivedConfig(deckId, payload.baseVersion);
+      const base = archived && studioFingerprint(archived);
       const remote = studioFingerprint(rec.config);
       const changed = (before: Map<string, string>, after: Map<string, string>, ids: string[]) =>
         ids.some(id => before.get(id) !== after.get(id));
@@ -1141,7 +1178,8 @@ export class DeckStore {
     if (designError) return { ok: false, status: 400, message: designError };
     const error = this.interactiveChangeError(deckId, next);
     if (error) return { ok: false, status: 409, message: error };
-    const version = this.persistDeckRecord(deckId, next);
+    const version = this.persistDeckRecord(deckId, next, remoteVersion);
+    if (!version) return this.versionConflict();
     const updatedRec = this.loadDeckRecord(deckId) ?? { ...rec, config: next, version };
     return {
       ok: true,

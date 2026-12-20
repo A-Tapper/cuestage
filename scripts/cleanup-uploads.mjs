@@ -24,7 +24,9 @@ if (!fs.existsSync(uploadsDir)) {
 }
 
 const db = new DatabaseSync(dbPath, { readOnly: !apply });
-const rows = db.prepare("SELECT config_json FROM decks").all();
+const hasHistory = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='deck_history'").get();
+const rows = db.prepare("SELECT config_json FROM decks" +
+  (hasHistory ? " UNION ALL SELECT config_json FROM deck_history" : "")).iterate();
 const referenced = new Set();
 const UPLOAD_RE = /\/uploads\/([a-zA-Z0-9_-]+\.[a-zA-Z0-9]+)/g;
 

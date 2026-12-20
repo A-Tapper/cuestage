@@ -69,13 +69,13 @@ export function inviteUrl(token: string) {
 // a fresh private copy, even if the author edited the previous copy online.
 const pendingPublications = new Map<string, string>();
 
-export async function sendProject(project: LocalProject, includeNotes = false, targetDeckId?: string) {
+export async function sendProject(project: LocalProject, includeNotes = false, targetDeckId?: string, baseVersion?: number) {
   const config = toStudioDeck(project, includeNotes);
   if (targetDeckId) {
     return api<{ deck: { id: string }; updated?: boolean; version?: number }>(
       "/api/studio/decks/import-json",
       "POST",
-      { config, targetDeckId }
+      { config, targetDeckId, baseVersion }
     );
   }
   const bytes = new TextEncoder().encode(JSON.stringify(config));
@@ -85,7 +85,7 @@ export async function sendProject(project: LocalProject, includeNotes = false, t
       .join("");
   const requestId = pendingPublications.get(fingerprint) ?? "local-" + crypto.randomUUID();
   pendingPublications.set(fingerprint,requestId);
-  const response = await api<{ deck: { id: string } }>("/api/studio/decks/import-json", "POST", {
+  const response = await api<{ deck: { id: string }; version?: number }>("/api/studio/decks/import-json", "POST", {
     config,
     isPublic: false,
     requestId,

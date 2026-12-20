@@ -74,15 +74,22 @@ function snapshot(id) {
   const meta = keys.flatMap(key => db.prepare("SELECT * FROM kv_state WHERE key = ?").all(key));
   return { polls, quizzes, questions, upvotes, meta };
 }
+const currentVersion = decks.getDeckVersionInfo(roomId).version;
+assert.equal(decks.restore(roomId, "owner", 1, currentVersion).status, 409);
+assert.equal(decks.updateDeckFromImport(roomId, current, "owner", currentVersion).status, 409);
+const history = decks.history(roomId, "owner");
+assert.ok(history.revisions.length > 0);
 const before = snapshot(roomId);
 const neighbor = snapshot(neighborId);
 assert.ok(Object.values(before).every(rows => rows.length > 0));
 db.exec("CREATE TRIGGER reject_delete BEFORE DELETE ON qa_questions BEGIN SELECT RAISE(ABORT, 'test rollback'); END");
 assert.throws(() => decks.deleteDeck(roomId), /test rollback/);
+assert.deepEqual(decks.history(roomId, "owner"), history);
 assert.ok(decks.getRawConfigById(roomId));
 assert.deepEqual(snapshot(roomId), before);
 db.exec("DROP TRIGGER reject_delete");
 assert.ok(decks.deleteDeck(roomId).ok);
+assert.equal(db.prepare("SELECT count(*) AS n FROM deck_history WHERE deck_id = ?").get(roomId).n, 0);
 broadcasts.removeBroadcast(roomId);
 assert.equal(decks.getRawConfigById(roomId), null);
 assert.equal(broadcasts.getOrCreateRoom(roomId), null);
@@ -90,5 +97,16 @@ assert.ok(Object.values(snapshot(roomId)).every(rows => rows.length === 0));
 assert.equal(db.prepare("SELECT COUNT(*) AS count FROM qa_upvotes WHERE question_id = ?").get(before.questions[0].id).count, 0);
 assert.deepEqual(snapshot(neighborId), neighbor);
 assert.ok(broadcasts.getRoomIfLoaded(neighborId));
+const limited = decks.createDeckForUser({ title: "History", ownerLogin: "owner" });
+for (let i = 1; i <= 36; i++) {
+  const saved = decks.saveStudioMerge(limited.id, "owner", false, {
+    baseVersion: i, metaDirty: true, deck: { title: "History " + i }
+  });
+  assert.ok(saved.ok);
+}
+assert.deepEqual(decks.history(limited.id, "owner").revisions.map(item => item.version),
+  Array.from({ length: 32 }, (_, i) => 36 - i));
+assert.equal(decks.restore(limited.id, "owner", 4, 37).status, 404);
+assert.equal(decks.restore(limited.id, "owner", 5, 37).version, 38);
 database.close();
 console.log("PASS: interactive edit protection, explicit reset, isolated transactional room deletion");

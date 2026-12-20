@@ -611,8 +611,8 @@ export default function LocalEditor() {
           {team.teamMode && (
             <SendButton
               project={project}
-              onLinkedDeck={(deckId) =>
-                commit({ ...project, remoteDeckId: deckId, remoteSyncedAt: Date.now() })
+              onLinkedDeck={(deckId, version) =>
+                commit({ ...project, remoteDeckId: deckId, remoteVersion: version, remoteSyncedAt: Date.now() })
               }
             />
           )}

@@ -27,7 +27,7 @@ try {
     teamMode: true,
     bootstrapToken
   });
-  const base = `http://127.0.0.1:${srv.app.server.address().port}`;
+  let base = `http://127.0.0.1:${srv.app.server.address().port}`;
 
   async function req(p, { method = "GET", cookie = "", bearer = "", body } = {}) {
     const res = await fetch(base + p, {
@@ -135,6 +135,7 @@ try {
 
   // 5. Update existing deck in-place via import-package + targetDeckId
   const beforeVer = (await req(`/api/studio/decks/${deckId}`, { cookie })).json.version;
+  assert.equal(manifest.sourceVersion, beforeVer);
   const formUpd = new FormData();
   formUpd.append("file", new Blob([zipBuf], { type: "application/zip" }), "upd.cuestage.zip");
   formUpd.append("targetDeckId", deckId);
@@ -151,12 +152,45 @@ try {
   assert.equal(impUpd.deck.title, "Обновлённый из пакета");
   assert.ok(impUpd.version > beforeVer);
 
+  // A stale archive must not overwrite edits or leave any extracted files behind.
+  const uri = `/api/studio/decks/${deckId}`;
+  const saved = (await req(uri, { cookie })).json;
+  const canvas = saved.deck.slides.find(s => s.layout === "canvas");
+  canvas.data.headline = "Новая правка коллеги";
+  const edit = await req(uri + "/save", { cookie, method: "POST", body: {
+    baseVersion: saved.version, deck: saved.deck, dirtySlideIds: [canvas.id]
+  } });
+  assert.equal(edit.status, 200);
+  const baseVersion = edit.json.version;
+  const filesBefore = fs.readdirSync(uploadsDir);
+  async function upload(bytes, target) {
+    const body = new FormData();
+    body.append("file", new Blob([bytes]), "test.cuestage.zip");
+    if (target) body.append("targetDeckId", target);
+    return fetch(base + "/api/studio/decks/import-package", { method: "POST", headers: { cookie }, body });
+  }
+  assert.equal((await upload(zipBuf, deckId)).status, 409);
+  assert.equal((await upload(zipBuf, impNew.deck.id)).status, 409);
+  const legacy = await zip.remove("manifest.json").generateAsync({ type: "nodebuffer" });
+  assert.equal((await upload(legacy, deckId)).status, 409);
+  assert.deepEqual(fs.readdirSync(uploadsDir), filesBefore);
+  assert.equal((await upload(legacy)).status, 200);
+  for (const stale of [undefined, saved.version]) {
+    const rejected = await req("/api/studio/decks/import-json", { method: "POST", cookie,
+      body: { config: loadedNew.json.deck, targetDeckId: deckId, baseVersion: stale } });
+    assert.equal(rejected.status, 409);
+  }
+  const retained = (await req(uri, { cookie })).json;
+  assert.equal(retained.version, baseVersion);
+  assert.equal(retained.deck.slides.find(s => s.id === canvas.id).data.headline, canvas.data.headline);
+
   // 6. Update existing deck in-place via import-json + targetDeckId
   const jsonUpd = await req("/api/studio/decks/import-json", {
     method: "POST",
     cookie,
     body: {
       targetDeckId: deckId,
+      baseVersion,
       title: "Обновлённый из JSON",
       config: loadedNew.json.deck
     }
@@ -180,6 +214,49 @@ try {
   assert.equal(pushJson.updated, true);
   assert.equal(pushJson.deckId, deckId);
   assert.equal(pushJson.importedMedia, 2);
+  await assert.rejects(run(process.execPath, ["scripts/cuestage-sync.mjs", "push", pulledPath, deckId], { env }), /409/);
+
+  const history = (await req(uri + "/history", { cookie })).json;
+  assert.equal(history.version, pushJson.version);
+  assert.equal(history.revisions[0].version, pushJson.version - 1);
+  assert.ok(history.revisions.some(r => r.version === baseVersion));
+  assert.ok(!JSON.stringify(history).includes("speakerNotes"));
+  const restore = (v, expected, who = cookie) => req(uri + "/history/" + v + "/restore", {
+    method: "POST", cookie: who, body: { baseVersion: expected }
+  });
+  assert.equal((await restore(baseVersion, baseVersion)).status, 409);
+  assert.equal((await restore(999, history.version)).status, 404);
+  const invite = await req("/api/admin/users", { method: "POST", cookie,
+    body: { login: "bob", displayName: "Боб", role: "member" } });
+  const member = await req("/api/auth/accept", { method: "POST",
+    body: { token: invite.json.token, password: "MemberPassword!2026" } });
+  for (const step of [1, 2, 3]) {
+    assert.equal((await req("/api/onboarding/progress", { method: "POST", cookie: member.cookie, body: { step } })).status, 200);
+  }
+  assert.equal((await req(uri + "/share", { method: "PUT", cookie, body: { sharedWith: ["bob"] } })).status, 200);
+  assert.equal((await req(uri, { cookie: member.cookie })).status, 200);
+  assert.equal((await req(uri + "/history", { cookie: member.cookie })).status, 403);
+  assert.equal((await restore(baseVersion, history.version, member.cookie)).status, 403);
+  assert.equal((await req(uri + "/broadcast/start", { cookie, method: "POST" })).status, 200);
+  assert.equal((await restore(baseVersion, history.version)).status, 409);
+  assert.equal((await req(uri + "/broadcast/stop", { cookie, method: "POST" })).status, 200);
+  await run(process.execPath, ["scripts/cleanup-uploads.mjs", "--db", dbPath, "--uploads", uploadsDir,
+    "--min-age-hours", "0", "--apply"]);
+  await srv.close();
+  srv = undefined;
+  srv = await startPresentationServer({ port: 0, host: "127.0.0.1", dbPath, uploadsDir, teamMode: true });
+  base = `http://127.0.0.1:${srv.app.server.address().port}`;
+  assert.deepEqual((await req(uri + "/history", { cookie })).json, history);
+  const restored = await restore(baseVersion, history.version);
+  assert.equal(restored.status, 200);
+  assert.equal(restored.json.version, history.version + 1);
+  const after = (await req(uri, { cookie })).json;
+  assert.deepEqual(after.deck, retained.deck);
+  assert.deepEqual(after.meta.sharedWith, ["bob"]);
+  assert.equal((await fetch(base + canvas.data.backgroundVideoUrl, { headers: { cookie } })).status, 200);
+  assert.equal((await restore(history.version, after.version)).status, 200);
+  assert.equal((await req(uri, { cookie })).json.deck.title, "Обновлённый из JSON");
+  console.log("PASS: stale imports, history, owner-only restore, attachment retention, undo restore");
 
   console.log("PASS: .cuestage.zip export/import, in-place update (zip & json), and sync.mjs CLI pull/push OK");
 } finally {

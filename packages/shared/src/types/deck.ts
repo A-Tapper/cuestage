@@ -361,8 +361,16 @@ export interface CuestagePackageManifest {
   format: "cuestage-package-1";
   exportedAt: string;
   sourceDeckId: string;
+  sourceVersion?: number;
   sourceTitle: string;
   mediaCount: number;
+}
+
+export interface DeckRevision {
+  version: number;
+  title: string;
+  savedAt: number;
+  slideCount: number;
 }
 
 export type SlideLayout =

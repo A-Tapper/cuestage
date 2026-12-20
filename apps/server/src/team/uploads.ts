@@ -70,6 +70,10 @@ export class TeamUploads {
     this.db.db.prepare("INSERT INTO upload_owners (filename, owner_login) VALUES (?, ?)").run(filename, login);
   }
 
+  unregister(filename: string): void {
+    this.db.db.prepare("DELETE FROM upload_owners WHERE filename = ?").run(filename);
+  }
+
   canRead(filename: string, login: string, canAccessDeck: (id: string) => boolean): boolean {
     if (login && this.db.db.prepare("SELECT 1 FROM upload_owners WHERE filename = ? AND owner_login = ?")
       .get(filename, login)) return true;

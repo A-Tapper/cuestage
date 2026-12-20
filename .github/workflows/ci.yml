@@ -45,6 +45,8 @@ jobs:
           npm run build:team
           npm run verify:team
           node scripts/verify-privacy.mjs
+          node scripts/verify-package-sync.mjs
+          node scripts/verify-hardening.mjs
 
       - name: Check live room isolation, cleanup and collaborative imports
         run: |
@@ -66,4 +68,5 @@ jobs:
           export CUESTAGE_EXPORT_BROWSER="$(command -v google-chrome)"
           python scripts/verify-offline-skill.py --packed
           python scripts/verify-editor-local.py
+          CUESTAGE_TEST_VERSIONS=1 npm run verify:browser
           npm run verify:browser

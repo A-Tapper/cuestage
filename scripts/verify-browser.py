@@ -1,5 +1,9 @@
 """Run the team UI against a disposable server. Requires Python Playwright and a Chromium browser."""
 import os
+import io
+import json
+import re
+import zipfile
 from pathlib import Path
 import secrets
 import socket
@@ -573,6 +577,64 @@ def check_team(browser, base, entry):
     assert product.request.get(deck_api).status == 401
 
 
+def check_versions(browser, base, entry):
+    page = create_page(browser)
+    page.set_default_timeout(10000)
+    token = re.search(r"#bootstrap=([\w-]+)", entry.read_text(encoding="utf-8")).group(1)
+    api = page.request
+    assert api.post(base + "/api/auth/bootstrap", data={
+        "token": token, "login": "owner", "displayName": "Автор", "password": secrets.token_hex(16)
+    }).ok
+    for step in (1, 2, 3):
+        assert api.post(base + "/api/onboarding/progress", data={"step": step}).ok
+    url = base + "/api/studio/decks"
+    deck_id = api.post(url, data={"title": "План запуска"}).json()["deck"]["id"]
+    url += "/" + deck_id
+    original = api.get(url).json()
+    buf = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(api.get(url + "/package").body())) as source, zipfile.ZipFile(buf, "w") as out:
+        deck = json.loads(source.read("deck.json"))
+        deck["slides"][0]["data"]["headline"] = "Новый заголовок"
+        deck["slides"][1]["speakerNotes"] = "Пропустить эту правку"
+        out.writestr("deck.json", json.dumps(deck, ensure_ascii=False))
+        out.writestr("manifest.json", source.read("manifest.json"))
+    package = {"name": "agent.cuestage.zip", "mimeType": "application/zip", "buffer": buf.getvalue()}
+    page.goto(base + "/studio/" + deck_id)
+    dialog = page.get_by_role("dialog")
+
+    def open_package():
+        click(page, "Ещё действия")
+        with page.expect_file_chooser() as picker:
+            page.get_by_role("menuitem", name=re.compile("Обновить из")).click()
+        picker.value.set_files(package)
+
+    def open_history():
+        click(page, "Ещё действия")
+        page.get_by_role("menuitem", name=re.compile("История версий")).click()
+
+    open_package()
+    dialog.get_by_role("checkbox").nth(1).uncheck()
+    click(page, "Применить изменения")
+    dialog.wait_for(state="hidden")
+    result = api.get(url).json()
+    assert result["deck"]["slides"][0]["data"]["headline"] == "Новый заголовок"
+    assert result["deck"]["slides"][1] == original["deck"]["slides"][1]
+    open_package()
+    dialog.get_by_role("alert").wait_for()
+    assert dialog.get_by_role("button", name="Применить изменения").is_disabled()
+    dialog.get_by_role("button", name="Закрыть").click()
+    open_history()
+    dialog.get_by_role("radio").first.check()
+    click(page, "Восстановить версию 1")
+    dialog.wait_for(state="hidden")
+    restored = api.get(url).json()
+    assert restored["version"] == 3 and restored["deck"] == original["deck"]
+    page.get_by_label("Название презентации", exact=True).fill("Локальная правка")
+    open_history()
+    assert dialog.get_by_role("button", name="Восстановить").is_disabled()
+    assert api.get(url).json()["version"] == 3
+
+
 def main():
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -593,6 +655,10 @@ def main():
             with sync_playwright() as pw:
                 browser = pw.chromium.launch(executable_path=os.getenv("CUESTAGE_EXPORT_BROWSER"))
                 try:
+                    if os.getenv("CUESTAGE_TEST_VERSIONS") == "1":
+                        check_versions(browser, base, entry)
+                        print("PASS: selective package import, stale package, history and unsaved draft guard")
+                        return
                     check_team(browser, base, entry)
                 finally:
                     # Close the guest, projector and editor sessions before stopping Chrome.

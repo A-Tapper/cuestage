@@ -7,7 +7,9 @@ import { Logo } from "../team/Logo";
 import { StudioStyleButton } from "../local/StylePicker";
 import { ExportButton } from "../local/FileActions";
 import { StudioDashboard } from "../team/StudioDashboard";
-import { downloadFile, importPackageFile, useTeam } from "../team/api";
+import { downloadFile, useTeam } from "../team/api";
+import { PackageReview } from "../components/PackageReview";
+import { VersionHistory } from "../components/VersionHistory";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import {
@@ -53,6 +55,7 @@ import {
   Globe,
   GripVertical,
   HelpCircle,
+  History,
   Keyboard,
   LayoutTemplate,
   Lock,
@@ -189,6 +192,8 @@ export function DeckStudioView() {
   const moreMenuRef = useRef<HTMLDivElement>(null);
   const importMenuRef = useRef<HTMLDivElement>(null);
   const packageInputRef = useRef<HTMLInputElement>(null);
+  const [packageFile, setPackageFile] = useState<File>();
+  const [showHistory, setShowHistory] = useState(false);
   const [rehearsing, setRehearsing] = useState(false);
   const [rehearsalStep, setRehearsalStep] = useState(0);
   const [autosaveEnabled, setAutosaveEnabled] = useState(() => {
@@ -387,6 +392,8 @@ export function DeckStudioView() {
 
   useEffect(() => {
     setOutline(false);
+    setShowHistory(false);
+    setPackageFile(undefined);
     setFocusedProductId(null);
     setCollapsedGroups({});
   }, [deckId]);
@@ -639,12 +646,12 @@ export function DeckStudioView() {
 
   // Optional debounced autosave (4s)
   useEffect(() => {
-    if (!autosaveEnabled || !deckId || !hasUnsavedChanges || saving || saveConflict) return;
+    if (!autosaveEnabled || !deckId || !hasUnsavedChanges || saving || saveConflict || showHistory || packageFile) return;
     const t = window.setTimeout(() => {
       void saveStudioChanges();
     }, 4000);
     return () => window.clearTimeout(t);
-  }, [autosaveEnabled, deckId, hasUnsavedChanges, saving, saveConflict, draft, saveStudioChanges]);
+  }, [autosaveEnabled, deckId, hasUnsavedChanges, saving, saveConflict, draft, saveStudioChanges, showHistory, packageFile]);
 
   // Fullscreen rehearsal keyboard controls
   useEffect(() => {
@@ -1483,6 +1490,15 @@ export function DeckStudioView() {
                     <small>Загрузить правки от локального агента</small>
                   </span>
                 </button>
+                {(deckMeta?.role === "owner" || !deckMeta?.ownerLogin) && (
+                  <button type="button" role="menuitem" onClick={() => {
+                    setShowMoreMenu(false);
+                    setShowHistory(true);
+                  }}>
+                    <History />
+                    <span><strong>История версий</strong><small>Сейчас версия {loadedVersion} · Вернуться к предыдущей</small></span>
+                  </button>
+                )}
                 {deckMeta && (
                   <button
                     type="button"
@@ -1555,6 +1571,7 @@ export function DeckStudioView() {
           <ExportButton
             hideTrigger
             externalOpen={showExportModal}
+            ensureSaved={saveStudioChanges}
             onExternalClose={() => setShowExportModal(false)}
             studio
             deckId={deckId}
@@ -1569,18 +1586,7 @@ export function DeckStudioView() {
             onChange={(e) => {
               const file = e.target.files?.[0];
               e.target.value = "";
-              if (!file || !deckId) return;
-              void (async () => {
-                try {
-                  const res = await importPackageFile(file, { targetDeckId: deckId, authHeaders });
-                  if (res.deck?.id) {
-                    await loadStudioDeck(true);
-                    flashStatus(`Обновлено из .cuestage.zip (медиа: ${res.importedMedia ?? 0})`);
-                  }
-                } catch (err) {
-                  setErrorMsg(err instanceof Error ? err.message : "Ошибка импорта .cuestage.zip");
-                }
-              })();
+              if (file) setPackageFile(file);
             }}
           />
 
@@ -1644,6 +1650,20 @@ export function DeckStudioView() {
         </div>
       )}
 
+      {showHistory && <VersionHistory deckId={deckId} version={loadedVersion} headers={authHeaders}
+        dirty={hasUnsavedChanges || saving} close={() => setShowHistory(false)}
+        restored={version => {
+          setShowHistory(false);
+          void loadStudioDeck(true);
+          flashStatus("Восстановлено как версия " + version);
+        }} />}
+      {packageFile && <PackageReview file={packageFile} deckId={deckId} deck={draft} version={loadedVersion}
+        headers={authHeaders} dirty={hasUnsavedChanges || saving} close={() => setPackageFile(undefined)}
+        updated={() => {
+          setPackageFile(undefined);
+          void loadStudioDeck(true);
+          flashStatus("Изменения из пакета применены");
+        }} />}
       {leaveTo && <EditorDialog title="Сохранить изменения?" busy={saving} close={()=>setLeaveTo("")}
         footer={<>
           <button className="le-button" disabled={saving} onClick={()=>{setLeaveTo("");navigate(leaveTo)}}>Выйти без сохранения</button>

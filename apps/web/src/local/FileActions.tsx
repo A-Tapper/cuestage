@@ -31,6 +31,7 @@ export function ExportButton({
   studio = false,
   deckId,
   authHeaders,
+  ensureSaved,
   externalOpen,
   onExternalClose,
   hideTrigger = false,
@@ -39,6 +40,7 @@ export function ExportButton({
   studio?: boolean;
   deckId?: string;
   authHeaders?: Record<string, string>;
+  ensureSaved?: () => Promise<boolean>;
   externalOpen?: boolean;
   onExternalClose?: () => void;
   hideTrigger?: boolean;
@@ -76,6 +78,7 @@ export function ExportButton({
     try {
       if (format === "package") {
         if (!deckId) return;
+        if (ensureSaved && !(await ensureSaved())) throw new Error("Сохраните изменения перед выгрузкой пакета.");
         const res = await fetch(`/api/studio/decks/${encodeURIComponent(deckId)}/package`, {
           credentials: "same-origin",
           headers: authHeaders
@@ -190,7 +193,9 @@ export function ExportButton({
               </span>
             </label>
           )}
-          <p className="le-hint">Файл создаётся в этом браузере. Сбор голосов доступен только в Studio.</p>
+          <p className="le-hint">{format === "package"
+            ? "Перед выгрузкой Studio сохранит правки на сервере. Во время эфира их увидят зрители."
+            : "Файл создаётся в этом браузере. Сбор голосов доступен только в Studio."}</p>
           {busy && <progress value={progress} max={1} aria-label="Экспорт презентации" />}
           {done && <p role="status">{done}</p>}
           {error && <p role="alert">{error}</p>}
@@ -205,7 +210,7 @@ export function SendButton({
   onLinkedDeck,
 }: {
   project: Project;
-  onLinkedDeck?: (deckId: string) => void;
+  onLinkedDeck?: (deckId: string, version: number) => void;
 }) {
   const [open, setOpen] = useState(false);
   return (
@@ -224,7 +229,7 @@ function SendDialog({
   close,
 }: {
   project: Project;
-  onLinkedDeck?: (deckId: string) => void;
+  onLinkedDeck?: (deckId: string, version: number) => void;
   close: () => void;
 }) {
   const navigate = useNavigate();
@@ -237,6 +242,10 @@ function SendDialog({
   const [decksLoaded, setDecksLoaded] = useState(false);
   const [targetDeckId, setTargetDeckId] = useState(project.remoteDeckId || "");
   const [targetProducts, setTargetProducts] = useState<Product[]>([]);
+  const [targetRevision, setTargetRevision] = useState<{ id: string; version: number }>();
+  const targetVersion = targetRevision?.id === targetDeckId ? targetRevision.version : undefined;
+  const diverged = project.remoteDeckId === targetDeckId && project.remoteVersion !== undefined &&
+    targetVersion !== undefined && project.remoteVersion !== targetVersion;
   const [targetSection, setTargetSection] = useState<string>("__new__");
   const [newSectionName, setNewSectionName] = useState(() => (project.title || "Новый раздел").slice(0, 60));
   const [newSectionTheme, setNewSectionTheme] = useState<ThemeId>("aurora-gold");
@@ -264,19 +273,25 @@ function SendDialog({
   }, [destination, decksLoaded, targetDeckId]);
 
   useEffect(() => {
-    if (destination !== "section" || !targetDeckId) {
+    setTargetRevision(undefined);
+    if (destination === "new" || !targetDeckId) {
       setTargetProducts([]);
       return;
     }
     let alive = true;
     fetch(`/api/studio/decks/${encodeURIComponent(targetDeckId)}`, { cache: "no-store" })
       .then((r) => r.json())
-      .then((data: { deck?: PublicPresentationConfig }) => {
+      .then((data: { deck?: PublicPresentationConfig; version?: number }) => {
         if (!alive) return;
+        if (data.version) setTargetRevision({ id: targetDeckId, version: data.version });
+        else setError("Не удалось получить версию презентации.");
         setTargetProducts(Array.isArray(data.deck?.products) ? data.deck!.products : []);
       })
       .catch(() => {
-        if (alive) setTargetProducts([]);
+        if (alive) {
+          setTargetProducts([]);
+          setError("Не удалось загрузить презентацию.");
+        }
       });
     return () => {
       alive = false;
@@ -333,13 +348,14 @@ function SendDialog({
       }
       if (destination === "update") {
         if (!targetDeckId) throw new Error("Выберите презентацию в Studio для обновления");
-        await sendProject(project, notes, targetDeckId);
-        onLinkedDeck?.(targetDeckId);
+        if (!targetVersion || diverged) throw new Error("Проверьте версию в Studio.");
+        const result = await sendProject(project, notes, targetDeckId, targetVersion);
+        onLinkedDeck?.(targetDeckId, result.version ?? targetVersion + 1);
         navigate("/studio/" + encodeURIComponent(targetDeckId));
         return;
       }
       const { deck } = await sendProject(project, notes);
-      onLinkedDeck?.(deck.id);
+      onLinkedDeck?.(deck.id, 1);
       navigate("/studio/" + encodeURIComponent(deck.id));
     } catch (e) {
       setError(message(e));
@@ -358,7 +374,7 @@ function SendDialog({
           </button>
           <button
             className="le-button le-play"
-            disabled={busy || large || disabled || Boolean(validation.error) || ((destination === "section" || destination === "update") && !targetDeckId)}
+            disabled={busy || large || disabled || Boolean(validation.error) || (destination === "section" && !targetDeckId) || (destination === "update" && (!targetVersion || diverged))}
             onClick={send}
           >
             <CloudUpload />
@@ -410,7 +426,8 @@ function SendDialog({
               ))}
             </select>
           </label>
-          <p className="le-hint">Слайды и интерактивы будут обновлены без создания дубликата. Ссылка на эфир и права доступа сохранятся.</p>
+          {diverged ? <p role="alert">В Studio уже версия {targetVersion}. Этот черновик связан с версией {project.remoteVersion}. Отправьте его как новую презентацию.</p>
+            : targetVersion && <p className="le-hint">Слайды и интерактивы версии {targetVersion} будут заменены. Ссылка на эфир и права доступа сохранятся.</p>}
         </div>
       ) : (
         <div className="le-list" style={{ marginTop: "8px" }}>

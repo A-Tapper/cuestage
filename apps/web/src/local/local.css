@@ -522,6 +522,11 @@ body:has(.le-dialog[open]) {overflow:hidden}
 .le-dialog progress {width:100%; accent-color:var(--accent)}
 .le-dialog input:is([type=checkbox],[type=radio]) {accent-color:var(--accent); width:18px; height:18px; flex:none}
 .le-dialog small {display:block; margin-top:2px}
+.le-revisions {display:grid; gap:6px; min-width:0}
+.le-revisions label {display:flex; align-items:center; gap:12px; border:1px solid var(--edge);
+  padding:12px 14px; border-radius:12px; cursor:pointer; font-size:14px; overflow-wrap:anywhere}
+.le-revisions label:has(:checked) {background:#f5f2ff; border-color:#947bee}
+.le-revisions label:has(:disabled) {cursor:default}
 .le-wide {width:min(680px,94vw)}
 .le-wide .le-packs {grid-template-columns:repeat(3,minmax(0,1fr))}
 .le-wide .le-packs button {display:grid; grid-template-columns:1fr auto; gap:6px}
@@ -662,6 +667,7 @@ body:has(.le-dialog[open]) {overflow:hidden}
 }
 .le-autosave-dot {width:7px; height:7px; border-radius:50%; background:#16a34a; display:inline-block}
 .le-studio-menu {
+  max-height:calc(100dvh - 100px); overflow-y:auto;
   position:absolute; top:calc(100% + 8px); right:0; z-index:45; width:286px;
   background:white; border:1px solid #e3e0ee; border-radius:14px; padding:6px;
   box-shadow:0 16px 38px #23165424, 0 2px 6px #2316540d; display:grid; gap:2px;

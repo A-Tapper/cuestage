@@ -98,6 +98,27 @@ export function createDatabase(dbFilePath: string): AppDatabase {
   if (!colNames.has("version")) {
     db.exec("ALTER TABLE decks ADD COLUMN version INTEGER NOT NULL DEFAULT 1");
   }
+  // Capture the previous content in the same statement as the write, for every
+  // editing path. Changes to sharing settings alone do not create revisions.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS deck_history (
+      deck_id TEXT NOT NULL REFERENCES decks(id) ON DELETE CASCADE,
+      version INTEGER NOT NULL,
+      title TEXT NOT NULL,
+      saved_at INTEGER NOT NULL,
+      slide_count INTEGER NOT NULL,
+      config_json TEXT NOT NULL,
+      PRIMARY KEY (deck_id, version)
+    );
+    CREATE TRIGGER IF NOT EXISTS archive_deck_version
+    AFTER UPDATE OF version ON decks WHEN NEW.version > OLD.version
+    BEGIN
+      INSERT INTO deck_history (deck_id, version, title, saved_at, slide_count, config_json)
+      VALUES (OLD.id, OLD.version, OLD.title, OLD.updated_at,
+              coalesce(json_array_length(OLD.config_json, '$.slides'), 0), OLD.config_json);
+      DELETE FROM deck_history WHERE deck_id = OLD.id AND version < NEW.version - 32;
+    END;
+  `);
 
   const qaCols = db.prepare("PRAGMA table_info(qa_questions)").all() as { name: string }[];
   const qaColNames = new Set(qaCols.map((c) => c.name));
