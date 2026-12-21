@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import {
   getSlideMaxStep,
-  resolveMoodTheme,
   type Product,
   type PresentationSnapshot,
   type PublicPresentationConfig,
@@ -10,6 +9,7 @@ import {
 import { usesHandoff } from "../handoff/HandoffSlide";
 import { StyledMedia } from "../slides/layouts/StyledMedia";
 import { StageCurtain } from "./StageCurtain";
+import { stageAppearance } from "./stageAppearance";
 
 interface StageCanvasProps {
   deck: PublicPresentationConfig;
@@ -43,11 +43,7 @@ export function StageCanvas({
     ? deck.products.find((p) => p.id === slide.productId)
     : undefined;
 
-  const theme = resolveMoodTheme(
-    slide?.themeOverride ?? product?.themeId,
-    product?.theme,
-    slide?.accentOverride ?? product?.accentOverride
-  );
+  const { theme, background, liveBackground, liveAccent, accentInk } = stageAppearance(slide, product);
   const maxStep = getSlideMaxStep(slide);
   const activeStep = overrideStepIndex ?? snapshot.currentStepIndex;
 
@@ -66,6 +62,7 @@ export function StageCanvas({
   }, []);
 
   const stageVars: CSSProperties = {
+    "--live-accent-ink": liveAccent ? accentInk : undefined,
     "--st-bg": theme.bg,
     "--st-surface": theme.surface,
     "--st-surface-subtle": theme.surfaceSubtle,
@@ -83,7 +80,7 @@ export function StageCanvas({
   const polarityClass = theme.polarity === "light" ? "stage-polarity-light" : "stage-polarity-dark";
   const resolvedBgStyle = deck.zoomCleanMode
     ? "clean"
-    : slide?.bgStyle ?? product?.bgStyle ?? deck.bgStyle ?? "glow";
+    : slide?.bgStyle ?? (background ? "clean" : product?.bgStyle ?? deck.bgStyle ?? "glow");
   const glowClass = `stage-bg-${resolvedBgStyle}`;
   const isHandoffOrInteractive = usesHandoff(slide) || slide?.layout === "interactive";
   const isSandboxOrCanvas = slide?.layout === "sandbox" || slide?.layout === "canvas";
@@ -257,6 +254,8 @@ export function StageCanvas({
       )}
 
       <div
+        data-live-background={liveBackground || undefined}
+        data-live-accent={liveAccent || undefined}
         className={`stage-surface-root ${polarityClass} ${glowClass} absolute top-0 left-0 w-[1280px] h-[720px] origin-top-left overflow-hidden flex flex-col ${
           nativeFullscreen ? "pointer-events-none" : ""
         }`}

@@ -8,5 +8,5 @@ interface Props {
 }
 
 export function InteractiveStageLayout({ slide, deck, interactive }: Props) {
-  return <>{renderInteractiveStage(slide, deck, interactive) ?? <div className="flex-1 grid place-items-center bg-[#ede8f6] text-[#1f1b2e] text-3xl">Вопрос пока недоступен</div>}</>;
+  return <>{renderInteractiveStage(slide, deck, interactive) ?? <div className="flex-1 grid place-items-center text-3xl">Вопрос пока недоступен</div>}</>;
 }

@@ -72,7 +72,7 @@ export function LiveStage({ config, state, design = "bets", joinUrl, leaderboard
                       lineHeight: 1.05,
                       padding: "0.18em 0.45em",
                       borderRadius: "999px",
-                      background: ratio > 0.65 ? "rgba(255,221,45,0.22)" : "rgba(255,255,255,0.1)",
+                      background: ratio > 0.65 ? "color-mix(in srgb,var(--live-highlight,#ffdd2d) 22%,transparent)" : "var(--live-track,rgba(255,255,255,0.1))",
                       border: "1px solid rgba(255,255,255,0.18)",
                       opacity: 0.65 + ratio * 0.35
                     }}
@@ -99,8 +99,8 @@ export function LiveStage({ config, state, design = "bets", joinUrl, leaderboard
                 return (
                   <div key={i} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "6px", height: "100%", justifyContent: "flex-end" }}>
                     <small style={{ fontSize: "1.2cqw", fontWeight: 700 }}>{count > 0 ? `${pct}%` : ""}</small>
-                    <div style={{ width: "100%", flex: 1, display: "flex", alignItems: "flex-end", background: "rgba(255,255,255,0.08)", borderRadius: "12px", overflow: "hidden" }}>
-                      <div style={{ width: "100%", height: `${barH}%`, background: count > 0 && count === high ? "#ffdd2d" : "rgba(147,115,252,0.85)", transition: "height 0.35s ease" }} />
+                    <div style={{ width: "100%", flex: 1, display: "flex", alignItems: "flex-end", background: "var(--live-track,rgba(255,255,255,0.08))", borderRadius: "12px", overflow: "hidden" }}>
+                      <div style={{ width: "100%", height: `${barH}%`, background: count > 0 && count === high ? "var(--live-highlight,#ffdd2d)" : "var(--live-bar,rgba(147,115,252,0.85))", transition: "height 0.35s ease" }} />
                     </div>
                     <b style={{ fontSize: "1.7cqw" }}>{opt}</b>
                   </div>

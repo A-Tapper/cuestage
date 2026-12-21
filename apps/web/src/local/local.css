@@ -764,8 +764,7 @@ body:has(.le-dialog[open]) {overflow:hidden}
     .grid-cols-12 {overflow-x:auto}
   }
 }
-.le-studio-grid > section[data-design] .aurora-card:not(.le-studio-preview) [data-appearance-tab] {display:none}
-.le-studio-grid > section:not([data-design]) .aurora-card:not(.le-studio-preview) [type=color] {min-width:24px}
+.le-studio-grid > section .aurora-card:not(.le-studio-preview) [type=color] {min-width:24px}
 .le-editor-tabs {display:inline-flex; gap:4px; padding:3px; border-radius:10px; background:#f2f0f8; border:1px solid #e5e2f0}
 .le-editor-tabs button {
   display:inline-flex; align-items:center; gap:6px; padding:5px 11px; border-radius:8px;

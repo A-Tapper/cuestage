@@ -302,6 +302,44 @@ def check_live_originals(browser, owner, base):
     assert seen == set(catalog)
 
 
+def check_live_background(page, container, rgb, ink):
+    page.wait_for_function("""([container, rgb, ink]) => {
+        const slide = document.querySelector(container + " .live-slide")
+        if (!slide) return false
+        const stage = slide.closest(".stage-surface-root")
+        return getComputedStyle(stage).backgroundColor === rgb &&
+            getComputedStyle(slide).color === ink &&
+            [slide, slide.closest(".live-frame")].every(el =>
+                getComputedStyle(el).backgroundColor === "rgba(0, 0, 0, 0)")
+    }""", arg=[container, rgb, ink], timeout=5000)
+
+
+def check_quiz_appearance(page, deck_api, original):
+    index = next(i for i, s in enumerate(original["slides"]) if s["layout"] == "interactive")
+    page.locator(".le-slide-jump").nth(index).click()
+    page.get_by_role("tab", name="Оформление", exact=True).click()
+    page.get_by_title("Тема слайда", exact=True).select_option("ice-cobalt")
+    field = page.get_by_label("HEX-код фона", exact=True)
+    field.fill("#ffccbb")
+    check_live_background(page, ".le-studio-preview", "rgb(255, 204, 187)", "rgb(0, 0, 0)")
+    click(page, "Сбросить фон")
+    assert field.input_value().lower() == "#eff6ff"
+    field.fill("112233")
+    check_live_background(page, ".le-studio-preview", "rgb(17, 34, 51)", "rgb(255, 255, 255)")
+    with page.expect_response(deck_api + "/save") as saved:
+        page.keyboard.press("Control+s")
+    assert saved.value.ok
+    deck = page.request.get(deck_api).json()["deck"]
+    assert deck["quizzes"] == original["quizzes"]
+    for i, slide in enumerate(deck["slides"]):
+        if i == index:
+            assert slide["themeOverride"] == "ice-cobalt" and not slide.get("design")
+            assert slide["data"] == dict(original["slides"][i]["data"], backgroundColor="#112233")
+        else:
+            assert slide == original["slides"][i]
+    page.locator(".le-slide-jump").first.click()
+
+
 def check_team(browser, base, entry):
     owner = create_page(browser)
     owner.goto(entry.as_uri(), wait_until="commit")
@@ -415,6 +453,7 @@ def check_team(browser, base, entry):
 
     assert owner.request.get(deck_api).status == 403
     capture(product, "04-project")
+    check_quiz_appearance(product, deck_api, result["deck"])
     click(product, "Вещание")
     product.get_by_role("button", name="Начать вещание").wait_for()
     # A QR pointing a phone to its own 127.0.0.1 is unusable.
@@ -479,6 +518,7 @@ def check_team(browser, base, entry):
     capture(stage, "05-chart")
     stage.emulate_media(reduced_motion="reduce")
     product.locator("button[data-layout=interactive]").first.click()
+    check_live_background(stage, ".show-slide", "rgb(17, 34, 51)", "rgb(255, 255, 255)")
     capture(product, "05-console")
     click(product, "Запустить раунд")
     guest.get_by_text("Ответить можно один раз.").wait_for()

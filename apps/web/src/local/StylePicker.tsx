@@ -101,7 +101,9 @@ export function StylePicker({
               );
             })}
           </div>
-          {!supported && (
+          {slide.layout === "interactive" && !isMulti ? (
+            <p>Цвет фона и акцент можно изменить отдельно во вкладке «Оформление» на слайде.</p>
+          ) : !supported && (
             <p>Здесь показаны обложки. Содержимое этого слайда сохранит собственное оформление.</p>
           )}
           {slide.design && !current && (
@@ -182,7 +184,7 @@ export function StylePicker({
           </p>
         </section>
       )}
-      <details open={!slide.design && !mixed}>
+      <details open={(!slide.design && !mixed) || (slide.layout === "interactive" && !isMulti)}>
         <summary>
           Классические темы <span>{MOOD_THEME_LIST.length}</span>
         </summary>
@@ -210,7 +212,7 @@ export function confirmSlotReset() {
   return window.confirm("При смене макета изменения в полях оригинала будут удалены. Заголовок и текст обычного слайда сохранятся. Продолжить?");
 }
 
-function restyle(slide: Slide, style: Style): Slide {
+export function restyle(slide: Slide, style: Style): Slide {
   const next = { ...slide, design: style.design };
   if (style.theme) {
     next.themeOverride = style.theme;

@@ -5,6 +5,7 @@ import { artworkUrl } from "../handoff/artwork";
 import { EditorDialog } from "../local/EditorDialog";
 import { Logo } from "../team/Logo";
 import { StudioStyleButton } from "../local/StylePicker";
+import { hasAppearanceOverride, stageAppearance } from "../design-system/stageAppearance";
 import { ExportButton } from "../local/FileActions";
 import { StudioDashboard } from "../team/StudioDashboard";
 import { downloadFile, useTeam } from "../team/api";
@@ -98,7 +99,8 @@ const STUDIO_LOGIN_STORAGE = "annual_user_login";
 
 function StudioMini({deck, index}: {deck: PublicPresentationConfig; index: number}){
   const slide = previewSlide(deck, deck.slides[index]);
-  if(slide.layout==="interactive")return <div className="le-studio-mini le-mini-quiz" aria-hidden="true">
+  if(slide.layout==="interactive")return <div className="le-studio-mini le-mini-quiz" aria-hidden="true"
+    style={{backgroundColor: stageAppearance(slide, deck.products.find(p => p.id === slide.productId)).swatch}}>
     <img src={artworkUrl("spot/question")} alt=""/>
   </div>;
   if(!slide.design || !usesHandoff(slide))return null;
@@ -2482,7 +2484,7 @@ export function DeckStudioView() {
                                   </div>
                                   <div className="text-[10px] text-slate-400 uppercase flex items-center gap-1.5">
                                     <span>{slideLabel(s)}</span>
-                                    {(s.themeOverride || s.accentOverride || s.bgStyle) && (
+                                    {hasAppearanceOverride(s) && (
                                       <span className="text-amber-300">• стиль</span>
                                     )}
                                   </div>
@@ -2556,7 +2558,7 @@ export function DeckStudioView() {
         </aside>
 
         {/* CENTER + RIGHT: Live 16:9 Stage Preview + Step Scrubber + Editor */}
-        <section className="lg:col-span-8 space-y-4" data-design={selectedSlide?.design}>
+        <section className="lg:col-span-8 space-y-4">
           <div className="le-studio-nav">
             <button onClick={() => switchPanel(true)} aria-label="Структура презентации" title="Слайды и разделы"><Folder size={17}/></button>
             <select aria-label="Выбрать слайд" value={selectedSlide?.id??""} onChange={e=>selectFromOutline(draft.slides[e.target.selectedIndex])}>
@@ -2728,6 +2730,7 @@ export function DeckStudioView() {
           {selectedSlide && (
             <SlideEditorPanel
               slide={selectedSlide}
+              product={draft.products.find(p => p.id === selectedSlide.productId)}
               allSlides={draft.slides}
               authHeaders={authHeaders}
               polls={draft.polls}

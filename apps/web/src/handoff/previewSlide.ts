@@ -2,7 +2,7 @@ import type { PublicPresentationConfig, Slide } from "@annual/shared";
 
 // Keep thumbnails and handouts independent from live counts, timers and join links.
 export function previewSlide(deck: PublicPresentationConfig, slide: Slide): Slide {
-  if (slide.layout === "interactive" && slide.design) {
+  if (slide.layout === "interactive" && slide.design && !slide.data.backgroundColor && !slide.bgStyle && !slide.accentOverride) {
     const { interactiveType, interactiveId, headline, subtitle } = slide.data;
     if (interactiveType === "quiz-results") {
       return {

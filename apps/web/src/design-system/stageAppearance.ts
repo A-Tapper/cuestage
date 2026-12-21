@@ -1,0 +1,52 @@
+import { resolveMoodTheme, type MoodTheme, type Product, type Slide } from "@annual/shared";
+
+export function hasAppearanceOverride(slide: Slide) {
+  return Boolean(slide.themeOverride || slide.bgStyle || slide.accentOverride ||
+    (slide.layout === "interactive" && slide.data.backgroundColor));
+}
+
+export function backgroundHex(value?: string) {
+  return typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value) ? value : undefined;
+}
+
+// Choose the higher contrast of black and white using relative luminance.
+function inkOn(hex: string) {
+  const [r, g, b] = [1, 3, 5].map(i => {
+    const channel = parseInt(hex.slice(i, i + 2), 16) / 255;
+    return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.179 ? "#000000" : "#ffffff";
+}
+
+function onBackground(theme: MoodTheme, bg: string): MoodTheme {
+  const ink = inkOn(bg);
+  const light = ink === "#000000";
+  return {
+    ...theme, bg, text: ink, textMuted: ink, accentText: ink,
+    polarity: light ? "light" : "dark",
+    surfaceSubtle: light ? "rgba(255,255,255,.32)" : "rgba(0,0,0,.24)"
+  };
+}
+
+export function stageAppearance(slide?: Slide, product?: Product) {
+  const theme = resolveMoodTheme(
+    slide?.themeOverride ?? product?.themeId,
+    product?.theme,
+    slide?.accentOverride ?? product?.accentOverride
+  );
+  if (slide?.layout !== "interactive") return { theme, swatch: theme.bg };
+
+  // Imported packs can carry a dormant theme. Keep their original styling until
+  // a classic theme is chosen or the author overrides a specific property.
+  const classic = !slide.design && Boolean(slide.themeOverride || product?.themeId);
+  const background = backgroundHex(slide.data.backgroundColor);
+  const liveBackground = classic || Boolean(background || slide.bgStyle);
+  const liveAccent = classic || Boolean(slide.accentOverride || (!slide.design && product?.accentOverride));
+  const packBg = slide.design === "juicy" ? "#2b1d86" : slide.design === "brand" ? "#5848c3" : "#ede8f6";
+  const swatch = background ?? (classic ? theme.bg : packBg);
+  return {
+    theme: background || (!classic && slide.bgStyle) ? onBackground(theme, swatch) : theme,
+    swatch, background, liveBackground, liveAccent,
+    accentInk: inkOn(theme.accent)
+  };
+}

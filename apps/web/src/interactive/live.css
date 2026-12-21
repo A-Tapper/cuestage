@@ -53,3 +53,25 @@
 .live-brand .live-answer:not([data-winner="true"]) {color:#333}
 .live-juicy .live-answer:not([data-winner="true"]) {color:#2b1d86}
 .live-slide aside > img {display:block; width:100%; max-height:35cqw; object-fit:contain}
+
+/* Let StageCanvas paint the same background in Studio, playback and export. */
+[data-live-background] .live-frame,
+[data-live-background] .live-slide {background:transparent; color:var(--st-text)}
+[data-live-background] .live-frame {--live-track:color-mix(in srgb,currentColor 12%,transparent)}
+[data-live-accent] .live-frame {
+  --live-highlight:var(--p-accent);
+  --live-bar:color-mix(in srgb,var(--p-accent) 65%,currentColor);
+}
+[data-live-accent] .live-meta span:first-child,
+[data-live-accent] .live-answer b,
+[data-live-accent] .live-podium-row b {
+  background:var(--p-accent); color:var(--live-accent-ink);
+}
+[data-live-accent] .live-answer i {background:var(--p-accent)}
+[data-live-accent] .live-answer[data-winner="true"],
+[data-live-accent] .live-podium-row[data-top="true"] {
+  background:color-mix(in srgb,var(--p-accent) 32%,white);
+  box-shadow:inset 0 0 0 3px var(--p-accent);
+}
+[data-live-accent] .live-ranks h3,
+[data-live-accent] .live-empty svg {color:color-mix(in srgb,var(--p-accent) 64%,#1f1b2e)}

@@ -209,6 +209,7 @@ export interface SandboxData {
 }
 
 export interface InteractiveStageData {
+  backgroundColor?: string;
   interactiveType: "poll" | "quiz" | "quiz-results";
   interactiveId: string;
   headline: string;

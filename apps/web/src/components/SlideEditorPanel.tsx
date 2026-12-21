@@ -1,12 +1,17 @@
 import { CanvasCells, CanvasProperties, applyCanvasStyle } from "./CanvasProperties";
 import { patchCanvasText } from "../slides/layouts/CanvasText";
 import { useState } from "react";
+import { hasAppearanceOverride, stageAppearance } from "../design-system/stageAppearance";
+import { confirmSlotReset, restyle } from "../local/StylePicker";
+import { InteractiveBackground } from "./InteractiveBackground";
+import { usesHandoff } from "../handoff/HandoffSlide";
 import { activeOriginal, OriginalFields, originalValues } from "../local/OriginalPicker";
 import {ChartPaste} from "../local/ChartPaste";
 import {
   ALL_QUIZ_GROUPS_ID,
   SLIDE_ARCHETYPES,
   BG_STYLE_OPTIONS,
+  DESIGN_PACKS,
   MOOD_THEME_LIST,
   QUICK_ACCENT_COLORS,
   getQuizGroupMeta,
@@ -17,6 +22,7 @@ import {
   type BgStyle,
   type CanvasElement,
   type PollConfig,
+  type Product,
   type QuizConfig,
   type Slide,
   type ThemeId
@@ -136,6 +142,7 @@ function ScreenElementToggle({
 }
 
 interface SlideEditorPanelProps {
+  product?: Product;
   slide: Slide;
   allSlides?: Slide[];
   authHeaders: Record<string, string>;
@@ -150,6 +157,7 @@ interface SlideEditorPanelProps {
 
 export function SlideEditorPanel({
   slide,
+  product,
   allSlides = [],
   authHeaders,
   polls,
@@ -162,7 +170,9 @@ export function SlideEditorPanel({
 }: SlideEditorPanelProps) {
   const [openBentoMedia, setOpenBentoMedia] = useState<Record<number, boolean>>({});
   const [activeTab, setActiveTab] = useState<"content" | "appearance" | "notes">("content");
-  const hasAppearanceOverride = Boolean(slide.themeOverride || slide.bgStyle || slide.accentOverride);
+  const handoff = usesHandoff(slide);
+  const isPack = handoff || (slide.layout === "interactive" && Boolean(slide.design));
+  const appearance = stageAppearance(slide, product);
   const hasSpeakerNotes = Boolean(slide.speakerNotes.trim());
   const warnings = getSlideGuardrailWarnings(slide);
   const original = activeOriginal(slide);
@@ -212,12 +222,11 @@ export function SlideEditorPanel({
           <button
             type="button"
             role="tab"
-            data-appearance-tab
             aria-selected={activeTab === "appearance"}
             onClick={() => setActiveTab("appearance")}
           >
             Оформление
-            {hasAppearanceOverride && <i aria-hidden="true" />}
+            {hasAppearanceOverride(slide) && <i aria-hidden="true" />}
           </button>
           <button
             type="button"
@@ -238,24 +247,35 @@ export function SlideEditorPanel({
               <span className="text-xs text-slate-300">Тема слайда</span>
               <select
                 title="Тема слайда"
-                value={slide.themeOverride || ""}
+                value={isPack ? "pack" : slide.themeOverride || ""}
                 onChange={(e) => {
                   const val = e.target.value as ThemeId | "";
-                  onChangeSlide((s) => ({ ...s, themeOverride: val || undefined }));
+                  if (isPack && original && slide.layout === "hero" && slide.data.templateValues && !confirmSlotReset()) return;
+                  onChangeSlide((s) => ({
+                    ...(isPack ? restyle(s, {}) : s),
+                    themeOverride: val || undefined
+                  }));
                 }}
                 className="w-full rounded-lg bg-white/5 border border-white/15 px-3 py-2 text-xs text-white"
               >
-                <option value="" className="bg-[#0B1121]">Тема: как у раздела</option>
-                {MOOD_THEME_LIST.map((t) => (
-                  <option key={t.id} value={t.id} className="bg-[#0B1121]">
-                    {t.name} ({t.polarity === "light" ? "Светлая" : "Тёмная"})
-                  </option>
-                ))}
+                {isPack && <option value="pack" disabled>{DESIGN_PACKS.find(p => p.id === slide.design)?.name ?? "Стиль из набора"}</option>}
+                <option value="">Как у раздела</option>
+                <optgroup label="Классические темы">
+                  {MOOD_THEME_LIST.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name} ({t.polarity === "light" ? "Светлая" : "Тёмная"})
+                    </option>
+                  ))}
+                </optgroup>
               </select>
             </label>
 
-            <label className="space-y-1 block">
-              <span className="text-xs text-slate-300">Фон слайда</span>
+            {handoff ? (
+              <p className="text-xs text-slate-400 self-center">
+                Выберите классическую тему, чтобы настроить фон и акцент.
+              </p>
+            ) : <label className="space-y-1 block">
+              <span className="text-xs text-slate-300">{slide.layout === "interactive" ? "Эффект фона" : "Фон слайда"}</span>
               <select
                 title="Фон слайда"
                 value={slide.bgStyle || ""}
@@ -265,18 +285,28 @@ export function SlideEditorPanel({
                 }}
                 className="w-full rounded-lg bg-white/5 border border-white/15 px-3 py-2 text-xs text-white"
               >
-                <option value="" className="bg-[#0B1121]">Фон: как у раздела</option>
+                <option value="">{slide.layout === "interactive" ? "Авто" : "Фон: как у раздела"}</option>
                 {BG_STYLE_OPTIONS.map((b) => (
-                  <option key={b.id} value={b.id} className="bg-[#0B1121]">
-                    Фон: {b.label}
+                  <option key={b.id} value={b.id}>
+                    {b.label}
                   </option>
                 ))}
               </select>
-            </label>
+            </label>}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5 pt-2 border-t border-white/10">
-            <span className="text-xs text-slate-400">Акцент слайда:</span>
+          {slide.layout === "interactive" && (
+            <InteractiveBackground
+              key={slide.id}
+              color={appearance.swatch}
+              custom={Boolean(slide.data.backgroundColor)}
+              onChange={backgroundColor => onChangeSlide(s => s.layout === "interactive"
+                ? { ...s, data: { ...s.data, backgroundColor } }
+                : s)}
+            />
+          )}
+          {!handoff && <div className="flex flex-wrap items-center gap-2.5 pt-2 border-t border-white/10">
+            <span className="text-xs text-slate-400">Акцент слайда</span>
             <div className="flex items-center gap-1.5">
               {QUICK_ACCENT_COLORS.slice(0, 8).map((hex) => (
                 <button
@@ -296,8 +326,11 @@ export function SlideEditorPanel({
             <input
               type="color"
               title="Произвольный цвет акцента слайда"
-              value={slide.accentOverride || "#F59E0B"}
-              onChange={(e) => onChangeSlide((s) => ({ ...s, accentOverride: e.target.value }))}
+              value={appearance.liveAccent === false ? "#5848c3" : appearance.theme.accent}
+              onChange={(e) => {
+                const accentOverride = e.currentTarget.value;
+                onChangeSlide((s) => ({ ...s, accentOverride }));
+              }}
               className="w-7 h-6 rounded bg-transparent border border-white/20 cursor-pointer p-0"
             />
             {slide.accentOverride && (
@@ -309,7 +342,7 @@ export function SlideEditorPanel({
                 Сбросить
               </button>
             )}
-          </div>
+          </div>}
           <p className="text-[11px] text-slate-400">
             Эти настройки переопределяют оформление только для текущего слайда. Чтобы изменить стиль всего раздела или презентации, нажмите кнопку «Стиль» вверху.
           </p>
