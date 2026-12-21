@@ -99,9 +99,10 @@
 
 /* ---------------- THEME-AWARE STAGE SURFACES (DARK & LIGHT POLARITIES) ---------------- */
 .stage-surface-root {
+  /* Switch the palette with the slide. Interpolating it exposes the previous
+     slide's underlying theme, even when a full-screen layout covered it. */
   background-color: var(--st-bg);
   color: var(--st-text);
-  transition: background-color 0.45s ease, color 0.35s ease;
 }
 
 .stage-polarity-dark.stage-with-glow,

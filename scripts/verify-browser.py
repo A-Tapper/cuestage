@@ -314,18 +314,48 @@ def check_live_background(page, container, rgb, ink):
     }""", arg=[container, rgb, ink], timeout=5000)
 
 
+def watch_quiz_entry(page):
+    # Arm this before the director jumps. Checking the settled frame alone
+    # misses the old palette and transparent wrapper during the first 450 ms.
+    page.evaluate("""() => {
+        window.quizEntry = new Promise(resolve => {
+            const deadline = performance.now() + 5000
+            let first
+            function sample(now) {
+                const quiz = document.querySelector(".show-slide .live-quiz")
+                if (quiz) {
+                    first ??= now
+                    const stage = quiz.closest(".stage-surface-root")
+                    const bg = getComputedStyle(stage).backgroundColor
+                    if (bg !== "rgb(255, 244, 221)") return resolve("Unexpected background: " + bg)
+                    for (let el = quiz; el !== stage; el = el.parentElement) {
+                        if (getComputedStyle(el).opacity !== "1") return resolve("Transparent " + el.className)
+                    }
+                    const offset = quiz.closest(".live-frame").getBoundingClientRect().top -
+                        stage.getBoundingClientRect().top
+                    if (Math.abs(offset) > 0.5) return resolve("Frame offset: " + offset)
+                    if (now - first >= 500) return resolve("ok")
+                }
+                if (now > deadline) return resolve("Quiz did not appear")
+                requestAnimationFrame(sample)
+            }
+            requestAnimationFrame(sample)
+        })
+    }""")
+
+
 def check_quiz_appearance(page, deck_api, original):
     index = next(i for i, s in enumerate(original["slides"]) if s["layout"] == "interactive")
     page.locator(".le-slide-jump").nth(index).click()
     page.get_by_role("tab", name="Оформление", exact=True).click()
     page.get_by_title("Тема слайда", exact=True).select_option("ice-cobalt")
     field = page.get_by_label("HEX-код фона", exact=True)
-    field.fill("#ffccbb")
-    check_live_background(page, ".le-studio-preview", "rgb(255, 204, 187)", "rgb(0, 0, 0)")
+    field.fill("#112233")
+    check_live_background(page, ".le-studio-preview", "rgb(17, 34, 51)", "rgb(255, 255, 255)")
     click(page, "Сбросить фон")
     assert field.input_value().lower() == "#eff6ff"
-    field.fill("112233")
-    check_live_background(page, ".le-studio-preview", "rgb(17, 34, 51)", "rgb(255, 255, 255)")
+    field.fill("fff4dd")
+    check_live_background(page, ".le-studio-preview", "rgb(255, 244, 221)", "rgb(0, 0, 0)")
     with page.expect_response(deck_api + "/save") as saved:
         page.keyboard.press("Control+s")
     assert saved.value.ok
@@ -334,7 +364,7 @@ def check_quiz_appearance(page, deck_api, original):
     for i, slide in enumerate(deck["slides"]):
         if i == index:
             assert slide["themeOverride"] == "ice-cobalt" and not slide.get("design")
-            assert slide["data"] == dict(original["slides"][i]["data"], backgroundColor="#112233")
+            assert slide["data"] == dict(original["slides"][i]["data"], backgroundColor="#fff4dd")
         else:
             assert slide == original["slides"][i]
     page.locator(".le-slide-jump").first.click()
@@ -516,9 +546,15 @@ def check_team(browser, base, entry):
       if (path.closest('.ho-plot').querySelectorAll('.ho-point').length !== 6) throw Error("Lost data")
     }""")
     capture(stage, "05-chart")
-    stage.emulate_media(reduced_motion="reduce")
+    for screen in (stage, product):
+        screen.emulate_media(reduced_motion="no-preference")
+        watch_quiz_entry(screen)
     product.locator("button[data-layout=interactive]").first.click()
-    check_live_background(stage, ".show-slide", "rgb(17, 34, 51)", "rgb(255, 255, 255)")
+    for screen in (stage, product):
+        result = screen.evaluate("window.quizEntry")
+        assert result == "ok", result
+        check_live_background(screen, ".show-slide", "rgb(255, 244, 221)", "rgb(0, 0, 0)")
+        screen.emulate_media(reduced_motion="reduce")
     capture(product, "05-console")
     click(product, "Запустить раунд")
     guest.get_by_text("Ответить можно один раз.").wait_for()

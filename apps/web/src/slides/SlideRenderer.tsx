@@ -1,4 +1,4 @@
-import { AnimatePresence, motion } from "framer-motion";
+import { motion, useReducedMotion } from "framer-motion";
 import type { CanvasElement, PresentationSnapshot, PublicPresentationConfig, Slide } from "@annual/shared";
 import { sectionOrdinal } from "../handoff/HandoffParts";
 import { HandoffSlide, usesHandoff } from "../handoff/HandoffSlide";
@@ -122,6 +122,7 @@ export function SlideRenderer({
   onDeleteCanvasElement,
   onDuplicateCanvasElement
 }: SlideRendererProps) {
+  const reducedMotion = useReducedMotion();
   const slide = overrideSlide ?? deck.slides[snapshot.currentSlideIndex] ?? deck.slides[0];
   if (!slide) return null;
   const stepIndex = overrideStepIndex ?? snapshot.currentStepIndex;
@@ -134,25 +135,32 @@ export function SlideRenderer({
       product={product} staticFrame={!animate} showAllSteps={!animate && !overrideSlide && overrideStepIndex === undefined} />;
   }
 
+  const content = renderLayout(slide, deck, snapshot, stepIndex, {
+    interactive: canvasInteractive,
+    selectedId: selectedCanvasElementId,
+    onSelect: onSelectCanvasElement,
+    onUpdate: onUpdateCanvasElement,
+    onDelete: onDeleteCanvasElement,
+    onDuplicate: onDuplicateCanvasElement
+  });
+  const frame = "flex-1 flex flex-col h-full min-h-0 overflow-hidden";
+  // These layouts paint their own backgrounds. Fading the whole frame would
+  // reveal the stage underneath. Keep their internal animations independent.
+  if (!animate || reducedMotion || slide.layout === "interactive" ||
+      slide.layout === "canvas" || slide.layout === "sandbox") {
+    return <div key={slide.id} className={frame}>{content}</div>;
+  }
+
+  // Replace outgoing content together with its palette, then animate only the new content.
   return (
-    <AnimatePresence mode="wait">
-      <motion.div
-        key={slide.id}
-        initial={animate ? { opacity: 0, y: 12 } : false}
-        animate={{ opacity: 1, y: 0 }}
-        exit={{ opacity: 0, y: -8 }}
-        transition={{ duration: animate ? 0.28 : 0, ease: [0.16, 1, 0.3, 1] }}
-        className="flex-1 flex flex-col h-full min-h-0 overflow-hidden"
-      >
-        {renderLayout(slide, deck, snapshot, stepIndex, {
-          interactive: canvasInteractive,
-          selectedId: selectedCanvasElementId,
-          onSelect: onSelectCanvasElement,
-          onUpdate: onUpdateCanvasElement,
-          onDelete: onDeleteCanvasElement,
-          onDuplicate: onDuplicateCanvasElement
-        })}
-      </motion.div>
-    </AnimatePresence>
+    <motion.div
+      key={slide.id}
+      initial={{ opacity: 0, y: 12 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
+      className={frame}
+    >
+      {content}
+    </motion.div>
   );
 }
