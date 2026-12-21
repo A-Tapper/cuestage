@@ -1,5 +1,7 @@
 import { artworkUrl } from "../handoff/artwork";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
+import { uploadedMedia } from "../interactive/LiveAppearance";
+import { backgroundHex, inkOn } from "../design-system/stageAppearance";
 import { Navigate, useParams } from "react-router-dom";
 import { ArrowRight, BarChart3, MessageCircle, Monitor, Pencil, RefreshCw } from "lucide-react";
 import { StageCanvas } from "../design-system/StageCanvas";
@@ -72,10 +74,18 @@ export function AudienceView() {
     </button>
   </form>;
 
+  const brand = deck?.id === deckId ? deck?.curtain : undefined;
+  const logo = uploadedMedia(brand?.audienceLogoUrl);
+  const accent = backgroundHex(brand?.audienceColor);
+  const brandStyle = accent ? {
+    "--aud-brand": accent,
+    "--aud-ink": inkOn(accent),
+    "--aud-purple": inkOn(accent) === "#ffffff" ? accent : "color-mix(in srgb,"+accent+" 45%,black)"
+  } as CSSProperties : undefined;
   if (joining || !ready || !deck || !snapshot) {
-    return <main className="audience aud-gate">
+    return <main className="audience aud-gate" style={brandStyle}>
       <div className="aud-shell">
-        <Logo />
+        {logo ? <img className="aud-logo" src={logo} alt={deck?.title}/> : <Logo />}
         <section className="aud-card">
           <div className="aud-art"><img alt="" src={artworkUrl("illus/rehearsal")} /></div>
           {failed ? <div role="status">
@@ -96,7 +106,7 @@ export function AudienceView() {
   const product = deck.products.find(p => p.id === current?.productId);
   const live = snapshot.interactive;
   const widget = renderActiveAudienceInteractive(deck, live, current);
-  return <main className="audience">
+  return <main className="audience" style={brandStyle}>
     <div className="aud-shell">
       <header>
         <div className="aud-flex">
@@ -107,6 +117,7 @@ export function AudienceView() {
           }}><span>{audienceName}</span><Pencil size={15} /></button>
         </div>
         {editingName && nameForm}
+        {logo && <img className="aud-logo" src={logo} alt=""/>}
         <h1 title={deck.title}>{deck.title}</h1>
         <p>{product?.name && product.name + " · "}Слайд {snapshot.currentSlideIndex + 1} из {deck.slides.length}</p>
       </header>
@@ -132,7 +143,8 @@ export function AudienceView() {
         {widget ?? <section className="aud-card aud-standby">
           <img src={artworkUrl("illus/skill")} alt="" />
           <h2>Вы в зале</h2>
-          <p>Когда ведущий откроет голосование, здесь появятся варианты ответа.</p>
+          <p className="aud-wait" role="status">Ждём следующий вопрос</p>
+          <p>Варианты ответа появятся автоматически, когда ведущий откроет голосование.</p>
           <button className="aud-primary" onClick={() => selectTab("qa")}>Задать вопрос</button>
         </section>}
       </div>

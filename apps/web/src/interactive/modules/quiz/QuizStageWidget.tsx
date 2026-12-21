@@ -13,5 +13,5 @@ interface QuizStageWidgetProps {
 
 export function QuizStageWidget(props: QuizStageWidgetProps) {
   const seconds = useRoundTimer(props.state);
-  return <LiveStage {...props} seconds={seconds} />;
+  return <LiveStage {...props} seconds={props.state.phase === "open" && props.state.endsAt === null ? props.config.durationSec : seconds} />;
 }

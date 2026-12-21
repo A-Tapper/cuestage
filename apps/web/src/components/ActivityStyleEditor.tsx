@@ -1,0 +1,124 @@
+import { useState } from "react";
+import type { InteractiveStyle, Slide, PollConfig, QuizConfig } from "@annual/shared";
+import { ImageUploader } from "./ImageUploader";
+import { EditorDialog } from "../local/EditorDialog";
+import { InteractiveBackground } from "./InteractiveBackground";
+
+type Activity = Extract<Slide, {layout:"interactive"}>;
+function mergeStyle(style: InteractiveStyle | undefined, patch: Partial<InteractiveStyle>) {
+  const next = { ...style, ...patch };
+  for (const key of Object.keys(next) as (keyof InteractiveStyle)[]) {
+    if (next[key] === undefined) delete next[key];
+  }
+  return Object.keys(next).length ? next : undefined;
+}
+
+type Props = {
+  slide: Activity;
+  allSlides: Slide[];
+  polls: Record<string, PollConfig>;
+  quizzes: Record<string, QuizConfig>;
+  color: string;
+  authHeaders: Record<string,string>;
+  change: (update: (slide:Slide)=>Slide)=>void;
+  copy: (ids:Set<string>)=>void;
+};
+
+export function ActivityStyleEditor({slide, allSlides, polls, quizzes, color, authHeaders, change, copy}:Props) {
+  const [targets,setTargets] = useState<Set<string>>();
+  const s = slide.data.style ?? {};
+  const quiz = slide.data.interactiveType === "quiz";
+  const results = slide.data.interactiveType === "quiz-results";
+  const mode = polls[slide.data.interactiveId]?.pollMode;
+  const cards = quiz || results || !mode || mode === "choice";
+  const custom = Boolean(slide.data.backgroundColor || (s.background && s.background !== "color"));
+  const update = (patch: Partial<InteractiveStyle>) => change(cur => cur.layout === "interactive" ?
+    { ...cur, data:{...cur.data,style:mergeStyle(cur.data.style,patch)} } : cur);
+  const background = (backgroundColor?:string) => change(cur => cur.layout === "interactive" ?
+    { ...cur, data:{...cur.data, backgroundColor, style:backgroundColor ? cur.data.style :
+      mergeStyle(cur.data.style, {background:undefined, gradientColor:undefined, backgroundVideoUrl:undefined, backgroundImageUrl:undefined})} } : cur);
+  const select = (label:string,key:keyof InteractiveStyle,options:Record<string,string>) =>
+    <label>{label}<select value={String(s[key] ?? Object.keys(options)[0])} onChange={e=>update({[key]:e.target.value})}>
+      {Object.entries(options).map(([v,t])=><option key={v} value={v}>{t}</option>)}
+    </select></label>;
+  const range = (label:string,key:keyof InteractiveStyle,initial:number,min:number,max:number,unit:string) =>
+    <label>{label} · {Number(s[key] ?? initial)}{unit}
+      <input type="range" min={min} max={max} value={Number(s[key] ?? initial)}
+        onChange={e=>update({[key]:e.target.valueAsNumber})}/>
+    </label>;
+  const tint = (label:string,key:keyof InteractiveStyle,initial:string) =>
+    <div className="cs-tint"><label>{label}<input type="color" value={String(s[key] ?? initial)}
+      onChange={e=>update({[key]:e.target.value})}/></label>
+      {s[key] && <button onClick={()=>update({[key]:undefined})} aria-label={"Сбросить " + label}>Сбросить</button>}
+    </div>;
+  const options = allSlides.flatMap((item,i)=>{
+    if (item.id === slide.id || item.layout !== "interactive") return [];
+    const { interactiveId:id, interactiveType:kind }=item.data;
+    const title = kind === "quiz-results" ? item.data.headline : (kind === "quiz" ? quizzes : polls)[id]?.question;
+    return [{id:item.id, title:(i+1)+". "+(title || "Интерактив")}];
+  });
+  return <div className="cs-fields">
+    <div className="cs-segments" role="group" aria-label="Источник фона">
+      <button aria-pressed={!custom} onClick={()=>background()}>Из темы</button>
+      <button aria-pressed={custom} onClick={()=>background(color)}>Свой фон</button>
+    </div>
+    {custom && <p className="cs-tip">Свой фон сохраняется при смене темы. Чтобы вернуть фон темы, выберите «Из темы».</p>}
+    {select("Заливка","background",{color:"Цвет",gradient:"Два цвета",image:"Изображение",video:"Видео"})}
+    {s.background === "image" || s.background === "video" ?
+      <ImageUploader key={s.background} uploadOnly acceptVideo={s.background==="video"} authHeaders={authHeaders}
+        label={s.background==="video"?"Видео без звука":"Фоновое изображение"}
+        imageUrl={s.background==="video"?s.backgroundVideoUrl:s.backgroundImageUrl}
+        onChangeUrl={url=>update(s.background==="video"?{backgroundVideoUrl:url}:{backgroundImageUrl:url})}/> :
+      <InteractiveBackground color={color} custom={custom} onChange={background}/>}
+    {s.background==="gradient" && tint("Второй цвет","gradientColor","#9677ff")}
+    <details><summary>{results ? "Заголовок" : "Текст вопроса"}</summary>
+      {select("Шрифт","font",{default:"Как в теме",system:"Системный",serif:"С засечками",mono:"Моноширинный"})}
+      {range("Размер","questionSize",100,65,125,"%")}
+      {tint("Цвет текста","textColor","#211d31")}
+      <label className="cs-check"><input type="checkbox" checked={s.bold ?? (slide.design !== "brand")} onChange={e=>update({bold:e.target.checked})}/> Полужирный</label>
+    </details>
+    {cards && <details><summary>Карточки и результат</summary>
+      {tint("Цвет карточек","cardColor","#ffffff")}
+      {range("Непрозрачность","cardOpacity",100,20,100,"%")}
+      {range("Скругление","cardRadius",20,0,60," пикс.")}
+      {tint("Обводка","cardBorder","#6741d9")}
+      {tint(quiz?"Правильный ответ":results?"Призовые места":"Лидер","winnerColor","#ffdd2d")}
+      {select("Выделение","winnerEffect",{fill:"Заливка",outline:"Контур",glow:"Свечение"})}
+    </details>}
+    <details><summary>{quiz?"Таймер, QR-код и иллюстрация":"QR-код и иллюстрация"}</summary>
+      {quiz && <>
+        {select("Таймер","timer",{inline:"В строке",right:"Справа",hidden:"Скрыть"})}
+        {s.timer!=="hidden" && range("Размер таймера","timerSize",100,80,150,"%")}
+      </>}
+      {select("Боковой блок","side",{auto:"Авто",qr:"QR-код",image:"Иллюстрация",none:"Скрыть"})}
+      {s.side!=="none" && select("Расположение","sidePosition",{right:"Справа",left:"Слева"})}
+      {s.side!=="none" && s.side!=="image" && <>
+        {range("Размер QR-кода","qrSize",100,60,110,"%")}
+        <p>Код появится при доступной зрителям ссылке на эфир.</p>
+      </>}
+      {s.side==="image" && <ImageUploader uploadOnly authHeaders={authHeaders} imageUrl={s.illustrationUrl}
+        label="Своя иллюстрация" onChangeUrl={illustrationUrl=>update({illustrationUrl})}/>}
+    </details>
+    <details><summary>Анимация содержимого</summary>
+      {select("Появление","animation",{none:"Без анимации",fade:"Плавно",slide:"Снизу"})}
+      {s.animation && s.animation!=="none" && range("Длительность","durationMs",300,100,900," мс")}
+    </details>
+    {options.length>0 && <button className="cs-action" onClick={()=>setTargets(new Set())}>Копировать оформление…</button>}
+    {targets && <EditorDialog title="Копировать оформление" close={()=>setTargets(undefined)} footer={<>
+      <button className="le-button" onClick={()=>setTargets(undefined)}>Отмена</button>
+      <button className="le-button le-play" disabled={!targets.size} onClick={()=>{copy(targets);setTargets(undefined)}}>Применить · {targets.size}</button>
+    </>}>
+      <p>Оформление выбранных интерактивов заменится. Вопросы и ответы сохранятся.</p>
+      <div className="cs-fields">
+        <button className="cs-action" onClick={()=>setTargets(new Set(targets.size===options.length?[]:options.map(x=>x.id)))}>
+          {targets.size===options.length?"Снять выделение":"Выбрать все интерактивы"}
+        </button>
+        {options.map(o=><label key={o.id} className="cs-check">
+          <input type="checkbox" checked={targets.has(o.id)} onChange={e=>{
+            const next=new Set(targets); if(e.target.checked)next.add(o.id);else next.delete(o.id);setTargets(next)
+          }}/>{o.title}
+        </label>)}
+      </div>
+    </EditorDialog>}
+  </div>;
+}

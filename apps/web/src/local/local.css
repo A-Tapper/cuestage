@@ -1070,3 +1070,65 @@ body:has(.le-dialog[open]) {overflow:hidden}
   font-size:10px; font-weight:600; padding:1px 6px; border-radius:999px;
   background:#eeebff; color:#5431d4; margin-left:auto; flex:none;
 }
+
+/* Studio: keep the current slide visible while changing its properties. */
+.cs-preview-head,.cs-tint,.cs-tint label,.cs-segments,.cs-fields .cs-check {
+  display:flex;align-items:center;gap:8px;
+}
+.cs-preview-head {justify-content:space-between;flex-wrap:wrap;font-size:13px;color:#625b78;padding:4px 0 8px}
+.cs-fields {display:grid;min-width:0;gap:12px;font-size:13px;color:#403956;margin-top:12px}
+.cs-fields details {border-top:1px solid #e7e5ef;padding:10px 0 0;min-width:0}
+.cs-fields summary,.cs-fields legend {font-weight:600;cursor:pointer;color:#29233b}
+.cs-fields label:not(.cs-check) {display:grid;gap:5px}
+.cs-fields details[open]>*:not(summary) {margin-top:12px}
+.cs-fields select {padding:7px 10px;border-radius:9px;width:100%}
+.cs-fields input[type=range] {width:100%;accent-color:#6241de}
+.cs-fields input[type=color] {width:40px;height:34px;background:white;padding:2px;border-radius:8px;border:1px solid #dedbe8;cursor:pointer}
+.cs-fields .cs-check {line-height:1.45;cursor:pointer;overflow-wrap:anywhere}
+.cs-check input {accent-color:#5b36df;flex:none}
+.cs-fields .cs-tint label {display:flex;flex:1;justify-content:space-between}
+.cs-tint button {font-size:12px;color:#5432ca}
+.cs-segments {padding:4px;gap:2px;background:#eeedf6;border-radius:11px}
+.cs-segments button {flex:1;padding:7px 10px;border-radius:8px;color:#504965;font-size:13px;font-weight:500;white-space:nowrap}
+.cs-preview-head .cs-segments button {flex:1 0 auto}
+.cs-segments button[aria-pressed=true] {color:#512ac8;background:white;box-shadow:0 1px 5px #2717561a}
+.cs-tip {padding:11px 12px;color:#4c3a84;background:#f4f1ff;border-radius:10px;font-size:13px;line-height:1.45}
+.cs-action {display:block;width:100%;padding:9px 10px;color:#512ac8;border:1px solid #dcd5fa;border-radius:9px;background:white;font-size:13px;font-weight:500}
+.cs-tip .cs-action {margin-top:8px}
+.cs-properties [role=tabpanel] input[type=radio] {accent-color:#6040da;flex:none;width:17px;height:17px}
+.cs-properties input,.cs-properties textarea {max-width:100%}
+.cs-properties .le-editor-tabs {max-width:100%;flex-wrap:wrap}
+.cs-properties .le-editor-tabs button {padding:6px 9px}
+.cs-properties .cs-fields [aria-pressed=true][style] {outline:2px solid #6039df;outline-offset:2px}
+@media(min-width:1120px){
+  .le-studio-grid {grid-template-columns:clamp(258px,20vw,314px) minmax(0,1fr);max-width:2060px;width:calc(100% - 32px)}
+  .le-studio-grid>aside,.le-studio-grid>.cs-workspace {grid-column:span 1}
+  .le-studio-grid>.cs-workspace {display:grid;grid-template-columns:minmax(0,1fr) clamp(338px,25vw,420px);gap:16px;align-items:start}
+  .cs-workspace>.le-quickstart-strip {grid-column:1/-1}
+  .cs-workspace>.le-preview-stage {margin:0;align-content:center;min-height:calc(100dvh - 154px);align-self:start}
+  .cs-workspace>.le-preview-stage[data-pinned=true] {top:14px;background:none;backdrop-filter:none;padding:0;box-shadow:none;margin:0}
+  .cs-workspace>.le-preview-stage[data-pinned=true] .le-studio-preview {max-width:min(100%,calc((100dvh - 236px) * 16 / 9))}
+  .cs-workspace>.cs-properties {padding:16px;overflow-wrap:anywhere;min-width:0}
+  .cs-properties :is(.sm\:grid-cols-2,.md\:grid-cols-2,.sm\:grid-cols-3,.md\:grid-cols-3,.lg\:grid-cols-2),
+  .le-studio-grid>aside .sm\:grid-cols-2 {grid-template-columns:minmax(0,1fr)}
+  .cs-properties [role=tabpanel]>.grid {max-width:100%}
+  .cs-properties [role=tabpanel] :is(input,textarea,select){min-width:0}
+  .le-studio-grid>aside>.aurora-card {padding:12px}
+  .le-studio-grid>aside div:has(>.le-slide-jump) {display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px;padding:7px 4px}
+  .le-studio-grid>aside .le-slide-jump+div {grid-column:2;justify-content:flex-end;gap:8px}
+  .le-studio-grid>aside .le-slide-jump[aria-current=false]+div {display:none}
+  .le-studio-grid>aside .le-studio-mini {width:66px}
+  .le-slide-jump:has(.le-studio-mini){column-gap:7px}
+  .le-studio-grid>aside .le-studio-extra{gap:6px}
+  .le-studio-grid>aside .le-studio-extra>button,
+  .le-studio-grid>aside .le-studio-extra>.le-studio-menu-wrap>button {white-space:nowrap;padding-inline:4px;font-size:12px}
+  .le-preview-bar {padding:6px}
+  .le-preview-bar button {padding:6px}
+}
+@media(max-width:1023px){
+  .le-studio-grid[data-outline=false]>aside,.le-studio-grid[data-outline=true]>.cs-workspace {display:none}
+  .cs-segments {flex-wrap:wrap}
+  .cs-preview-head .cs-segments {width:100%}
+  .cs-segments button {padding:8px;font-size:12px}
+  .cs-workspace .le-preview-tools button[aria-label="Закрепить превью"] {display:none}
+}

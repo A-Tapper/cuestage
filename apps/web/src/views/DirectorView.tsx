@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useDirectorPreferences } from "../interactive/DirectorPreferences";
 import { Link, Navigate, useParams, useSearchParams } from "react-router-dom";
 import { QRCodeSVG } from "qrcode.react";
-import { getSlideMaxStep } from "@annual/shared";
+import { checkPresentation, getSlideMaxStep } from "@annual/shared";
 import {
   BarChart3, ChevronLeft, ChevronRight, Clock as ClockIcon, Copy, ExternalLink, EyeOff, MessageCircle,
   Monitor, MonitorOff, MousePointer2, Pause, Pencil, Play, QrCode,
@@ -55,7 +56,9 @@ export function DirectorView() {
   const [laserMode,setLaserMode] = useState(false);
   const [slotRunning,setSlotRunning] = useState(false);
   const [slotRemaining,setSlotRemaining] = useState(480);
-  const [modal,setModal] = useState<"invite"|"stop"|"shortcuts"|null>(null);
+  const [modal,setModal] = useState<"invite"|"stop"|"shortcuts"|"jump"|"next"|null>(null);
+  const {keys, contrast, toggle, settings} = useDirectorPreferences();
+  const issues = useMemo(()=>deck ? checkPresentation(deck) : [],[deck]);
   const [copy,setCopy] = useState("");
   const [stopped,setStopped] = useState(false);
   const [busy,setBusy] = useState(false);
@@ -109,20 +112,23 @@ export function DirectorView() {
       if (event.code==="Space" && target instanceof Element && target.closest("a,button")) return;
       const socket = getSocket();
       if (!socket?.connected) return;
-      if (["ArrowRight","Space","PageDown"].includes(event.code)) {
+      if (["ArrowRight","Space","PageDown","Key"+keys.next].includes(event.code)) {
         event.preventDefault();
         if (intro) socket.emit("curtain:setOpen",{open:true});
         else if (!last) socket.emit("step:next");
-      } else if (event.code==="ArrowLeft" || event.code==="PageUp") {
+      } else if (event.code==="ArrowLeft" || event.code==="PageUp" || event.code==="Key"+keys.prev) {
         event.preventDefault();
         if (!first) socket.emit("step:prev");
-      } else if (event.code === "KeyB") {
+      } else if (event.code === "Key"+keys.jump) {
+        event.preventDefault();
+        setModal("jump");
+      } else if (event.code === "Key"+keys.pause) {
         event.preventDefault();
         socket.emit("stage:setBlackout", { enabled: !blackout });
-      } else if (event.code === "KeyQ") {
+      } else if (event.code === "Key"+keys.qr) {
         event.preventDefault();
         socket.emit("stage:setQrOverlay", { open: !qrOverlayOpen });
-      } else if (event.code === "KeyL") {
+      } else if (event.code === "Key"+keys.laser) {
         event.preventDefault();
         setLaserMode(v => {
           if (v) socket.emit("stage:laser", { x: 0, y: 0, active: false });
@@ -135,7 +141,7 @@ export function DirectorView() {
     };
     window.addEventListener("keydown",onKey);
     return ()=>window.removeEventListener("keydown",onKey);
-  },[ready,first,last,intro,blackout,qrOverlayOpen]);
+  },[ready,first,last,intro,blackout,qrOverlayOpen,keys]);
 
   async function broadcast(action:"start"|"stop") {
     if (!deckId || busy || !ready) return;
@@ -178,6 +184,10 @@ export function DirectorView() {
   }
 
   const next = deck.slides[index+1];
+  const nextProblem = next && issues.find(i=>i.slideId===next.id);
+  const nextType = next?.layout === "interactive" ? next.data.interactiveType : undefined;
+  const nextPhase = next?.layout === "interactive" && nextType !== "quiz-results" ?
+    (nextType==="quiz"?snapshot.interactive.quizzes:snapshot.interactive.polls)[next.data.interactiveId]?.phase : undefined;
   const product = deck.products.find(p=>p.id===current.productId);
   const url = audienceLink(deck);
   const urlLocal = needsLocalViewer(url);
@@ -203,7 +213,7 @@ export function DirectorView() {
   const resultsPath = "/results/" + encodeURIComponent(deckId);
   const stagePath = "/stage/" + encodeURIComponent(deckId);
   const editPath = "/studio/" + encodeURIComponent(deckId);
-  return <main className="dc" onClick={event=>{
+  return <main className="dc" data-contrast={contrast} onClick={event=>{
     if (event.detail>0) (event.target as HTMLElement).closest("button")?.blur();
   }}>
     <header className="dc-head">
@@ -243,7 +253,7 @@ export function DirectorView() {
               <button
                 className="dc-btn"
                 aria-pressed={laserMode}
-                title="Лазерная указка (L)"
+                title={`Лазерная указка (${keys.laser})`}
                 onClick={() => {
                   setLaserMode(v => {
                     if (v) getSocket()?.emit("stage:laser", { x: 0, y: 0, active: false });
@@ -257,7 +267,7 @@ export function DirectorView() {
                 <button
                   className="dc-btn"
                   aria-pressed={qrOverlayOpen}
-                  title="Показать QR-код поверх слайда (Q)"
+                  title={`Показать QR-код поверх слайда (${keys.qr})`}
                   onClick={() => getSocket()?.emit("stage:setQrOverlay", { open: !qrOverlayOpen })}
                 >
                   <QrCode/>QR
@@ -266,7 +276,7 @@ export function DirectorView() {
               <button
                 className="dc-btn"
                 aria-pressed={blackout}
-                title="Чёрный экран / пауза (B)"
+                title={`Чёрный экран / пауза (${keys.pause})`}
                 onClick={() => getSocket()?.emit("stage:setBlackout", { enabled: !blackout })}
               >
                 <MonitorOff/>{blackout ? "Вернуть" : "Пауза"}
@@ -312,7 +322,7 @@ export function DirectorView() {
           )}
           <div className="dc-controls">
             <button className="dc-btn" disabled={first} onClick={()=>getSocket()?.emit("step:prev")}><ChevronLeft/>Назад</button>
-            <div aria-live="polite"><strong>Слайд {index+1} из {deck.slides.length}</strong>
+            <div aria-live="polite"><button className="dc-number" title={"Перейти к слайду ("+keys.jump+")"} onClick={()=>setModal("jump")}><strong>Слайд {index+1} из {deck.slides.length}</strong></button>
               {max>0 && <span>Шаг {step+1} из {max+1}</span>}
             </div>
             <button className="dc-btn dc-primary" disabled={!intro && last} onClick={()=>intro ? toggleIntro() : getSocket()?.emit("step:next")}>
@@ -373,10 +383,16 @@ export function DirectorView() {
           <section className="dc-next-section">
             <span>{next?"Следующий слайд":"Последний слайд"}</span>
             {next && (
+              <>
+              {nextType && <div className="dc-ready" data-warning={!!nextProblem || nextPhase==="open"} role="status">
+                {nextType==="poll"?"Опрос":nextType==="quiz"?"Квиз":"Итоги квиза"} · {nextProblem?.message ||
+                  (nextPhase==="open"?"Приём ответов открыт": nextPhase==="revealed"?"Итоги показаны":nextPhase==="locked"?"Ответы собраны":
+                  nextType==="quiz-results"?"Таблица лидеров":nextPhase==="idle"?"Готов к запуску":"Нет данных раунда")}
+              </div>}
               <div className="dc-next-card">
                 <div className="dc-next-mini" aria-hidden="true" inert>
                   {next.layout !== "sandbox" ? (
-                    <StageCanvas deck={deck} snapshot={snapshot} overrideSlide={next} overrideStepIndex={0} enableCurtain={false}>
+                    <StageCanvas thumbnail deck={deck} snapshot={snapshot} overrideSlide={next} overrideStepIndex={0} enableCurtain={false}>
                       <SlideRenderer deck={deck} snapshot={snapshot} overrideSlide={next} overrideStepIndex={0} animate={false} />
                     </StageCanvas>
                   ) : (
@@ -385,9 +401,11 @@ export function DirectorView() {
                 </div>
                 <div className="dc-next-meta">
                   <h3>{slideTitle(next,deck)}</h3>
+                  {next.layout !== "sandbox" && <button className="dc-enlarge" onClick={()=>setModal("next")}>Увеличить превью</button>}
                   {next.speakerNotes?.trim() && <p data-large={large}>{next.speakerNotes}</p>}
                 </div>
               </div>
+              </>
             )}
           </section>
           {urlLocal && <div className="dc-demo">
@@ -398,11 +416,12 @@ export function DirectorView() {
             </> : <p>Начните вещание, чтобы открыть зал в отдельной вкладке и проверить голосование.</p>}
           </div>}
           <button type="button" className="dc-tips dc-tips-btn" onClick={() => setModal("shortcuts")}>
-            Листайте <kbd>←</kbd><kbd>→</kbd> · Указка <kbd>L</kbd> · QR <kbd>Q</kbd> · Пауза <kbd>B</kbd> · <kbd>?</kbd>
+            Клавиши <kbd>?</kbd> · Указка <kbd>{keys.laser}</kbd> · QR <kbd>{keys.qr}</kbd> · Пауза <kbd>{keys.pause}</kbd>
           </button>
         </section>
         <section className="dc-pane" hidden={tab!=="qa"}><QaDirectorControls questions={interactive.qa} products={deck.products}/></section>
         <section className="dc-pane" hidden={tab!=="settings"}>
+          <div className="dc-prefs">{toggle}<button className="dc-btn" onClick={()=>setModal("shortcuts")}>Горячие клавиши</button></div>
           <DirectorSettings deck={deck} snapshot={snapshot} headers={headers} safe={safe} toggleSafe={()=>setSafe(!safe)}/>
         </section>
       </aside>
@@ -421,15 +440,28 @@ export function DirectorView() {
       {copy && <p role="status">{copy}</p>}
       {live && !urlLocal && <a className="dc-btn" href={url} target="_blank" rel="noreferrer">Открыть как зритель</a>}
     </DirectorDialog>}
+    {modal==="jump" && <DirectorDialog title="Перейти к слайду" close={()=>setModal(null)}>
+      <form className="dc-jump" onSubmit={event=>{
+        event.preventDefault();
+        const value = Number(new FormData(event.currentTarget).get("number"));
+        if (Number.isInteger(value) && value>=1 && value<=deck.slides.length) {jump(value-1);setModal(null)}
+      }}>
+        <label>Номер от 1 до {deck.slides.length}
+          <input required autoFocus name="number" type="number" min={1} max={deck.slides.length} defaultValue={index+1}
+            onFocus={e=>e.target.select()}/>
+        </label>
+        <button className="dc-btn dc-primary">Перейти</button>
+      </form>
+    </DirectorDialog>}
+    {modal==="next" && <DirectorDialog title="Следующий слайд" close={()=>setModal(null)}>
+      {next && next.layout !== "sandbox" ? <div className="dc-expanded">
+        <StageCanvas thumbnail deck={deck} snapshot={snapshot} overrideSlide={next} overrideStepIndex={0} enableCurtain={false}>
+          <SlideRenderer deck={deck} snapshot={snapshot} overrideSlide={next} overrideStepIndex={0} animate={false}/>
+        </StageCanvas>
+      </div> : <p>Предпросмотр недоступен</p>}
+    </DirectorDialog>}
     {modal==="shortcuts" && <DirectorDialog title="Горячие клавиши пульта" close={()=>setModal(null)}>
-      <div className="dc-shortcuts">
-        <div><kbd>→</kbd> / <kbd>Пробел</kbd><span>Следующий шаг или слайд</span></div>
-        <div><kbd>←</kbd><span>Предыдущий шаг или слайд</span></div>
-        <div><kbd>L</kbd><span>Включить или выключить лазерную указку</span></div>
-        <div><kbd>Q</kbd><span>Показать или скрыть QR-код для зала</span></div>
-        <div><kbd>B</kbd><span>Чёрный экран / пауза</span></div>
-        <div><kbd>?</kbd><span>Открыть эту справку</span></div>
-      </div>
+      {settings}
       <footer><button className="dc-btn dc-primary" onClick={()=>setModal(null)}>Понятно</button></footer>
     </DirectorDialog>}
     {modal==="stop" && live && <DirectorDialog title="Остановить вещание?" close={()=>setModal(null)}>

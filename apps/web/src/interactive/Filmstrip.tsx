@@ -43,7 +43,7 @@ function Thumb({deck,snapshot,jump,index}:Props & {index:number}) {
   return <button className="dc-thumb" ref={ref} data-layout={slide.layout} aria-current={active?"step":undefined}
     onClick={()=>jump(index)} aria-label={title} title={title}>
     <div className="dc-mini" aria-hidden="true" inert>
-      {visible && !embed ? <StageCanvas deck={deck} snapshot={snapshot} overrideSlide={slide} overrideStepIndex={step} enableCurtain={false}>
+      {visible && !embed ? <StageCanvas thumbnail deck={deck} snapshot={snapshot} overrideSlide={slide} overrideStepIndex={step} enableCurtain={false}>
         <SlideRenderer deck={deck} snapshot={snapshot} overrideSlide={slide} overrideStepIndex={step} animate={false}/>
       </StageCanvas> : <PanelsTopLeft/>}
     </div>

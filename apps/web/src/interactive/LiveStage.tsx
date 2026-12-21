@@ -3,6 +3,7 @@ import type { DesignId, LeaderboardEntry, PollConfig, PollState, QuizConfig, Qui
 import { Check, Trophy } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import "./live.css";
+import { ActivityIllustration, useActivityStyle } from "./LiveAppearance";
 
 type Props = {
   config: PollConfig | QuizConfig;
@@ -16,6 +17,8 @@ type Props = {
 
 export function LiveStage({ config, state, design = "bets", joinUrl, leaderboard, seconds, metaLabel }: Props) {
   const quiz = "totalAnswers" in state;
+  const style = useActivityStyle();
+  const timer = quiz && state.phase === "open" && Boolean(seconds);
   const pollCfg = !quiz ? (config as PollConfig) : null;
   const pollSt = !quiz ? (state as PollState) : null;
   const pollMode = pollCfg?.pollMode ?? "choice";
@@ -31,14 +34,14 @@ export function LiveStage({ config, state, design = "bets", joinUrl, leaderboard
   return <div className="live-frame">
     <div className={"live-slide live-" + design + (quiz ? " live-quiz" : "")}>
       <div className="live-body">
-        <div className="live-meta">
+        <div className="live-meta" data-timer={timer ? style.timer ?? "inline" : undefined}>
           <span>
             {metaLabel || (quiz ? "Квиз" : pollMode === "rating" ? "Оценка 1–5" : pollMode === "wordcloud" ? "Облако слов" : "Опрос")}
           </span>
-          <strong>{meta}</strong>
+          <strong>{timer && style.timer === "hidden" ? "Приём ответов" : meta}</strong>
           <span>Ответов {total}</span>
         </div>
-        <h2 style={{fontSize:config.question.length > 90 ? "3cqw" : config.question.length > 50 ? "3.55cqw" : "4.2cqw"}}>{config.question}</h2>
+        <h2 style={{fontSize:`calc(var(--act-size) * ${config.question.length > 90 ? 3 : config.question.length > 50 ? 3.55 : 4.2}cqw)`}}>{config.question}</h2>
 
         {!quiz && pollMode === "wordcloud" ? (
           <div
@@ -135,18 +138,18 @@ export function LiveStage({ config, state, design = "bets", joinUrl, leaderboard
         )}
       </div>
       <aside>
-        {showResults && !!top?.length ?
+        {showResults && !!top?.length && style.side !== "qr" && style.side !== "image" ?
           <div className="live-ranks">
             <h3><Trophy /> Лидеры</h3>
             {top.map((entry, i) => <div key={entry.audienceId}>
               <small>{i+1}</small><span>{entry.name}</span><b>{entry.score}</b>
             </div>)}
           </div>
-          : joinUrl ? <div className="live-join">
+          : joinUrl && style.side !== "image" ? <div className="live-join">
             <h3>Участвуйте с телефона</h3>
             <QRCodeSVG value={joinUrl} size={260} level="M" fgColor="#1f1b2e" title="Войти по QR-коду" />
             <span>{joinUrl.replace(/^https?:\/\//, "")}</span>
-          </div> : <img src={artworkUrl(design === "juicy" ? "illus/rehearsal" : "spot/question")} alt="" />}
+          </div> : <ActivityIllustration fallback={<img src={artworkUrl(design === "juicy" ? "illus/rehearsal" : "spot/question")} alt="" />}/>}
       </aside>
     </div>
   </div>;

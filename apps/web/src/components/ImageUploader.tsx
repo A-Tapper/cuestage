@@ -227,13 +227,13 @@ export function ImageUploader({
         </div>
       </div>
 
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         {!uploadOnly && <input
           type="text"
           value={imageUrl || ""}
           onChange={(e) => onChangeUrl(e.target.value.trim() || undefined)}
           placeholder="Или вставьте URL (/uploads/... или https://...)"
-          className="flex-1 rounded-lg bg-white/5 border border-white/15 px-3 py-1.5 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
+          className="grow basis-52 min-w-0 rounded-lg bg-white/5 border border-white/15 px-3 py-1.5 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
         />}
         {showFitToggle && onChangeFit && (
           <div className="flex items-center bg-white/5 border border-white/15 rounded-lg p-0.5 shrink-0">

@@ -1,4 +1,4 @@
-import { currentSlide } from "@annual/shared";
+import { currentSlide, duplicateSlide } from "@annual/shared";
 import { viewerDeck } from "./audience.js";
 import type { TeamUploads } from "../team/uploads.js";
 import crypto from "node:crypto";
@@ -652,7 +652,7 @@ export class DeckStore {
     }
     const designError = this.teamDesigns?.validateChanges(slides, rec.config.slides);
     if (designError) return { ok: false, status: 400, message: designError };
-    const mediaError = this.mediaAttachmentError({ slides }, login);
+    const mediaError = this.mediaAttachmentError({ slides, curtain: rawConfig.curtain }, login);
     if (mediaError) return { ok: false, status: 403, message: mediaError };
 
     const merged: PresentationConfig = {
@@ -736,7 +736,7 @@ export class DeckStore {
       rec.config.zoomCleanMode = Boolean(patch.zoomCleanMode);
     }
     if (patch.curtain) {
-      rec.config.curtain = { ...rec.config.curtain, ...patch.curtain };
+      rec.config.curtain = { ...rec.config.curtain, ...patch.curtain, audienceLogoUrl: rec.config.curtain.audienceLogoUrl };
     }
 
     const version = this.persistDeckRecord(deckId, rec.config);
@@ -805,9 +805,10 @@ export class DeckStore {
       case "duplicateSlide": {
         const idx = cfg.slides.findIndex((s) => s.id === op.slideId);
         if (idx === -1) return { ok: false, message: "Слайд не найден" };
-        const copy = JSON.parse(JSON.stringify(cfg.slides[idx])) as Slide;
-        copy.id = op.newSlideId;
-        cfg.slides.splice(idx + 1, 0, copy);
+        const copy = duplicateSlide(cfg, cfg.slides[idx], op.newSlideId);
+        cfg.polls = copy.polls;
+        cfg.quizzes = copy.quizzes;
+        cfg.slides.splice(idx + 1, 0, copy.slide);
         break;
       }
 
@@ -989,6 +990,7 @@ export class DeckStore {
 
   updateCurtain(patch: Partial<CurtainConfig>): PublicPresentationConfig {
     this.config.curtain = {
+      ...this.config.curtain,
       badge: patch.badge !== undefined ? patch.badge.trim().slice(0, 80) : this.config.curtain.badge,
       title: patch.title !== undefined ? patch.title.trim().slice(0, 120) : this.config.curtain.title,
       subtitle: patch.subtitle !== undefined ? patch.subtitle.trim().slice(0, 200) : this.config.curtain.subtitle,
@@ -1010,6 +1012,7 @@ export class DeckStore {
     const rec = this.loadDeckRecord(deckId);
     if (!rec) return null;
     rec.config.curtain = {
+      ...rec.config.curtain,
       badge: patch.badge !== undefined ? patch.badge.trim().slice(0, 80) : rec.config.curtain.badge,
       title: patch.title !== undefined ? patch.title.trim().slice(0, 120) : rec.config.curtain.title,
       subtitle: patch.subtitle !== undefined ? patch.subtitle.trim().slice(0, 200) : rec.config.curtain.subtitle,
@@ -1075,6 +1078,8 @@ export class DeckStore {
       }
       if (incoming.curtain) {
         next.curtain = {
+          audienceLogoUrl: incoming.curtain.audienceLogoUrl ?? next.curtain.audienceLogoUrl,
+          audienceColor: incoming.curtain.audienceColor ?? next.curtain.audienceColor,
           badge: String(incoming.curtain.badge ?? next.curtain.badge).trim().slice(0, 80),
           title: String(incoming.curtain.title ?? next.curtain.title).trim().slice(0, 120),
           subtitle: String(incoming.curtain.subtitle ?? next.curtain.subtitle).trim().slice(0, 200),

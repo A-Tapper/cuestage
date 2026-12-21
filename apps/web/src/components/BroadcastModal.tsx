@@ -162,6 +162,10 @@ export function BroadcastModal({
                 После запуска откройте пульт и экран в разных вкладках. На встрече показывайте только вкладку
                 с экраном.
               </p>
+              {deck && <p className="cs-tip" role="status">
+                Проверено слайдов · {deck.slides.length}. Интерактивов · {deck.slides.filter(s=>s.layout==="interactive").length}.
+                {issues.length ? " Замечаний · " + issues.length : " Можно начинать эфир."}
+              </p>}
               <PresentationCheck
                 issues={issues}
                 ids={deck?.slides.map((s) => s.id) || []}

@@ -10,6 +10,7 @@ import { usesHandoff } from "../handoff/HandoffSlide";
 import { StyledMedia } from "../slides/layouts/StyledMedia";
 import { StageCurtain } from "./StageCurtain";
 import { stageAppearance } from "./stageAppearance";
+import { ActivityBackdrop } from "../interactive/LiveAppearance";
 
 interface StageCanvasProps {
   deck: PublicPresentationConfig;
@@ -18,6 +19,7 @@ interface StageCanvasProps {
   overrideStepIndex?: number;
   showZoomSafe?: boolean;
   enableCurtain?: boolean;
+  thumbnail?: boolean;
   slotRemainingSec?: number | null;
   children: ReactNode;
   qaOverlay?: ReactNode;
@@ -30,6 +32,7 @@ export function StageCanvas({
   overrideStepIndex,
   showZoomSafe = false,
   enableCurtain = true,
+  thumbnail = false,
   slotRemainingSec = null,
   children,
   qaOverlay
@@ -267,6 +270,8 @@ export function StageCanvas({
             : {})
         }}
       >
+        {slide?.layout === "interactive" && slide.data.style &&
+          <ActivityBackdrop style={slide.data.style} ink={theme.text} still={thumbnail} />}
         {!nativeFullscreen && <div className="stage-dots absolute inset-0 pointer-events-none" />}
 
         {/* Airy minimal top line (clear of Zoom top-right camera corner) */}

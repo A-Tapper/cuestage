@@ -1,5 +1,6 @@
 export * from "./types/deck.js";
 export * from "./framework/canvasRender.js";
+export * from "./framework/duplicateSlide.js";
 export * from "./types/interactive.js";
 export * from "./types/session.js";
 export * from "./protocol/events.js";

@@ -128,3 +128,14 @@
 .aud-reactions {z-index:3}
 .audience article,.audience textarea,.audience .aud-options button {scroll-margin:65px 0 90px}
 .audience .aud-form small {flex-shrink:0}
+
+.aud-logo {max-width:170px;height:40px;object-fit:contain;object-position:left center;margin-top:10px}
+.audience .aud-primary:enabled {background:var(--aud-brand,var(--aud-purple));color:var(--aud-ink,white)}
+.audience .aud-wait {display:inline-flex;align-items:center;gap:10px;border-radius:20px;padding:8px 14px;background:color-mix(in srgb,var(--aud-purple) 9%,white);font-size:14px;color:var(--aud-purple)}
+.aud-wait::before {content:"";height:8px;width:8px;background:currentColor;border-radius:50%}
+@media (prefers-reduced-motion:no-preference) {
+  .aud-wait::before {animation:aud-wait 1.8s ease-in-out infinite alternate}
+  .aud-helper[data-success=true] {animation:aud-confirm .35s ease-out}
+}
+@keyframes aud-wait {to{opacity:.35;transform:scale(.75)}}
+@keyframes aud-confirm {from{opacity:.45;transform:translateY(4px)}}

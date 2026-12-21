@@ -1,11 +1,13 @@
 import { sectionOrdinal } from "../handoff/HandoffParts";
-import { previewSlide } from "../handoff/previewSlide";
+import { previewActivities, previewPhases, type PreviewPhase } from "../interactive/preview";
+import { slideTitle } from "../interactive/Filmstrip";
+import { ImageUploader } from "../components/ImageUploader";
 import { HandoffSlide, usesHandoff } from "../handoff/HandoffSlide";
-import { artworkUrl } from "../handoff/artwork";
+
 import { EditorDialog } from "../local/EditorDialog";
 import { Logo } from "../team/Logo";
 import { StudioStyleButton } from "../local/StylePicker";
-import { hasAppearanceOverride, stageAppearance } from "../design-system/stageAppearance";
+import { hasAppearanceOverride } from "../design-system/stageAppearance";
 import { ExportButton } from "../local/FileActions";
 import { StudioDashboard } from "../team/StudioDashboard";
 import { downloadFile, useTeam } from "../team/api";
@@ -15,6 +17,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import { Link, useNavigate, useParams } from "react-router-dom";
 import {
   currentCanvas,
+  duplicateSlide,
   currentSlide,
   BG_STYLE_OPTIONS,
   MOOD_THEME_LIST,
@@ -22,7 +25,7 @@ import {
   MOOD_THEMES,
   QUICK_ACCENT_COLORS,
   createDefaultSlide,
-  getQuizGroupsFromDeck,
+
   getSlideMaxStep,
   resolveMoodTheme,
   type BgStyle,
@@ -97,11 +100,12 @@ import { SlideRenderer } from "../slides/SlideRenderer";
 
 const STUDIO_LOGIN_STORAGE = "annual_user_login";
 
-function StudioMini({deck, index}: {deck: PublicPresentationConfig; index: number}){
-  const slide = previewSlide(deck, deck.slides[index]);
-  if(slide.layout==="interactive")return <div className="le-studio-mini le-mini-quiz" aria-hidden="true"
-    style={{backgroundColor: stageAppearance(slide, deck.products.find(p => p.id === slide.productId)).swatch}}>
-    <img src={artworkUrl("spot/question")} alt=""/>
+function StudioMini({deck, index, snapshot}: {deck: PublicPresentationConfig; index: number; snapshot: PresentationSnapshot}){
+  const slide = deck.slides[index];
+  if (slide.layout === "interactive") return <div className="le-studio-mini" aria-hidden="true" inert>
+    <StageCanvas thumbnail deck={deck} snapshot={snapshot} overrideSlide={slide} enableCurtain={false}>
+      <SlideRenderer deck={deck} snapshot={snapshot} overrideSlide={slide} animate={false} />
+    </StageCanvas>
   </div>;
   if(!slide.design || !usesHandoff(slide))return null;
   return <div className="le-studio-mini" aria-hidden="true">
@@ -115,12 +119,7 @@ function slideLabel(slide: Slide) {
     (slide.layout !== "interactive" || a.kind === slide.data.interactiveType))?.label ?? slide.layout;
 }
 
-function slideTitle(slide: Slide): string {
-  if (slide.layout === "chapter") return slide.data.milestone || "Заставка главы";
-  if (slide.layout === "quote") return `«${slide.data.quote.slice(0, 34)}…»`;
-  if ("headline" in slide.data && slide.data.headline) return slide.data.headline;
-  return slideLabel(slide);
-}
+
 
 function normalizeClientLogin(raw: string): string {
   return raw
@@ -167,6 +166,7 @@ export function DeckStudioView() {
   const [selectedSlideId, setSelectedSlideId] = useState<string | null>(null);
   const [selectedCanvasElementId, setSelectedCanvasElementId] = useState<string | null>(null);
   const [previewStep, setPreviewStep] = useState(0);
+  const [previewPhase, setPreviewPhase] = useState<PreviewPhase>("idle");
   const [focusedProductId, setFocusedProductId] = useState<string | null>(null);
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
 
@@ -703,43 +703,8 @@ export function DeckStudioView() {
     setFocusedProductId(selectedSlide?.productId ?? null);
   }, [selectedSlide?.id, selectedSlide?.productId]);
 
-  const previewSnapshot: PresentationSnapshot | null = useMemo(() => {
+  const thumbnailSnapshot: PresentationSnapshot | null = useMemo(() => {
     if (!draft) return null;
-    const pollsState: PresentationSnapshot["interactive"]["polls"] = {};
-    for (const [pid, cfg] of Object.entries(draft.polls)) {
-      pollsState[pid] = {
-        id: pid,
-        phase: "open",
-        counts: cfg.options.map((_, idx) => (idx === 0 ? 42 : idx === 1 ? 28 : 15)),
-        totalVotes: 85
-      };
-    }
-    const quizzesState: PresentationSnapshot["interactive"]["quizzes"] = {};
-    for (const [qid, cfg] of Object.entries(draft.quizzes)) {
-      quizzesState[qid] = {
-        id: qid,
-        phase: "open",
-        startedAt: Date.now() - 10_000,
-        endsAt: Date.now() + 20_000,
-        counts: cfg.options.map((_, i) => (i === cfg.correctIndex ? 30 : 8)),
-        totalAnswers: 54
-      };
-    }
-    const sampleLeaderboard = [
-      { audienceId: "1", name: "Анна", score: 940, correctCount: 2 },
-      { audienceId: "2", name: "Дмитрий", score: 880, correctCount: 2 }
-    ];
-    const leaderboardsByGroup: NonNullable<PresentationSnapshot["interactive"]["leaderboardsByGroup"]> = {};
-    for (const g of getQuizGroupsFromDeck(draft)) {
-      leaderboardsByGroup[g.groupId] = {
-        groupId: g.groupId,
-        title: g.title,
-        questionIds: g.questionIds,
-        completedCount: g.questionIds.length,
-        revealedCount: g.questionIds.length,
-        leaderboard: sampleLeaderboard
-      };
-    }
     return {
       activeDeckId: draft.id || "studio-preview",
       currentSlideIndex: selectedSlideIdx,
@@ -752,19 +717,15 @@ export function DeckStudioView() {
       connectedSpeakers: [],
       audienceCount: 48,
       updatedAt: Date.now(),
-      interactive: {
-        activePollId: null,
-        polls: pollsState,
-        activeQuizId: null,
-        quizzes: quizzesState,
-        leaderboard: sampleLeaderboard,
-        leaderboardsByGroup,
-        qa: [],
-        featuredQaId: null,
-        reactionsEnabled: true
-      }
+      interactive: previewActivities(draft, "idle")
     };
   }, [draft, selectedSlideIdx, previewStep]);
+
+  const previewSnapshot = useMemo(() => {
+    if (!draft || !thumbnailSnapshot || selectedSlide?.layout !== "interactive") return thumbnailSnapshot;
+    const phase = selectedSlide.data.interactiveType === "quiz-results" ? "revealed" : previewPhase;
+    return phase === "idle" ? thumbnailSnapshot : { ...thumbnailSnapshot, interactive: previewActivities(draft, phase) };
+  }, [draft, thumbnailSnapshot, previewPhase, selectedSlide]);
 
   const submitLogin = (e: FormEvent) => {
     e.preventDefault();
@@ -862,9 +823,11 @@ export function DeckStudioView() {
       } else if (op.type === "duplicateSlide") {
         const idx = slides.findIndex((s) => s.id === op.slideId);
         if (idx >= 0) {
-          const clone = JSON.parse(JSON.stringify(slides[idx])) as Slide;
-          clone.id = op.newSlideId;
-          slides.splice(idx + 1, 0, clone);
+          const copy = duplicateSlide(prev, slides[idx], op.newSlideId);
+          if (copy.polls !== polls || copy.quizzes !== quizzes) setInteractiveDirty(true);
+          polls = copy.polls;
+          quizzes = copy.quizzes;
+          slides.splice(idx + 1, 0, copy.slide);
           setDirtySlideIds((d) => new Set(d).add(op.newSlideId));
         }
       } else if (op.type === "deleteSlide") {
@@ -1081,7 +1044,7 @@ export function DeckStudioView() {
       {!team.teamMode && <button className="le-button" onClick={logout}>Сменить логин</button>}
     </section>
   </main>;
-  if(deckLoading || !draft || !previewSnapshot || deckMeta?.id!==deckId)
+  if(deckLoading || !draft || !previewSnapshot || !thumbnailSnapshot || deckMeta?.id!==deckId)
     return <main className="le-loading" role="status">Открываем презентацию…</main>;
 
   const activeProductId = focusedProductId ?? selectedSlide?.productId;
@@ -1694,7 +1657,7 @@ export function DeckStudioView() {
               <Sparkles className="w-3.5 h-3.5" /> ИИ-помощник
             </button>
 
-            <div className="le-studio-menu-wrap" ref={importMenuRef} style={{ flex: 1 }}>
+            <div className="le-studio-menu-wrap" ref={importMenuRef} style={{ flex: "1 0 94px" }}>
               <button
                 type="button"
                 data-studio-import-trigger
@@ -1792,6 +1755,23 @@ export function DeckStudioView() {
               />
               <span>Упростить фон для Zoom</span>
             </label>
+            <details className="cs-fields">
+              <summary>Оформление на телефоне</summary>
+              <label>Цвет мероприятия
+                <input type="color" value={draft.curtain.audienceColor || "#583bd2"} onChange={e => {
+                  pushHistory("audience-color");
+                  const curtain = { ...draft.curtain, audienceColor: e.currentTarget.value };
+                  setDraft({ ...draft, curtain }); queueMetaPatch({ curtain });
+                }}/>
+              </label>
+              <ImageUploader authHeaders={authHeaders} label="Логотип мероприятия" uploadOnly
+                imageUrl={draft.curtain.audienceLogoUrl}
+                onChangeUrl={audienceLogoUrl => {
+                  pushHistory("audience-logo");
+                  setDraft(prev => prev && ({ ...prev, curtain: { ...prev.curtain, audienceLogoUrl: audienceLogoUrl || "" } }));
+                  setMetaDirty(true);
+                }} />
+            </details>
           </details>
           <details
             ref={sectionSettingsRef}
@@ -2173,10 +2153,10 @@ export function DeckStudioView() {
                               onClick={() => selectFromOutline(s)}
                               className="le-slide-jump flex-1 text-left min-w-0"
                             >
-                              <StudioMini deck={draft} index={globalIdx}/>
+                              <StudioMini deck={draft} index={globalIdx} snapshot={thumbnailSnapshot}/>
                               <div className="text-xs font-semibold text-white truncate flex items-center gap-1.5">
                                 <span className="truncate">
-                                  {globalIdx + 1}. {slideTitle(s)}
+                                  {globalIdx + 1}. {slideTitle(s, draft)}
                                 </span>
                                 {viewers.map((v) => (
                                   <span
@@ -2468,10 +2448,10 @@ export function DeckStudioView() {
                                   aria-current={active}
                                   className="le-slide-jump flex-1 text-left min-w-0"
                                 >
-                                  <StudioMini deck={draft} index={globalIdx}/>
+                                  <StudioMini deck={draft} index={globalIdx} snapshot={thumbnailSnapshot}/>
                                   <div className="text-xs font-semibold text-white truncate flex items-center gap-1.5">
                                     <span className="truncate">
-                                      {globalIdx + 1}. {slideTitle(s)}
+                                      {globalIdx + 1}. {slideTitle(s, draft)}
                                     </span>
                                     {viewers.map((v) => (
                                       <span
@@ -2558,11 +2538,11 @@ export function DeckStudioView() {
         </aside>
 
         {/* CENTER + RIGHT: Live 16:9 Stage Preview + Step Scrubber + Editor */}
-        <section className="lg:col-span-8 space-y-4">
+        <section className="lg:col-span-8 space-y-4 cs-workspace">
           <div className="le-studio-nav">
             <button onClick={() => switchPanel(true)} aria-label="Структура презентации" title="Слайды и разделы"><Folder size={17}/></button>
             <select aria-label="Выбрать слайд" value={selectedSlide?.id??""} onChange={e=>selectFromOutline(draft.slides[e.target.selectedIndex])}>
-              {draft.slides.map((slide,i)=><option key={slide.id} value={slide.id}>{i+1}. {slideTitle(slide)}</option>)}
+              {draft.slides.map((slide,i)=><option key={slide.id} value={slide.id}>{i+1}. {slideTitle(slide, draft)}</option>)}
             </select>
             <button type="button" onClick={()=>openPickerFor(undefined)}><Plus size={16}/>Слайд</button>
           </div>
@@ -2602,6 +2582,16 @@ export function DeckStudioView() {
           )}
 
           <div className="le-preview-stage" data-pinned={pinnedPreview}>
+            {selectedSlide?.layout === "interactive" && (
+              <div className="cs-preview-head">
+                <span>Предпросмотр{previewPhase !== "idle" || selectedSlide.data.interactiveType === "quiz-results" ? " · Пример ответов" : ""}</span>
+                {selectedSlide.data.interactiveType !== "quiz-results" && <div className="cs-segments" role="group" aria-label="Состояние интерактива">
+                  {(Object.keys(previewPhases) as PreviewPhase[]).map(phase => (
+                    <button key={phase} aria-pressed={phase === previewPhase} onClick={() => setPreviewPhase(phase)}>{previewPhases[phase]}</button>
+                  ))}
+                </div>}
+              </div>
+            )}
             <div className="le-studio-preview aurora-card overflow-hidden">
               <StageCanvas
                 deck={draft}
@@ -2732,6 +2722,28 @@ export function DeckStudioView() {
               slide={selectedSlide}
               product={draft.products.find(p => p.id === selectedSlide.productId)}
               allSlides={draft.slides}
+              onSeparate={() => {
+                const copy = duplicateSlide(draft, selectedSlide, selectedSlide.id);
+                pushHistory();
+                setDraft({ ...draft, polls: copy.polls, quizzes: copy.quizzes,
+                  slides: draft.slides.map(s => s.id === selectedSlide.id ? copy.slide : s) });
+                queueSlidePatch(copy.slide);
+                setInteractiveDirty(true);
+              }}
+              onCopyStyle={(ids) => {
+                if (selectedSlide.layout !== "interactive") return;
+                pushHistory();
+                const slides = draft.slides.map(s => {
+                  if (!ids.has(s.id) || s.layout !== "interactive") return s;
+                  return { ...s, design: selectedSlide.design, themeOverride: selectedSlide.themeOverride,
+                    bgStyle: selectedSlide.bgStyle, accentOverride: selectedSlide.accentOverride,
+                    data: { ...s.data, backgroundColor: selectedSlide.data.backgroundColor,
+                      style: structuredClone(selectedSlide.data.style) } };
+                });
+                setDraft({ ...draft, slides });
+                setDirtySlideIds(prev => new Set([...prev, ...ids]));
+                flashStatus("Оформление скопировано на слайды · " + ids.size);
+              }}
               authHeaders={authHeaders}
               polls={draft.polls}
               quizzes={draft.quizzes}

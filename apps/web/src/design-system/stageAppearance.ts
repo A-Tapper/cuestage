@@ -2,7 +2,11 @@ import { resolveMoodTheme, type MoodTheme, type Product, type Slide } from "@ann
 
 export function hasAppearanceOverride(slide: Slide) {
   return Boolean(slide.themeOverride || slide.bgStyle || slide.accentOverride ||
-    (slide.layout === "interactive" && slide.data.backgroundColor));
+    (slide.layout === "interactive" && (slide.data.backgroundColor || hasActivityStyle(slide.data.style))));
+}
+
+export function hasActivityStyle(style?: object) {
+  return style && Object.values(style).some(value => value !== undefined);
 }
 
 export function backgroundHex(value?: string) {
@@ -10,7 +14,7 @@ export function backgroundHex(value?: string) {
 }
 
 // Choose the higher contrast of black and white using relative luminance.
-function inkOn(hex: string) {
+export function inkOn(hex: string) {
   const [r, g, b] = [1, 3, 5].map(i => {
     const channel = parseInt(hex.slice(i, i + 2), 16) / 255;
     return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
@@ -40,12 +44,14 @@ export function stageAppearance(slide?: Slide, product?: Product) {
   // a classic theme is chosen or the author overrides a specific property.
   const classic = !slide.design && Boolean(slide.themeOverride || product?.themeId);
   const background = backgroundHex(slide.data.backgroundColor);
-  const liveBackground = classic || Boolean(background || slide.bgStyle);
+  const fill = slide.data.style?.background;
+  const ownFill = fill && fill !== "color";
+  const liveBackground = classic || Boolean(background || slide.bgStyle || ownFill);
   const liveAccent = classic || Boolean(slide.accentOverride || (!slide.design && product?.accentOverride));
   const packBg = slide.design === "juicy" ? "#2b1d86" : slide.design === "brand" ? "#5848c3" : "#ede8f6";
   const swatch = background ?? (classic ? theme.bg : packBg);
   return {
-    theme: background || (!classic && slide.bgStyle) ? onBackground(theme, swatch) : theme,
+    theme: background || ownFill || (!classic && slide.bgStyle) ? onBackground(theme, swatch) : theme,
     swatch, background, liveBackground, liveAccent,
     accentInk: inkOn(theme.accent)
   };

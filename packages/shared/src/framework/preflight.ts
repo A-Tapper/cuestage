@@ -37,6 +37,7 @@ export function checkPresentation(deck: PublicPresentationConfig): PresentationI
   if (blank(deck.title)) issues.push({ code: "untitled", severity: "warning", message: "Дайте презентации название, чтобы её было проще найти." });
   if (!deck.slides.length) issues.push({ code: "empty", severity: "error", message: "Добавьте хотя бы один слайд." });
   const ids = new Set<string>();
+  const questions = new Set<string>();
   for (const slide of deck.slides) {
     const issue = (code: string, message: string, severity: PresentationIssue["severity"] = "warning") => {
       issues.push({ slideId: slide.id, severity, code, message });
@@ -80,6 +81,16 @@ export function checkPresentation(deck: PublicPresentationConfig): PresentationI
       switch(slide.layout) {
         case "interactive": {
           const {interactiveType,interactiveId} = slide.data;
+          const style = slide.data.style;
+          if ((style?.background === "image" && !style.backgroundImageUrl) ||
+              (style?.background === "video" && !style.backgroundVideoUrl)) {
+            issue("missing-background", "Файл фона не выбран. В эфире появится цвет слайда.");
+          }
+          const questionKey = interactiveType + ":" + interactiveId;
+          if (interactiveType !== "quiz-results" && questions.has(questionKey)) {
+            issue("linked-question", "На нескольких слайдах один вопрос с общими ответами. Проверьте привязку.");
+          }
+          questions.add(questionKey);
           if (interactiveType === "quiz") {
             const q = deck.quizzes[interactiveId];
             if (!q) error("missing-quiz", "Привяжите квиз к слайду заново.");
@@ -99,7 +110,9 @@ export function checkPresentation(deck: PublicPresentationConfig): PresentationI
           } else {
             const q = deck.polls[interactiveId];
             if(!q) error("missing-poll", "Привяжите опрос к слайду заново.");
-            else checkQuestion(q.question,q.options,null);
+            else if (q.pollMode === "wordcloud") {
+              if (blank(q.question)) error("question", "Сформулируйте вопрос для зала.");
+            } else checkQuestion(q.question,q.options,null);
           }
           break;
         }

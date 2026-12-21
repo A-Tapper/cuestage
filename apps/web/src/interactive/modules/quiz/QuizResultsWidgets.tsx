@@ -15,6 +15,8 @@ import { usePresentationStore } from "../../../store/presentationStore";
 import { DirectorDialog } from "../../DirectorDialog";
 import { audienceLink, needsLocalViewer } from "../../audienceLink";
 import "../../live.css";
+import { ActivityIllustration, useActivityStyle } from "../../LiveAppearance";
+import { artworkUrl } from "../../../handoff/artwork";
 
 function resolveGroupStats(
   groupId: string,
@@ -91,6 +93,7 @@ export function QuizResultsStageWidget({
 }) {
   const stats = resolveGroupStats(groupId, deck, interactive, subtitle);
   const top = stats.leaderboard.slice(0, 10);
+  const style = useActivityStyle();
   const url = audienceLink(deck);
   const joinUrl = deck.id && !needsLocalViewer(url) ? url : undefined;
 
@@ -107,7 +110,7 @@ export function QuizResultsStageWidget({
                 : "Вопросы ещё не добавлены"}
             </span>
           </div>
-          <h2 style={{ fontSize: headline.length > 72 ? "3.1cqw" : "3.8cqw" }}>
+          <h2 style={{ fontSize: `calc(var(--act-size) * ${headline.length > 72 ? 3.1 : 3.8}cqw)` }}>
             {headline || `Итоги · ${stats.title}`}
           </h2>
 
@@ -138,7 +141,7 @@ export function QuizResultsStageWidget({
         </div>
 
         <aside>
-          {joinUrl ? (
+          {style.side === "image" ? <ActivityIllustration fallback={<img alt="" src={artworkUrl("spot/question")}/>}/> : joinUrl ? (
             <div className="live-join">
               <h3>Экран зрителя</h3>
               <QRCodeSVG value={joinUrl} size={240} level="M" fgColor="#1f1b2e" title="Войти по QR-коду" />

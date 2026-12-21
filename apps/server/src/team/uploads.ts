@@ -10,6 +10,10 @@ function uploadName(url: unknown): string | undefined {
 function mediaUrls(slide: Slide): unknown[] {
   if (!slide?.data) return [];
   switch (slide.layout) {
+    case "interactive": {
+      const style = slide.data.style;
+      return [style?.backgroundImageUrl, style?.backgroundVideoUrl, style?.illustrationUrl];
+    }
     case "hero":
       if (getOriginalLayout(slide.designLayout)) {
         return Object.values(slide.data.templateValues ?? {});
@@ -48,8 +52,10 @@ function mediaUrls(slide: Slide): unknown[] {
   }
 }
 
-function uploadNames(config: Partial<Pick<PresentationConfig, "slides">>): Set<string> {
+function uploadNames(config: Partial<Pick<PresentationConfig, "slides" | "curtain">>): Set<string> {
   const names = new Set<string>();
+  const logo = uploadName(config.curtain?.audienceLogoUrl);
+  if (logo) names.add(logo);
   for (const slide of Array.isArray(config.slides) ? config.slides : []) {
     for (const url of mediaUrls(slide)) {
       const name = uploadName(url);
@@ -106,7 +112,7 @@ export class TeamUploads {
   }
 
   attachmentError(
-    config: Partial<Pick<PresentationConfig, "slides">>,
+    config: Partial<Pick<PresentationConfig, "slides" | "curtain">>,
     login: string,
     canAccessDeck: (id: string) => boolean
   ): string | undefined {

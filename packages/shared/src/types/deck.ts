@@ -36,6 +36,8 @@ export interface Product {
 export type CurtainEffect = "spotlights" | "aurora" | "starlight" | "prism";
 
 export interface CurtainConfig {
+  audienceLogoUrl?: string;
+  audienceColor?: string;
   badge: string;
   title: string;
   subtitle: string;
@@ -208,7 +210,33 @@ export interface SandboxData {
   showContent?: boolean;
 }
 
+export interface InteractiveStyle {
+  background?: "color" | "gradient" | "image" | "video";
+  gradientColor?: string;
+  backgroundImageUrl?: string;
+  backgroundVideoUrl?: string;
+  font?: "system" | "serif" | "mono";
+  questionSize?: number;
+  textColor?: string;
+  bold?: boolean;
+  cardColor?: string;
+  cardOpacity?: number;
+  cardRadius?: number;
+  cardBorder?: string;
+  winnerColor?: string;
+  winnerEffect?: "fill" | "outline" | "glow";
+  timer?: "inline" | "right" | "hidden";
+  timerSize?: number;
+  side?: "auto" | "qr" | "image" | "none";
+  sidePosition?: "left" | "right";
+  qrSize?: number;
+  illustrationUrl?: string;
+  animation?: "slide" | "fade" | "none";
+  durationMs?: number;
+}
+
 export interface InteractiveStageData {
+  style?: InteractiveStyle;
   backgroundColor?: string;
   interactiveType: "poll" | "quiz" | "quiz-results";
   interactiveId: string;

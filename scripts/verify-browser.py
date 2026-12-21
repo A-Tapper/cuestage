@@ -1,4 +1,5 @@
 """Run the team UI against a disposable server. Requires Python Playwright and a Chromium browser."""
+import base64
 import os
 import io
 import json
@@ -370,6 +371,125 @@ def check_quiz_appearance(page, deck_api, original):
     page.locator(".le-slide-jump").first.click()
 
 
+def check_activity_studio(browser, owner, base):
+    page = browser.new_page(storage_state=owner.context.storage_state(), reduced_motion="reduce")
+    page.set_viewport_size({"width": 1366, "height": 768})
+    page.set_default_timeout(10000)
+    api = page.request
+    poll = {"id": "p", "productId": None, "question": "Куда поедем летом?", "options": ["Казань", "Иркутск", "Пермь", "Сочи"]}
+    quiz = dict(poll, id="q", question="Какой ответ верный?", correctIndex=1, durationSec=30)
+    config = {"title": "Проверка интерактивов", "speakers": [], "products": [],
+              "quizzes": {"q": quiz}, "polls": {"p": poll}, "slides": [
+        {"id": "slide-" + kind, "productId": None, "speakerNotes": "", "layout": "interactive",
+         "data": {"interactiveType": kind, "interactiveId": key, "headline": "Итоги квиза", "subtitle": ""}}
+        for kind, key in [("poll", "p"), ("quiz", "q"), ("quiz-results", "__all__")]]}
+    response = api.post(base + "/api/studio/decks/import-json", data={"config": config})
+    assert response.ok
+    deck_id = response.json()["deck"]["id"]
+    url = base + "/api/studio/decks/" + deck_id
+    page.goto(base + "/studio/" + deck_id)
+    preview = page.locator(".le-studio-preview")
+    slides = page.locator(".le-slide-jump")
+    click(page, "Голосование")
+    counts = [int(x) for x in preview.locator(".live-answer small").all_text_contents()]
+    assert len(counts) == 4 and f"Ответов {sum(counts)}" in preview.inner_text()
+    questions = {0: "Куда поедем зимой?", 2: "Какой город ближе всего к Байкалу?"}
+    for i, label in [(0, "Вопрос опроса"), (2, "Вопрос викторины")]:
+        slides.nth(i).click()
+        page.get_by_title("Дублировать слайд (Ctrl+D)").click()
+        page.get_by_label(label, exact=True).fill(questions[i])
+        assert questions[i] in slides.nth(i+1).inner_text()
+        assert questions[i] not in slides.nth(i).inner_text()
+    click(page, "Итоги")
+    preview.get_by_label("Правильный ответ").wait_for()
+    page.get_by_role("tab", name="Оформление", exact=True).click()
+    page.get_by_label("HEX-код фона").fill("fff4dd")
+    page.get_by_title("Тема слайда", exact=True).select_option("ice-cobalt")
+    check_live_background(page, ".le-studio-preview", "rgb(255, 244, 221)", "rgb(0, 0, 0)")
+    click(page, "Из темы")
+    assert page.get_by_label("HEX-код фона").input_value().lower() == "#eff6ff"
+    page.get_by_label("Заливка", exact=False).first.select_option("gradient")
+    gradient = preview.locator(".stage-surface-root > [style*='linear-gradient']")
+    assert gradient.evaluate("el => getComputedStyle(el).backgroundImage.startsWith('linear-gradient')")
+    page.get_by_text("Карточки и результат", exact=True).click()
+    page.get_by_label("Цвет карточек", exact=True).fill("#241354")
+    page.locator(".cs-properties").get_by_label("Правильный ответ", exact=True).fill("#fbe773")
+    card_color = "el => getComputedStyle(el).backgroundColor"
+    assert preview.locator(".live-answer[data-winner=true]").evaluate(card_color) == "rgb(251, 231, 115)"
+    assert preview.locator(".live-answer[data-winner=false]").first.evaluate(
+        "el => getComputedStyle(el).color") == "rgb(255, 255, 255)"
+    page.get_by_text("Карточки и результат", exact=True).click()
+    page.evaluate("window.scrollTo(0,0)")
+    page.locator(".le-toast").wait_for(state="hidden")
+    assert not page.locator(".le-studio-mini [data-winner=true]").count()
+    assert page.locator(".cs-preview-head button").evaluate_all(
+        "buttons => buttons.every(button => button.scrollWidth <= button.clientWidth)")
+    capture(page, "04-quiz-style")
+    page.set_viewport_size({"width": 354, "height": 740})
+    preview.wait_for()
+    capture(page, "04-quiz-style-mobile")
+    page.set_viewport_size({"width": 1366, "height": 768})
+    click(page, "Копировать оформление…")
+    page.get_by_role("dialog").get_by_role("checkbox").first.check()
+    click(page, "Применить · 1")
+    page.get_by_text("Настройки презентации", exact=True).click()
+    page.get_by_text("Оформление на телефоне", exact=True).click()
+    page.get_by_label("Цвет мероприятия").fill("#bc1244")
+    pixel = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")
+    with page.expect_response("**/api/uploads") as upload:
+        page.locator(".le-studio-opts input[type=file]").set_input_files(
+            {"name": "mark.png", "mimeType": "image/png", "buffer": pixel})
+    assert upload.value.ok
+    page.locator(".le-studio-opts img").wait_for()
+    with page.expect_response(url + "/save") as saved:
+        page.keyboard.press("Control+s")
+    assert saved.value.ok
+    deck = api.get(url).json()["deck"]
+    data = [slide["data"] for slide in deck["slides"]]
+    for i, configs in [(0, "polls"), (2, "quizzes")]:
+        original, copy = (deck[configs][row["interactiveId"]] for row in data[i:i+2])
+        assert original["question"] == (poll if i == 0 else quiz)["question"]
+        assert copy["question"] == questions[i]
+        assert original["id"] != copy["id"]
+    assert data[0]["style"]["background"] == data[3]["style"]["background"] == "gradient"
+    assert not data[1].get("style") and not data[2].get("style")
+    assert deck["curtain"]["audienceColor"] == "#bc1244"
+    assert deck["curtain"]["audienceLogoUrl"].startswith("/uploads/")
+    assert api.post(url + "/broadcast/start", data={}).ok
+    page.goto(base + "/director/" + deck_id)
+    click(page, "Показать")
+    click(page, "Увеличить превью")
+    page.locator(".dc-expanded .live-slide").wait_for()
+    page.keyboard.press("Escape")
+    click(page, "Настройки")
+    click(page, "Высокая контрастность")
+    click(page, "Горячие клавиши")
+    page.get_by_label("Перейти к слайду", exact=True).select_option("J")
+    click(page, "Понятно")
+    page.reload()
+    page.locator(".dc[data-contrast=true]").wait_for()
+    page.keyboard.press("j")
+    page.locator(".dc-jump input").fill("4")
+    click(page, "Перейти")
+    page.locator(".show-slide .live-quiz").wait_for()
+    guest = create_page(browser, mobile=True)
+    guest.goto(base + "/join/" + deck_id, wait_until="networkidle")
+    guest.locator(".aud-logo").evaluate("img => img.decode()")
+    assert guest.locator(".audience").evaluate("el=>getComputedStyle(el).getPropertyValue('--aud-brand').trim().toLowerCase()") == "#bc1244"
+    guest.locator("#aud-name").fill("Лена")
+    click(guest, "Войти и участвовать")
+    guest.get_by_text("Ведущий скоро запустит таймер.").wait_for()
+    click(page, "Запустить раунд")
+    guest.locator(".aud-options button").first.click()
+    guest.get_by_text("Ответ принят.", exact=False).wait_for()
+    capture(guest, "06-confirmed")
+    guest.close()
+    assert api.post(url + "/broadcast/stop", data={}).ok
+    assert api.delete(url).ok
+    page.close()
+    print("PASS: independent copies, preview phases, styling, director shortcuts and branded mobile quiz", flush=True)
+
+
 def check_team(browser, base, entry):
     owner = create_page(browser)
     owner.goto(entry.as_uri(), wait_until="commit")
@@ -384,6 +504,7 @@ def check_team(browser, base, entry):
     owner.goto(base + "/studio")
     onboard(owner)
     check_agent(owner, base)
+    check_activity_studio(browser, owner, base)
     if os.getenv("CUESTAGE_TEST_ORIGINALS") == "1":
         check_live_originals(browser, owner, base)
     if os.getenv("CUESTAGE_TEST_IMPORT") == "1":
@@ -477,7 +598,7 @@ def check_team(browser, base, entry):
     assert result["deck"]["slides"][0]["designLayout"] == "poster"
     assert result["deck"]["slides"][5]["data"]["templateValues"]["t3"] == "Обсудим результаты"
     product.locator(".le-studio-mini .ho-poster").first.wait_for(state="attached")
-    product.locator(".le-studio-mini .ho-quiz").first.wait_for(state="attached")
+    product.locator(".le-studio-mini .live-quiz").first.wait_for(state="attached")
     for slide in result["deck"]["slides"]:
         assert slide["design"] == "bets" and not slide.get("speakerNotes") and "comment" not in slide
 

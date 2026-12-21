@@ -75,3 +75,41 @@
 }
 [data-live-accent] .live-ranks h3,
 [data-live-accent] .live-empty svg {color:color-mix(in srgb,var(--p-accent) 64%,#1f1b2e)}
+
+.act-style {display:contents}
+.act-style .live-slide {font-family:var(--act-font,"T-Sans",system-ui,sans-serif)}
+.act-style .live-body {color:var(--act-text,inherit);min-width:0}
+.act-style .live-slide h2 {font-weight:var(--act-weight,700)}
+.act-style .live-brand h2 {font-weight:var(--act-weight,500)}
+.act-style[data-cards] .live-slide :is(.live-answer,.live-podium-row) {
+  border:var(--act-border,none);
+  background:color-mix(in srgb,var(--act-card,white) var(--act-opacity),transparent);
+  color:var(--act-ink,#1f1b2e);
+  border-radius:var(--act-radius,1.55cqw)
+}
+.act-style[data-cards] .live-juicy .live-answer {border-radius:var(--act-radius,4.5cqw)}
+.act-style[data-cards] :is(.live-answer,.live-podium-row) small {color:inherit;opacity:.8}
+.act-style[data-cards] .live-slide :is(.live-answer[data-winner=true],.live-podium-row[data-top=true]) {
+  background:var(--act-winner,var(--act-result,#ffdd2d)); color:var(--act-winner-ink,#1f1b2e)
+}
+[data-live-accent] .act-style {--act-result:color-mix(in srgb,var(--p-accent) 32%,white)}
+.act-style:is([data-winner-effect=outline],[data-winner-effect=glow]) .live-slide :is(.live-answer[data-winner=true],.live-podium-row[data-top=true]) {
+  background:var(--act-card,white);color:var(--act-ink,#1f1b2e);
+  box-shadow:inset 0 0 0 4px var(--act-winner,var(--p-accent))
+}
+.act-style[data-winner-effect=glow] .live-slide :is(.live-answer[data-winner=true],.live-podium-row[data-top=true]) {
+  box-shadow:inset 0 0 0 3px var(--act-winner,var(--p-accent)),0 0 20px var(--act-winner,var(--p-accent))
+}
+.act-style .live-meta[data-timer] strong {font-size:var(--act-timer)}
+.act-style .live-meta[data-timer=right] strong {order:1}
+.act-style .live-join svg {height:var(--act-qr);width:var(--act-qr);max-width:100%;background:white}
+.act-style[data-position=left] .live-slide {grid-template-columns:25cqw minmax(0,1fr)}
+.act-style[data-position=left] aside {order:-1}
+.act-style[data-side=none] .live-slide {grid-template-columns:minmax(0,1fr)}
+.act-style[data-side=none] aside {display:none}
+@media (prefers-reduced-motion:no-preference) {
+  .act-style[data-animation=fade] .live-body {animation:act-fade var(--act-duration) ease-out}
+  .act-style[data-animation=slide] .live-body {animation:act-rise var(--act-duration) ease-out}
+}
+@keyframes act-fade {from{opacity:0}}
+@keyframes act-rise {from{transform:translateY(16px);opacity:.2}}

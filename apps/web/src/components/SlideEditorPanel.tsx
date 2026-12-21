@@ -3,7 +3,7 @@ import { patchCanvasText } from "../slides/layouts/CanvasText";
 import { useState } from "react";
 import { hasAppearanceOverride, stageAppearance } from "../design-system/stageAppearance";
 import { confirmSlotReset, restyle } from "../local/StylePicker";
-import { InteractiveBackground } from "./InteractiveBackground";
+import { ActivityStyleEditor } from "./ActivityStyleEditor";
 import { usesHandoff } from "../handoff/HandoffSlide";
 import { activeOriginal, OriginalFields, originalValues } from "../local/OriginalPicker";
 import {ChartPaste} from "../local/ChartPaste";
@@ -142,6 +142,8 @@ function ScreenElementToggle({
 }
 
 interface SlideEditorPanelProps {
+  onSeparate: () => void;
+  onCopyStyle: (ids:Set<string>) => void;
   product?: Product;
   slide: Slide;
   allSlides?: Slide[];
@@ -156,6 +158,8 @@ interface SlideEditorPanelProps {
 }
 
 export function SlideEditorPanel({
+  onSeparate,
+  onCopyStyle,
   slide,
   product,
   allSlides = [],
@@ -170,6 +174,9 @@ export function SlideEditorPanel({
 }: SlideEditorPanelProps) {
   const [openBentoMedia, setOpenBentoMedia] = useState<Record<number, boolean>>({});
   const [activeTab, setActiveTab] = useState<"content" | "appearance" | "notes">("content");
+  const linked = slide.layout === "interactive" && slide.data.interactiveType !== "quiz-results" &&
+    allSlides.some(other => other.layout === "interactive" && other.id !== slide.id &&
+      other.data.interactiveType === slide.data.interactiveType && other.data.interactiveId === slide.data.interactiveId);
   const handoff = usesHandoff(slide);
   const isPack = handoff || (slide.layout === "interactive" && Boolean(slide.design));
   const appearance = stageAppearance(slide, product);
@@ -194,7 +201,9 @@ export function SlideEditorPanel({
   };
 
   return (
-    <div className="aurora-card p-5 space-y-4">
+    <div className="cs-properties aurora-card p-5 space-y-4">
+      {linked && <div className="cs-tip">Этот вопрос используется на нескольких слайдах. Изменения затронут их все.
+        <button className="cs-action" onClick={onSeparate}>Сделать независимым</button></div>}
       {warnings.length > 0 && (
         <div className="p-3 rounded-xl bg-amber-500/15 border border-amber-400/40 space-y-1">
           {warnings.map((w, i) => (
@@ -296,14 +305,8 @@ export function SlideEditorPanel({
           </div>
 
           {slide.layout === "interactive" && (
-            <InteractiveBackground
-              key={slide.id}
-              color={appearance.swatch}
-              custom={Boolean(slide.data.backgroundColor)}
-              onChange={backgroundColor => onChangeSlide(s => s.layout === "interactive"
-                ? { ...s, data: { ...s.data, backgroundColor } }
-                : s)}
-            />
+            <ActivityStyleEditor key={slide.id} slide={slide} color={appearance.swatch} allSlides={allSlides}
+              polls={polls} quizzes={quizzes} authHeaders={authHeaders} change={onChangeSlide} copy={onCopyStyle} />
           )}
           {!handoff && <div className="flex flex-wrap items-center gap-2.5 pt-2 border-t border-white/10">
             <span className="text-xs text-slate-400">Акцент слайда</span>
@@ -1261,7 +1264,7 @@ export function SlideEditorPanel({
 
           {slide.layout === "hero" && !original && (
             <>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="text-xs text-slate-300">Бейдж</label>
                   <input
@@ -2076,6 +2079,7 @@ export function SlideEditorPanel({
                   <label className="text-xs text-slate-300">Вопрос опроса</label>
                   <input
                     type="text"
+                    aria-label="Вопрос опроса"
                     value={poll.question}
                     onChange={(e) => onChangePoll(pid, (p) => ({ ...p, question: e.target.value }))}
                     className="w-full rounded-lg bg-white/5 border border-white/15 px-3 py-2 text-xs text-white"
@@ -2153,6 +2157,7 @@ export function SlideEditorPanel({
                           <div key={idx} className="flex items-center gap-2">
                             <input
                               type="text"
+                              aria-label={"Вариант опроса " + (idx+1)}
                               value={opt}
                               onChange={(e) =>
                                 onChangePoll(pid, (p) => {
@@ -2210,6 +2215,7 @@ export function SlideEditorPanel({
                     <input
                       type="text"
                       value={quizCfg.quizGroupTitle ?? currentMeta.title}
+                      aria-label="Название серии вопросов"
                       placeholder="Например: Большой квиз"
                       onChange={(e) => {
                         const rawTitle = e.target.value;
@@ -2252,6 +2258,7 @@ export function SlideEditorPanel({
                         type="number"
                         min={5}
                         max={300}
+                        aria-label="Время на ответ в секундах"
                         value={quizCfg.durationSec}
                         onChange={(e) => {
                           const sec = Math.max(5, Math.min(300, Number(e.target.value) || 25));
@@ -2265,6 +2272,7 @@ export function SlideEditorPanel({
                   <label className="text-xs text-slate-300 block">Вопрос викторины</label>
                   <input
                     type="text"
+                    aria-label="Вопрос викторины"
                     value={quizCfg.question}
                     onChange={(e) =>
                       onChangeQuiz(qid, (q) => ({ ...q, question: e.target.value }))
@@ -2295,11 +2303,14 @@ export function SlideEditorPanel({
                         <div key={idx} className="flex items-center gap-2">
                           <input
                             type="radio"
+                            aria-label={"Правильный вариант " + (idx+1)}
+                            name={"correct-" + qid}
                             checked={isCorrect}
                             onChange={() => onChangeQuiz(qid, (q) => ({ ...q, correctIndex: idx }))}
                           />
                           <input
                             type="text"
+                            aria-label={"Вариант квиза " + (idx+1)}
                             value={opt}
                             onChange={(e) =>
                               onChangeQuiz(qid, (q) => {
@@ -2313,6 +2324,7 @@ export function SlideEditorPanel({
                           {quizCfg.options.length > 2 && !isCorrect && (
                             <button
                               type="button"
+                              aria-label={"Удалить вариант " + (idx+1)}
                               onClick={() =>
                                 onChangeQuiz(qid, (q) => ({
                                   ...q,
