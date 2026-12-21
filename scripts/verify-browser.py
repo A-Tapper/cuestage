@@ -44,8 +44,9 @@ def check_art(page, container):
 
 
 def onboard(page):
-    click(page, "Собрать слайды")
-    click(page, "Выбрать оформление")
+    click(page, "Посмотреть, как соберутся 6 слайдов")
+    page.locator(".cw-strip button").nth(5).wait_for()
+    click(page, "Дальше: стили и команда")
     for i, style in enumerate(("juicy", "brand", "bets")):
         page.locator(".cw-designs button").nth(i).click()
         page.locator(".cw-stage .ho-" + style + " .ho-cover").wait_for()
@@ -54,15 +55,17 @@ def onboard(page):
         assert not page.locator(".cw-stage img[src*='shields']").count()
     page.locator(".cw-designs button[aria-pressed=true]").filter(has_text="Big Bets").wait_for()
     capture(page, "00-welcome" if page.viewport_size["width"] > 600 else "00-welcome-mobile")
-    click(page, "К показу")
-    page.get_by_role("button", name="Начать показ").wait_for()
+    click(page, "Дальше: попробовать живой эфир")
+    page.get_by_role("toolbar", name="Попробовать инструменты ведущего").wait_for()
     page.reload()
-    click(page, "Начать показ")
+    page.locator(".cw-controls").get_by_text("Слайд 1 из 6").wait_for()
+    assert page.get_by_role("button", name="Назад", exact=True).is_disabled()
     for _ in range(4):
-        click(page, "Далее")
-    assert page.get_by_role("button", name="Далее").is_disabled()
+        click(page, "Вперёд")
     click(page, "На 5 процентных пунктов")
-    click(page, "Далее")
+    page.locator(".cw-quiz [role=status]").get_by_text("Верно!").wait_for()
+    click(page, "Вперёд")
+    assert page.get_by_role("button", name="Вперёд", exact=True).is_disabled()
     click(page, "На главную")
     page.locator(".cue-header").wait_for()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
@@ -116,7 +119,7 @@ def check_starters(page, base):
 
 def check_agent(page, base):
     page.goto(base + "/", wait_until="networkidle")
-    first = page.get_by_role("link", name="Начать с агентом")
+    first = page.get_by_role("link", name="Локальный агент")
     first.wait_for()
     capture(page, "01-home")
     assert first.bounding_box()["y"] < page.viewport_size["height"]
@@ -309,7 +312,7 @@ def check_team(browser, base, entry):
     owner.locator("input[name=displayName]").fill("Демо")
     owner.locator("input[name=password]").fill(secrets.token_urlsafe(24))
     click(owner, "Создать профиль")
-    owner.get_by_role("button", name="Собрать слайды").wait_for()
+    owner.get_by_role("button", name="Посмотреть, как соберутся 6 слайдов").wait_for()
     owner.goto(base + "/studio")
     onboard(owner)
     check_agent(owner, base)
