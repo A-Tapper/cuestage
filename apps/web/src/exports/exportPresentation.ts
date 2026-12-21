@@ -58,7 +58,7 @@ export async function exportPresentation(
 
   try {
     for (const [index, frame] of frames.entries()) {
-      flushSync(() => root.render(createElement(ExportFrame, { deck, frame, key: index })));
+      flushSync(() => root.render(createElement(ExportFrame, { deck, frame, key: index, editableText:format==="pptx" && editableText })));
       const stage = host.querySelector<HTMLElement>(".stage-surface-root");
       if (!stage) throw new Error("Не удалось собрать слайд для экспорта.");
       const markup = stage.cloneNode(true) as HTMLElement;

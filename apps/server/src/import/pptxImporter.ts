@@ -7,14 +7,15 @@ import { pipeline } from "node:stream/promises";
 import { promisify } from "node:util";
 import JSZip from "jszip";
 import yauzl from "yauzl";
+import { createCanvasReader, readSpeakerNotes } from "./editableCanvas.js";
 import { XMLParser } from "fast-xml-parser";
 import {
+  attachReference,
   DESIGN_IDS,
   MOOD_THEMES,
   buildTransformDeckSystemPrompt,
   type AiDesignCatalogInput,
   type AiProviderType,
-  type CanvasElement,
   type CanvasSlideData,
   type ChartPoint,
   type DesignId,
@@ -36,6 +37,7 @@ const xmlParser = new XMLParser({
   ignoreAttributes: false,
   attributeNamePrefix: "@_",
   removeNSPrefix: false,
+  parseTagValue: false,
   trimValues: false
 });
 
@@ -427,7 +429,7 @@ function loadUploadAsDataUrl(
 }
 function normalizePosixPath(baseFile: string, target: string): string {
   const dir = path.posix.dirname(baseFile);
-  return path.posix.normalize(path.posix.join(dir, target));
+  return path.posix.resolve("/", dir, target).slice(1);
 }
 
 function extractColorFromNode(
@@ -674,6 +676,7 @@ interface RawSlideArtifact {
   charts: ParsedChartInfo[];
   speakerNotes: string;
   canvasData: CanvasSlideData;
+  canvasIssues?: PptxPreviewSlide["canvasIssues"];
 }
 
 function collectSlideTreeNodes(
@@ -1651,6 +1654,9 @@ export async function parseUploadedPresentation(opts: {
       .map((s) => presRelMap.get(s?.["@_r:id"]))
       .filter((p): p is string => Boolean(p && archive.has(p)));
 
+    if (orderedSlideIds.length && slidePaths.length !== orderedSlideIds.length) {
+      throw new Error("В PPTX не хватает файлов слайдов. Пересохраните презентацию в PowerPoint и повторите импорт.");
+    }
     if (slidePaths.length === 0) {
       slidePaths = archive
         .listPaths()
@@ -1690,10 +1696,12 @@ export async function parseUploadedPresentation(opts: {
       return saved;
     };
 
+    const readCanvas = createCanvasReader(archive, saveMediaFile, emuW, emuH, Number(presXml["p:presentation"]?.["@_firstSlideNum"] ?? 1));
     for (let idx = 0; idx < slidePaths.length; idx++) {
       const slidePath = slidePaths[idx];
       const slideXmlStr = await archive.readText(slidePath);
-      if (!slideXmlStr) continue;
+      if (!slideXmlStr) throw new Error("Не удалось прочитать слайд " + (idx+1) + ". Проверьте PPTX.");
+      const canvas = await readCanvas(slidePath, slideXmlStr, idx);
       fontXmlTexts.push(slideXmlStr);
 
       const slideXml = xmlParser.parse(slideXmlStr) as Record<string, any>;
@@ -1716,233 +1724,146 @@ export async function parseUploadedPresentation(opts: {
         }
       }
 
-      // Extract speaker notes
       let speakerNotes = "";
       for (const rel of slideRelMap.values()) {
-        if (rel.type.includes("notesSlide")) {
-          const notesXmlStr = await archive.readText(rel.target);
-        if (notesXmlStr) {
-          const notesXml = xmlParser.parse(notesXmlStr) as Record<string, any>;
-          const spList = asArray(notesXml?.["p:notes"]?.["p:cSld"]?.["p:spTree"]?.["p:sp"]);
-          const notesLines: string[] = [];
-          for (const sp of spList) {
-            const phType = sp?.["p:nvSpPr"]?.["p:nvPr"]?.["p:ph"]?.["@_type"];
-            if (phType === "sldImg" || phType === "sldNum") continue;
-            const parsedText = parseParagraphsText(sp?.["p:txBody"], schemeColors, scale);
-            if (parsedText.text) notesLines.push(parsedText.text);
-          }
-          speakerNotes = notesLines.join("\n");
-        }
+        if (!rel.type.includes("notesSlide")) continue;
+        const notes = await archive.readText(rel.target);
+        if (notes) speakerNotes = readSpeakerNotes(notes);
+        else canvas.issues.push({message:"Не найден файл заметок. Восстановите его в PowerPoint или добавьте текст в суфлёр вручную."});
       }
-    }
 
-    const cSld = slideXml?.["p:sld"]?.["p:cSld"];
-    const bgNode = cSld?.["p:bg"]?.["p:bgPr"];
-    const bgColor = extractColorFromNode(bgNode?.["a:solidFill"], schemeColors);
-    let bgImageUrl: string | undefined;
-    const bgBlipRid = bgNode?.["a:blipFill"]?.["a:blip"]?.["@_r:embed"];
-    if (bgBlipRid && slideRelMap.has(bgBlipRid)) {
-      bgImageUrl = (await saveMediaFile(slideRelMap.get(bgBlipRid)!.target))?.url;
-    }
+      const cSld = slideXml?.["p:sld"]?.["p:cSld"];
+      const spTree = cSld?.["p:spTree"] || {};
+      const treeNodes = { sp: [] as any[], pic: [] as any[], graphicFrame: [] as any[] };
+      collectSlideTreeNodes(spTree, treeNodes);
+      const slideImages: string[] = [];
+      const slideVideos: string[] = [];
+      const slideMediaAssets: SlideMediaAsset[] = [];
+      const slideTables: string[][][] = [];
+      const slideCharts: ParsedChartInfo[] = [];
+      const allParagraphs: string[] = [];
+      let titleCandidate = "";
+      let subtitleCandidate = "";
 
-    const spTree = cSld?.["p:spTree"] || {};
-    const treeNodes = { sp: [] as any[], pic: [] as any[], graphicFrame: [] as any[] };
-    collectSlideTreeNodes(spTree, treeNodes);
-    const elements: CanvasElement[] = [];
-    const slideImages: string[] = [];
-    const slideVideos: string[] = [];
-    const slideMediaAssets: SlideMediaAsset[] = [];
-    const slideTables: string[][][] = [];
-    const slideCharts: ParsedChartInfo[] = [];
-    const allParagraphs: string[] = [];
-    let titleCandidate = "";
-    let subtitleCandidate = "";
-    let z = 1;
+      const readBox = (xfrm: any) => {
+        const off = xfrm?.["a:off"];
+        const extNode = xfrm?.["a:ext"];
+        const x = Math.round(offsetX + (Number(off?.["@_x"]) || 0) * scale);
+        const y = Math.round(offsetY + (Number(off?.["@_y"]) || 0) * scale);
+        const w = Math.max(24, Math.round((Number(extNode?.["@_cx"]) || emuW * 0.4) * scale));
+        const h = Math.max(20, Math.round((Number(extNode?.["@_cy"]) || emuH * 0.1) * scale));
+        return { x, y, w, h };
+      };
 
-    const readBox = (xfrm: any) => {
-      const off = xfrm?.["a:off"];
-      const extNode = xfrm?.["a:ext"];
-      const x = Math.round(offsetX + (Number(off?.["@_x"]) || 0) * scale);
-      const y = Math.round(offsetY + (Number(off?.["@_y"]) || 0) * scale);
-      const w = Math.max(24, Math.round((Number(extNode?.["@_cx"]) || emuW * 0.4) * scale));
-      const h = Math.max(20, Math.round((Number(extNode?.["@_cy"]) || emuH * 0.1) * scale));
-      return { x, y, w, h };
-    };
+      // Process shapes & text boxes (including nested p:grpSp groups)
+      for (const sp of treeNodes.sp) {
+        const phType = sp?.["p:nvSpPr"]?.["p:nvPr"]?.["p:ph"]?.["@_type"];
 
-    // Process shapes & text boxes (including nested p:grpSp groups)
-    for (const sp of treeNodes.sp) {
-      const box = readBox(sp?.["p:spPr"]?.["a:xfrm"]);
-      const fillColor = extractColorFromNode(sp?.["p:spPr"]?.["a:solidFill"], schemeColors);
-      const strokeColor = extractColorFromNode(sp?.["p:spPr"]?.["a:ln"]?.["a:solidFill"], schemeColors);
-      const prst = sp?.["p:spPr"]?.["a:prstGeom"]?.["@_prst"];
-      const phType = sp?.["p:nvSpPr"]?.["p:nvPr"]?.["p:ph"]?.["@_type"];
-
-      const parsedTxt = parseParagraphsText(sp?.["p:txBody"], schemeColors, scale);
-      if (parsedTxt.text) {
-        allParagraphs.push(...parsedTxt.paragraphs);
-        if ((phType === "ctrTitle" || phType === "title") && !titleCandidate) {
-          titleCandidate = parsedTxt.paragraphs[0] || "";
-        } else if (phType === "subTitle" && !subtitleCandidate) {
-          subtitleCandidate = parsedTxt.text;
+        const parsedTxt = parseParagraphsText(sp?.["p:txBody"], schemeColors, scale);
+        if (parsedTxt.text) {
+          allParagraphs.push(...parsedTxt.paragraphs);
+          if ((phType === "ctrTitle" || phType === "title") && !titleCandidate) {
+            titleCandidate = parsedTxt.paragraphs[0] || "";
+          } else if (phType === "subTitle" && !subtitleCandidate) {
+            subtitleCandidate = parsedTxt.text;
+          }
         }
       }
 
-      if (parsedTxt.text || fillColor || strokeColor) {
-        const isDarkBg = bgColor ? /^#[0-5]/.test(bgColor) : true;
-        const textColor = parsedTxt.color || (fillColor ? "#0F172A" : isDarkBg ? "#F8FAFC" : "#0F172A");
-        elements.push({
-          id: `el-${uid()}`,
-          type: parsedTxt.text ? "text" : "shape",
-          ...box,
-          zIndex: z++,
-          content: parsedTxt.text,
-          style: {
-            fontSize: parsedTxt.fontSize,
-            fontWeight: parsedTxt.bold ? "bold" : "normal",
-            fontStyle: parsedTxt.italic ? "italic" : "normal",
-            color: textColor,
-            backgroundColor: fillColor,
-            borderColor: strokeColor,
-            borderWidth: strokeColor ? 2 : 0,
-            borderRadius: prst === "ellipse" ? 999 : prst === "roundRect" ? 16 : 6,
-            align: parsedTxt.align
-          }
-        });
-      }
-    }
+      // Process pictures, animated GIFs & embedded videos (including nested p:grpSp groups)
+      for (const pic of treeNodes.pic) {
+        const box = readBox(pic?.["p:spPr"]?.["a:xfrm"]);
+        const widthPct = Math.min(100, Math.max(1, Math.round((box.w / 1280) * 100)));
+        const heightPct = Math.min(100, Math.max(1, Math.round((box.h / 720) * 100)));
+        const cNvPr = pic?.["p:nvPicPr"]?.["p:cNvPr"];
+        const altText =
+          [cNvPr?.["@_descr"], cNvPr?.["@_title"], cNvPr?.["@_name"]]
+            .filter((v) => typeof v === "string" && v.trim() && !/^(Picture|Рисунок)\s*\d*$/i.test(v.trim()))
+            .map((v) => String(v).trim())
+            .join(" — ") || undefined;
 
-    // Process pictures, animated GIFs & embedded videos (including nested p:grpSp groups)
-    for (const pic of treeNodes.pic) {
-      const box = readBox(pic?.["p:spPr"]?.["a:xfrm"]);
-      const widthPct = Math.min(100, Math.max(1, Math.round((box.w / 1280) * 100)));
-      const heightPct = Math.min(100, Math.max(1, Math.round((box.h / 720) * 100)));
-      const cNvPr = pic?.["p:nvPicPr"]?.["p:cNvPr"];
-      const altText =
-        [cNvPr?.["@_descr"], cNvPr?.["@_title"], cNvPr?.["@_name"]]
-          .filter((v) => typeof v === "string" && v.trim() && !/^(Picture|Рисунок)\s*\d*$/i.test(v.trim()))
-          .map((v) => String(v).trim())
-          .join(" — ") || undefined;
+        const posterRid = pic?.["p:blipFill"]?.["a:blip"]?.["@_r:embed"];
+        const posterEntry = posterRid && slideRelMap.has(posterRid) ? slideRelMap.get(posterRid)! : undefined;
+        const posterSaved = posterEntry ? await saveMediaFile(posterEntry.target) : undefined;
 
-      const posterRid = pic?.["p:blipFill"]?.["a:blip"]?.["@_r:embed"];
-      const posterEntry = posterRid && slideRelMap.has(posterRid) ? slideRelMap.get(posterRid)! : undefined;
-      const posterSaved = posterEntry ? await saveMediaFile(posterEntry.target) : undefined;
+        const videoRid = extractMediaRelId(pic?.["p:nvPicPr"]?.["p:nvPr"]);
+        const videoEntry = videoRid && slideRelMap.has(videoRid) ? slideRelMap.get(videoRid)! : undefined;
+        const videoSaved = videoEntry ? await saveMediaFile(videoEntry.target) : undefined;
 
-      const videoRid = extractMediaRelId(pic?.["p:nvPicPr"]?.["p:nvPr"]);
-      const videoEntry = videoRid && slideRelMap.has(videoRid) ? slideRelMap.get(videoRid)! : undefined;
-      const videoSaved = videoEntry ? await saveMediaFile(videoEntry.target) : undefined;
-
-      if (videoSaved && videoSaved.kind === "video") {
-        slideVideos.push(videoSaved.url);
-        slideMediaAssets.push({
-          url: videoSaved.url,
-          kind: "video",
-          zipPath: videoEntry!.target,
-          originalName: path.posix.basename(videoEntry!.target),
-          altText,
-          posterUrl: posterSaved?.url,
-          widthPct,
-          heightPct
-        });
-        if (posterSaved?.url) {
-          elements.push({
-            id: `el-${uid()}`,
-            type: "image",
-            ...box,
-            zIndex: z++,
-            imageUrl: posterSaved.url,
-            imageFit: "contain"
+        if (videoSaved && videoSaved.kind === "video") {
+          slideVideos.push(videoSaved.url);
+          slideMediaAssets.push({
+            url: videoSaved.url,
+            kind: "video",
+            zipPath: videoEntry!.target,
+            originalName: path.posix.basename(videoEntry!.target),
+            altText,
+            posterUrl: posterSaved?.url,
+            widthPct,
+            heightPct
           });
-        }
-      } else if (posterSaved) {
-        if (posterSaved.kind !== "video") {
-          slideImages.push(posterSaved.url);
-        } else {
-          slideVideos.push(posterSaved.url);
-        }
-        slideMediaAssets.push({
-          url: posterSaved.url,
-          kind: posterSaved.kind,
-          zipPath: posterEntry!.target,
-          originalName: path.posix.basename(posterEntry!.target),
-          altText,
-          widthPct,
-          heightPct
-        });
-        elements.push({
-          id: `el-${uid()}`,
-          type: "image",
-          ...box,
-          zIndex: z++,
-          imageUrl: posterSaved.url,
-          imageFit: "contain"
-        });
-      }
-    }
-
-    // Process graphicFrames (Tables & Charts)
-    for (const gf of treeNodes.graphicFrame) {
-      const box = readBox(gf?.["p:xfrm"]);
-      const graphicData = gf?.["a:graphic"]?.["a:graphicData"];
-      const tbl = graphicData?.["a:tbl"];
-      if (tbl) {
-        const rows: string[][] = asArray(tbl["a:tr"]).map((tr: any) =>
-          asArray(tr?.["a:tc"]).map((tc: any) => {
-            const p = parseParagraphsText(tc?.["a:txBody"], schemeColors, scale);
-            return p.text;
-          })
-        );
-        if (rows.length > 0) {
-          slideTables.push(rows);
-          elements.push({
-            id: `el-${uid()}`,
-            type: "table",
-            ...box,
-            zIndex: z++,
-            rows,
-            style: {
-              fontSize: 16,
-              color: "#F8FAFC",
-              backgroundColor: "rgba(15, 23, 42, 0.72)",
-              borderColor: "rgba(255, 255, 255, 0.16)",
-              borderRadius: 12
-            }
+        } else if (posterSaved) {
+          if (posterSaved.kind !== "video") {
+            slideImages.push(posterSaved.url);
+          } else {
+            slideVideos.push(posterSaved.url);
+          }
+          slideMediaAssets.push({
+            url: posterSaved.url,
+            kind: posterSaved.kind,
+            zipPath: posterEntry!.target,
+            originalName: path.posix.basename(posterEntry!.target),
+            altText,
+            widthPct,
+            heightPct
           });
         }
       }
 
-      const chartRefId = graphicData?.["c:chart"]?.["@_r:id"];
-      if (chartRefId && slideRelMap.has(chartRefId)) {
-        const chartXmlStr = await archive.readText(slideRelMap.get(chartRefId)!.target);
-        if (chartXmlStr) {
-          const ch = parseChartXml(chartXmlStr);
-          if (ch) slideCharts.push(ch);
+      // Process graphicFrames (Tables & Charts)
+      for (const gf of treeNodes.graphicFrame) {
+        const graphicData = gf?.["a:graphic"]?.["a:graphicData"];
+        const tbl = graphicData?.["a:tbl"];
+        if (tbl) {
+          const rows: string[][] = asArray(tbl["a:tr"]).map((tr: any) =>
+            asArray(tr?.["a:tc"]).map((tc: any) => {
+              const p = parseParagraphsText(tc?.["a:txBody"], schemeColors, scale);
+              return p.text;
+            })
+          );
+          if (rows.length > 0) {
+            slideTables.push(rows);
+          }
+        }
+
+        const chartRefId = graphicData?.["c:chart"]?.["@_r:id"];
+        if (chartRefId && slideRelMap.has(chartRefId)) {
+          const chartXmlStr = await archive.readText(slideRelMap.get(chartRefId)!.target);
+          if (chartXmlStr) {
+            const ch = parseChartXml(chartXmlStr);
+            if (ch) slideCharts.push(ch);
+          }
         }
       }
-    }
 
-    if (!titleCandidate) {
-      titleCandidate = allParagraphs[0] || `Слайд ${idx + 1}`;
-    }
-
-    artifacts.push({
-      index: idx,
-      title: titleCandidate,
-      subtitle: subtitleCandidate || undefined,
-      paragraphs: allParagraphs,
-      images: slideImages,
-      videos: slideVideos,
-      mediaAssets: slideMediaAssets,
-      tables: slideTables,
-      charts: slideCharts,
-      speakerNotes,
-      canvasData: {
-        headline: titleCandidate,
-        backgroundColor: bgColor,
-        backgroundImageUrl: bgImageUrl,
-        imageFit: "contain",
-        elements
+      if (!titleCandidate) {
+        titleCandidate = allParagraphs[0] || `Слайд ${idx + 1}`;
       }
-    });
+
+      artifacts.push({
+        index: idx,
+        title: titleCandidate,
+        subtitle: subtitleCandidate || undefined,
+        paragraphs: allParagraphs,
+        images: slideImages,
+        videos: slideVideos,
+        mediaAssets: slideMediaAssets,
+        tables: slideTables,
+        charts: slideCharts,
+        speakerNotes,
+        canvasData: { ...canvas.data, headline: titleCandidate },
+        canvasIssues: canvas.issues
+      });
     }
   } finally {
     archive.close();
@@ -1980,8 +1901,9 @@ export async function parseUploadedPresentation(opts: {
     }
   }
 
+  const prepared = artifacts.every(a => a.canvasData.pptxRender?.source === "PowerPoint");
   let missingFonts: string[] | undefined;
-  if (opts.generateExact && opts.fontsDir && fontXmlTexts.length > 0) {
+  if (!prepared && opts.generateExact && opts.fontsDir && fontXmlTexts.length > 0) {
     const detected = extractPptxFontsFromXmlTexts(fontXmlTexts);
     if (detected.length > 0) {
       const fontRes = await checkFontsAvailability(opts.fontsDir, detected);
@@ -1992,7 +1914,7 @@ export async function parseUploadedPresentation(opts: {
   }
 
   let exactUrls: string[] = [];
-  if (opts.generateExact && caps.exactAvailable) {
+  if (!prepared && opts.generateExact && caps.exactAvailable) {
     try {
       exactUrls = await renderPptxExactToPngUploads(
         binaryInput,
@@ -2015,7 +1937,12 @@ export async function parseUploadedPresentation(opts: {
       speakerNotes: art.speakerNotes,
       data: art.canvasData
     };
-    const exactUrl = exactUrls[i];
+    // A renderer may omit hidden slides. Never pair a page with the wrong source.
+    const exactUrl = art.canvasData.pptxRender?.referenceUrl ??
+      (exactUrls.length===artifacts.length ? exactUrls[i] : undefined);
+    if (exactUrl && !canvasSlide.data.pptxRender) {
+      canvasSlide.data = attachReference(canvasSlide.data, "LibreOffice", exactUrl);
+    }
     const exactSlide = exactUrl
       ? {
           id: `slide-exact-${uid()}`,
@@ -2039,6 +1966,7 @@ export async function parseUploadedPresentation(opts: {
       recommendedMode: exactSlide && recommendedMode === "canvas" ? "exact" : recommendedMode,
       transformSlide,
       canvasSlide,
+      canvasIssues: art.canvasIssues,
       exactSlide
     };
   });

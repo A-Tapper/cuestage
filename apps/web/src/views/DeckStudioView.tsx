@@ -13,6 +13,8 @@ import { VersionHistory } from "../components/VersionHistory";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import {
+  currentCanvas,
+  currentSlide,
   BG_STYLE_OPTIONS,
   MOOD_THEME_LIST,
   SLIDE_ARCHETYPES,
@@ -1231,12 +1233,12 @@ export function DeckStudioView() {
     pushHistory(`canvas:${cur.id}:${elementId}`);
     const updatedSlide: Slide = {
       ...cur,
-      data: {
+      data: currentCanvas({
         ...cur.data,
         elements: cur.data.elements.map((el) =>
           el.id === elementId ? { ...el, ...patch } : el
         )
-      }
+      })
     };
     const next = {
       ...base,
@@ -1254,7 +1256,7 @@ export function DeckStudioView() {
     pushHistory(`canvas-del:${cur.id}:${elementId}`);
     const updatedSlide: Slide = {
       ...cur,
-      data: { ...cur.data, elements: cur.data.elements.filter((el) => el.id !== elementId) }
+      data: currentCanvas({ ...cur.data, elements: cur.data.elements.filter((el) => el.id !== elementId) })
     };
     const next = {
       ...base,
@@ -1283,7 +1285,7 @@ export function DeckStudioView() {
     };
     const updatedSlide: Slide = {
       ...cur,
-      data: { ...cur.data, elements: [...cur.data.elements, copy] }
+      data: currentCanvas({ ...cur.data, elements: [...cur.data.elements, copy] })
     };
     const next = {
       ...base,
@@ -2737,7 +2739,7 @@ export function DeckStudioView() {
                 const cur = base?.slides.find((s) => s.id === selectedSlide.id);
                 if (!base || !cur) return;
                 pushHistory(`slide:${cur.id}`);
-                const updated = updater(cur);
+                const updated = currentSlide(updater(cur));
                 const next = {
                   ...base,
                   slides: base.slides.map((s) => (s.id === cur.id ? updated : s))

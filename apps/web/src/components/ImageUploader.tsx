@@ -8,6 +8,9 @@ interface ImageUploaderProps {
   imageFit?: ImageFitMode;
   showFitToggle?: boolean;
   acceptVideo?: boolean;
+  /** Require a verified file upload and hide the URL field. */
+  uploadOnly?: boolean;
+  pngOnly?: boolean;
   label?: string;
   mediaStyle?: MediaTreatment;
   videoOptions?: VideoPlaybackOptions;
@@ -64,6 +67,8 @@ export function ImageUploader({
   imageFit = "contain",
   showFitToggle = false,
   acceptVideo = false,
+  uploadOnly = false,
+  pngOnly = false,
   label = "Изображение слайда",
   mediaStyle,
   videoOptions,
@@ -81,11 +86,20 @@ export function ImageUploader({
 
   const uploadFile = async (file: File) => {
     setError(null);
-    const isImg = file.type.startsWith("image/");
+    if (pngOnly) {
+      if (file.type !== "image/png") return setError("Выберите PNG из PowerPoint");
+      try {
+        const bmp=await createImageBitmap(file);
+        bmp.close();
+      } catch {
+        return setError("Не удалось прочитать изображение");
+      }
+    }
+    const isImg = uploadOnly ? !acceptVideo && ["image/png","image/jpeg","image/webp","image/gif"].includes(file.type) : file.type.startsWith("image/");
     const isVid = acceptVideo && (file.type === "video/mp4" || file.type === "video/webm");
     if (!isImg && !isVid) {
       setError(
-        acceptVideo
+        uploadOnly && acceptVideo ? "Выберите видео MP4 или WebM" : acceptVideo
           ? "Поддерживаются изображения (PNG, JPG, WebP, GIF) и видео (MP4, WebM)"
           : "Выберите файл изображения (PNG, JPG, WebP или GIF)"
       );
@@ -140,7 +154,7 @@ export function ImageUploader({
         ref={inputRef}
         type="file"
         accept={
-          acceptVideo
+          pngOnly ? "image/png" : uploadOnly && acceptVideo ? "video/mp4,video/webm" : acceptVideo
             ? "image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm"
             : "image/png,image/jpeg,image/webp,image/gif"
         }
@@ -208,19 +222,19 @@ export function ImageUploader({
             </div>
           )}
           <div className="text-[11px] text-slate-400 mt-0.5">
-            {acceptVideo ? "PNG, JPG, WebP, GIF, MP4, WebM до 20 МБ" : "PNG, JPG, WebP, GIF до 20 МБ"}
+            {pngOnly ? "PNG до 20 МБ" : uploadOnly && acceptVideo ? "MP4, WebM до 20 МБ" : acceptVideo ? "PNG, JPG, WebP, GIF, MP4, WebM до 20 МБ" : "PNG, JPG, WebP, GIF до 20 МБ"}
           </div>
         </div>
       </div>
 
       <div className="flex items-center gap-2">
-        <input
+        {!uploadOnly && <input
           type="text"
           value={imageUrl || ""}
           onChange={(e) => onChangeUrl(e.target.value.trim() || undefined)}
           placeholder="Или вставьте URL (/uploads/... или https://...)"
           className="flex-1 rounded-lg bg-white/5 border border-white/15 px-3 py-1.5 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
-        />
+        />}
         {showFitToggle && onChangeFit && (
           <div className="flex items-center bg-white/5 border border-white/15 rounded-lg p-0.5 shrink-0">
             {(

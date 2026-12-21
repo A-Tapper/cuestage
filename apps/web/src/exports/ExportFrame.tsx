@@ -25,10 +25,15 @@ export function framesFor(deck: PublicPresentationConfig): Frame[] {
   });
 }
 
-export function ExportFrame({ deck, frame }: { deck: PublicPresentationConfig; frame: Frame }) {
+export function ExportFrame({ deck, frame, editableText }: { deck: PublicPresentationConfig; frame: Frame; editableText?: boolean }) {
   const original = deck.slides[frame.slideIndex];
   const quiz = localQuiz(deck, original);
   let slide = previewSlide(deck, original);
+  // Let the PPTX writer extract live text, with no text pixels left below it.
+  if (editableText && slide.layout==="canvas" && slide.data.pptxRender) {
+    slide={...slide,data:{...slide.data,pptxRender:{...slide.data.pptxRender,referenceUrl:undefined},
+      elements:slide.data.elements.map(el=>el.type==="text" ? {...el,pptxLayer:undefined}:el)}};
+  }
   if (slide.layout === "hero" && quiz && frame.step > 0 && !slide.design) {
     slide = { ...slide, data: { ...slide.data, badge: "Правильный ответ", highlights: [quiz.options[quiz.correctIndex]] } };
   }

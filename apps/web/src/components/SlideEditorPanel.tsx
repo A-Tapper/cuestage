@@ -1,3 +1,5 @@
+import { CanvasCells, CanvasProperties, applyCanvasStyle } from "./CanvasProperties";
+import { patchCanvasText } from "../slides/layouts/CanvasText";
 import { useState } from "react";
 import { activeOriginal, OriginalFields, originalValues } from "../local/OriginalPicker";
 import {ChartPaste} from "../local/ChartPaste";
@@ -3269,10 +3271,13 @@ export function SlideEditorPanel({
 
             const updateSelectedEl = (patch: Partial<CanvasElement>) => {
               if (!selectedEl) return;
-              updateElementById(selectedEl.id, patch);
+              updateElementById(selectedEl.id, patch.style && !patch.textBox
+                ? { ...patch, ...applyCanvasStyle(selectedEl, patch.style) } : patch);
             };
 
             const elementTypeLabel = (el: CanvasElement) => {
+              if (el.name) return el.name;
+              if (el.chartKind) return "Диаграмма";
               switch (el.type) {
                 case "text":
                   return el.content?.slice(0, 14) || "Текст";
@@ -3313,6 +3318,17 @@ export function SlideEditorPanel({
                       }}
                     />
                   </div>
+                  {slide.data.pptxRender && (
+                    <label className="block text-xs text-slate-300">
+                      <input type="checkbox" checked={!slide.data.pptxRender.disabled}
+                        onChange={e=>patchCanvas({pptxRender: {...slide.data.pptxRender!,disabled:!e.target.checked}})}/>
+                      {" "}Сохранять вид оригинала · {slide.data.pptxRender.source}
+                      <span className="block text-[11px] text-slate-400 mt-1">
+                        Слоёв с исходным оформлением — {elements.filter(el=>el.pptxLayer).length} из {elements.length}.
+                        {" "}После правки текста или стиля объект рисует CueStage.
+                      </span>
+                    </label>
+                  )}
                   <details className="le-screen-details">
                     <summary>
                       Элементы экрана ({[showHeader, showFooter, showBackground, showHeadline].filter(Boolean).length} из 4 включено)
@@ -3659,12 +3675,13 @@ export function SlideEditorPanel({
                       </div>
                     </div>
 
+                    <CanvasProperties key={selectedEl.id} element={selectedEl} update={updateSelectedEl}/>
                     {(selectedEl.type === "text" || selectedEl.type === "shape") && (
                       <>
                         <textarea
                           rows={3}
                           value={selectedEl.content || ""}
-                          onChange={(e) => updateSelectedEl({ content: e.target.value })}
+                          onChange={(e) => updateSelectedEl(patchCanvasText(selectedEl, e.target.value))}
                           placeholder="Текст элемента..."
                           className="w-full rounded-lg bg-white/5 border border-white/15 px-2.5 py-1.5 text-xs text-white"
                         />
@@ -3808,7 +3825,9 @@ export function SlideEditorPanel({
                       </div>
                     )}
 
-                    {selectedEl.type === "table" && (
+                    {selectedEl.type === "table" && (selectedEl.cellStyles || selectedEl.chartColors || selectedEl.chartKind ? (
+                      <CanvasCells key={selectedEl.id} element={selectedEl} update={updateSelectedEl}/>
+                    ) : (
                       <div>
                         <label className="text-[11px] text-slate-300 block mb-1">
                           Строки таблицы (разделитель ячеек: <code>|</code>)
@@ -3826,7 +3845,7 @@ export function SlideEditorPanel({
                           className="w-full rounded bg-white/5 border border-white/15 px-2.5 py-1.5 text-xs font-mono text-white"
                         />
                       </div>
-                    )}
+                    ))}
 
                     <div className="flex flex-wrap gap-1 pt-1 border-t border-white/10">
                       <span className="text-[10px] text-slate-400 mr-1 self-center">Выровнять:</span>

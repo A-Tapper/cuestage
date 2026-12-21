@@ -1,3 +1,4 @@
+import { currentSlide } from "@annual/shared";
 import { viewerDeck } from "./audience.js";
 import type { TeamUploads } from "../team/uploads.js";
 import crypto from "node:crypto";
@@ -296,6 +297,7 @@ export class DeckStore {
     const { directorPin: _pin, ...rest } = cfg;
     return {
       ...rest,
+      slides: rest.slides.map(currentSlide),
       id: deckId,
       publicUrl: publicUrlOverride
     };
@@ -1303,7 +1305,7 @@ export class DeckStore {
     }
 
     const existingIds = new Set(cfg.slides.map((s) => s.id));
-    const stampedSlides: Slide[] = sourceSlides.slice(0, 120).map((raw) => {
+    const stampedSlides: Slide[] = sourceSlides.map((raw) => {
       const cloned = JSON.parse(JSON.stringify(raw)) as Slide;
       const slideId = existingIds.has(cloned.id) ? `slide-imp-${crypto.randomUUID().slice(0, 8)}` : cloned.id;
       existingIds.add(slideId);

@@ -1,3 +1,4 @@
+import { PptxCanvasReview, useCanvasReview } from "./PptxCanvasReview";
 import { EditorDialog } from "../local/EditorDialog";
 import { useEffect, useRef, useState, type DragEvent } from "react";
 import {
@@ -91,7 +92,7 @@ const MODE_CARDS: { id: PptxImportMode; title: string; desc: string }[] = [
   {
     id: "canvas",
     title: "Редактируемый холст",
-    desc: "Сохраняет положение блоков. Текст и элементы можно менять."
+    desc: "Текст, фигуры и изображения останутся отдельными объектами. Проверьте результат перед импортом."
   },
   {
     id: "exact",
@@ -167,9 +168,14 @@ export function PptxImportModal({
       .catch(() => {});
   }, [open, createDeck, initialTargetSection]);
 
+  const [isPdf, setIsPdf] = useState(false);
+  const review = useCanvasReview((previewSlides ?? []).filter(p =>
+    selectedIds[p.index] && (perSlideMode[p.index] ?? defaultMode) === "canvas"));
+
   if (!open) return null;
 
   const resetAll = () => {
+    review.reset();
     setPreviewSlides(null);
     setSelectedIds({});
     setPerSlideMode({});
@@ -244,14 +250,15 @@ export function PptxImportModal({
       return;
     }
 
-    const useAi = showAi && Boolean(aiConfig.apiKey.trim());
+    const prepared=lower.endsWith(".layers.pptx");
+    const useAi = !prepared && defaultMode === "transform" && showAi && Boolean(aiConfig.apiKey.trim());
     const wantExact =
       defaultMode === "exact" ||
       generateExactToo ||
       lower.endsWith(".pdf") ||
       (useAi && aiUseVision);
 
-    if (lower.endsWith(".pptx") && wantExact && caps.exactAvailable && !opts?.skipFontCheck) {
+    if (!prepared && lower.endsWith(".pptx") && wantExact && caps.exactAvailable && !opts?.skipFontCheck) {
       setCheckingFonts(true);
       try {
         const fonts = await extractPptxFontFamilies(file);
@@ -274,7 +281,7 @@ export function PptxImportModal({
                 available: checked.available ?? [],
                 missing: checked.missing
               });
-              setDeckTitle(file.name.replace(/\.(pptx|pdf)$/i, "").slice(0, 100));
+              setDeckTitle(file.name.replace(/\.(?:layers\.)?(pptx|pdf)$/i, "").slice(0, 100));
               setCheckingFonts(false);
               return;
             }
@@ -288,7 +295,7 @@ export function PptxImportModal({
     }
 
     setPendingFontCheck(null);
-    setDeckTitle(file.name.replace(/\.(pptx|pdf)$/i, "").slice(0, 100));
+    setDeckTitle(file.name.replace(/\.(?:layers\.)?(pptx|pdf)$/i, "").slice(0, 100));
     setLoading(true);
     setUploadProgress(0);
     setAiWarning(null);
@@ -357,7 +364,9 @@ export function PptxImportModal({
       const modes: Record<number, PptxImportMode> = {};
       for (const s of json.slides) {
         sel[s.index] = true;
-        if (json.aiApplied) {
+        if (s.canvasSlide.data.pptxRender?.source==="PowerPoint" && prepared) {
+          modes[s.index]="canvas";
+        } else if (json.aiApplied) {
           modes[s.index] = "transform";
         } else if (lower.endsWith(".pdf")) {
           modes[s.index] = "exact";
@@ -367,6 +376,7 @@ export function PptxImportModal({
           modes[s.index] = defaultMode;
         }
       }
+      setIsPdf(lower.endsWith(".pdf"));
       setPreviewSlides(json.slides);
       setSelectedIds(sel);
       setPerSlideMode(modes);
@@ -386,7 +396,7 @@ export function PptxImportModal({
   };
 
   const handleConfirmImport = async () => {
-    if (loading || !previewSlides) return;
+    if (loading || !previewSlides || review.blocked) return;
     const chosen = previewSlides.filter((p) => selectedIds[p.index]);
     if (chosen.length === 0) {
       setError("Выберите хотя бы один слайд для импорта");
@@ -429,7 +439,7 @@ export function PptxImportModal({
         mode === "exact" && p.exactSlide
           ? p.exactSlide
           : mode === "canvas"
-            ? p.canvasSlide
+            ? review.substitute(p.canvasSlide)
             : p.transformSlide;
       return {
         ...JSON.parse(JSON.stringify(base)),
@@ -531,7 +541,7 @@ export function PptxImportModal({
                     <p className="text-xs text-slate-300 leading-relaxed">
                       {pendingFontCheck.missing.length > 0
                         ? `Файл «${pendingFontCheck.file.name}» использует шрифты, которых сейчас нет на сервере. Без них изображения слайдов отрендерятся со шрифтом-заменителем и вёрстка может съехать. Загрузите недостающие шрифты — они сохранятся на сервере навсегда для всей команды.`
-                        : `Все найденные в «${pendingFontCheck.file.name}» шрифты доступны на сервере. Слайды отрендерятся 1-в-1.`}
+                        : `Все найденные в «${pendingFontCheck.file.name}» шрифты доступны на сервере. После рендера проверьте результат в предпросмотре.`}
                     </p>
                   </div>
                 </div>
@@ -758,6 +768,14 @@ export function PptxImportModal({
               })}
             </div>
 
+            {defaultMode==="canvas" && <div className="rounded-xl border border-white/10 p-3 space-y-1 text-xs text-slate-300">
+              <strong className="text-white">Точное оформление из PowerPoint</strong>
+              <p>В Windows с установленным PowerPoint скачайте скрипт, запустите в PowerShell и выберите свой PPTX.
+                Загрузите созданную рядом копию <b>*.layers.pptx</b>. Исходный файл останется без изменений.</p>
+              <a className="inline-block text-amber-300 hover:underline" download="Prepare-CueStage.ps1"
+                href={new URL("../utils/Prepare-CueStage.ps1",import.meta.url).href}>Скачать скрипт подготовки слоёв</a>
+              <p>Для обычного PPTX можно добавить снимки PNG при проверке слайдов. Выполняйте скрипт только с доверенными файлами.</p>
+            </div>}
             <div className="flex flex-wrap items-center justify-between gap-3 px-1">
               {caps.exactAvailable && defaultMode !== "exact" && (
                 <label className="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
@@ -772,17 +790,17 @@ export function PptxImportModal({
                 </label>
               )}
 
-              <button
+              {defaultMode === "transform" && <button
                 type="button"
                 onClick={() => setShowAi((v) => !v)}
                 className="text-xs text-amber-300 hover:underline inline-flex items-center gap-1 ml-auto"
               >
                 <Sparkles className="w-3.5 h-3.5" />
                 {showAi ? "Отключить обработку с ИИ" : "Настроить обработку с ИИ"}
-              </button>
+              </button>}
             </div>
 
-            {showAi && (
+            {defaultMode === "transform" && showAi && (
               <div className="space-y-2.5">
                 <AiModelPicker
                   value={aiConfig}
@@ -948,7 +966,7 @@ export function PptxImportModal({
                       <option value="transform" className="bg-[#0B1121]">
                         {SLIDE_ARCHETYPES.find(a => a.layout === p.transformSlide.layout)?.label ?? "Шаблон CueStage"}
                       </option>
-                      <option value="canvas" className="bg-[#0B1121]">
+                      <option disabled={!!aiAppliedInfo || isPdf} value="canvas" className="bg-[#0B1121]">
                         Редактируемый холст ({p.canvasSlide.data.elements.length} эл.)
                       </option>
                       {p.exactSlide && (
@@ -957,11 +975,17 @@ export function PptxImportModal({
                         </option>
                       )}
                     </select>
+                    {checked && mode === "canvas" && (
+                      <PptxCanvasReview preview={p} authHeaders={authHeaders} substitute={review.substitute}
+                        onRepair={change => setPreviewSlides(prev => prev?.map(item =>
+                          item.index === p.index ? change(item) : item) ?? null)} />
+                    )}
                   </div>
                 );
               })}
             </div>
 
+            {review.controls}
             {targetSectionPicker}
 
             <div className="flex items-center justify-end gap-3 pt-2 border-t border-white/10">
@@ -975,7 +999,8 @@ export function PptxImportModal({
               <button
                 type="button"
                 onClick={handleConfirmImport}
-                className="px-5 py-2 rounded-xl text-xs font-bold aurora-accent-gradient text-slate-950"
+                disabled={review.blocked || selectedCount === 0}
+                className="disabled:opacity-50 disabled:cursor-not-allowed px-5 py-2 rounded-xl text-xs font-bold aurora-accent-gradient text-slate-950"
               >
                 {loading ? "Сохраняем…" : "Импортировать (" + selectedCount + ")"}
               </button>

@@ -29,14 +29,17 @@ function mediaUrls(slide: Slide): unknown[] {
       return Array.isArray(slide.data.items) ? slide.data.items.map(item => item?.imageUrl) : [];
     case "canvas":
       return [
+        slide.data.pptxRender?.referenceUrl,
+        slide.data.pptxRender?.backgroundUrl,
         slide.data.backgroundImageUrl,
         slide.data.backgroundVideoUrl,
         ...(Array.isArray(slide.data.elements)
           ? slide.data.elements.flatMap((el) => {
               if (!el) return [];
-              if (el.type === "image") return [el.imageUrl];
-              if (el.type === "video") return [el.mediaUrl];
-              return [];
+              const layer = el.pptxLayer?.url;
+              if (el.type === "image") return [layer, el.imageUrl];
+              if (el.type === "video") return [el.mediaUrl, el.imageUrl];
+              return [layer];
             })
           : [])
       ];

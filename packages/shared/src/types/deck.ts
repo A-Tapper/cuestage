@@ -304,6 +304,9 @@ export interface ColumnsData {
 }
 
 export interface CanvasElementStyle {
+  fontFamily?: string;
+  decoration?: string;
+  letterSpacing?: number;
   fontSize?: number;
   fontWeight?: "normal" | "bold" | "black";
   fontStyle?: "normal" | "italic";
@@ -316,8 +319,39 @@ export interface CanvasElementStyle {
   opacity?: number;
 }
 
+export interface CanvasParagraph {
+  align?: CanvasElementStyle["align"];
+  lineHeight?: number;
+  fixedHeight?: number;
+  before?: number;
+  after?: number;
+  left?: number;
+  indent?: number;
+  bullet?: string;
+  runs: { text: string; style: CanvasElementStyle }[];
+}
+
 export interface CanvasElement {
+  /** Transparent ink bounds relative to the original editable box. */
+  pptxLayer?: { url: string; dx: number; dy: number; w: number; h: number; key: string; sourceUrl?: string };
   id: string;
+  name?: string;
+  rotation?: number;
+  flipH?: boolean;
+  flipV?: boolean;
+  geometry?: "rect" | "ellipse" | "line" | "triangle" | "diamond";
+  crop?: { left: number; top: number; right: number; bottom: number };
+  textBox?: {
+    padding: [number, number, number, number];
+    vertical: "top" | "middle" | "bottom";
+    nowrap?: boolean;
+    paragraphs: CanvasParagraph[];
+  };
+  columnWidths?: number[];
+  rowHeights?: number[];
+  cellStyles?: CanvasElementStyle[][];
+  chartKind?: "bar" | "line" | "pie" | "donut";
+  chartColors?: string[];
   type: "text" | "image" | "video" | "html" | "embed" | "shape" | "table";
   x: number;
   y: number;
@@ -339,6 +373,16 @@ export interface CanvasElement {
 }
 
 export interface CanvasSlideData {
+  pptxRender?: {
+    source: "PowerPoint" | "LibreOffice" | "PNG";
+    referenceUrl?: string;
+    backgroundUrl?: string;
+    backgroundSource?: string;
+    imageSources?: Record<string,string>;
+    backgroundKey: string;
+    frameKey: string;
+    disabled?: boolean;
+  };
   headline?: string;
   backgroundColor?: string;
   backgroundMode?: "image" | "video" | "html";
@@ -530,6 +574,7 @@ export type PptxImportMode = "transform" | "canvas" | "exact";
 
 export interface PptxPreviewSlide {
   index: number;
+  canvasIssues?: { message: string; elementId?: string; media?: "image" | "video" }[];
   sourceIndices?: number[];
   sourceTitle: string;
   speakerNotes: string;

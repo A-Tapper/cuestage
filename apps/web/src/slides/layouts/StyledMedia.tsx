@@ -5,6 +5,7 @@ import { usePresentationStore } from "../../store/presentationStore";
 export interface StyledMediaProps {
   kind: "image" | "video";
   src: string;
+  poster?: string;
   alt?: string;
   fit?: ImageFitMode;
   mediaStyle?: MediaTreatment;
@@ -37,6 +38,7 @@ function buildFeatherMask(edgeFeatherPct: number): CSSProperties {
 export function StyledMedia({
   kind,
   src,
+  poster,
   alt = "",
   fit = "contain",
   mediaStyle,
@@ -140,6 +142,7 @@ export function StyledMedia({
       {kind === "video" ? (
         <video
           ref={videoRef}
+          poster={poster}
           key={src}
           src={src}
           autoPlay={autoplay}

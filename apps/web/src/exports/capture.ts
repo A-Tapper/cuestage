@@ -142,7 +142,7 @@ export async function prepareMarkup(clone: HTMLElement, cache: AssetCache, offli
   }));
 }
 
-export function frameImage(markup: HTMLElement, css: string): Promise<string> {
+export function frameImage(markup: HTMLElement, css: string, scale = 1.5): Promise<string> {
   const wrapper = document.createElement("div");
   wrapper.style.cssText = `position:relative;width:${width}px;height:${height}px;overflow:hidden`;
   const style = document.createElement("style");
@@ -155,7 +155,6 @@ export function frameImage(markup: HTMLElement, css: string): Promise<string> {
     image.onerror = () => reject(new Error("Браузер не смог отрисовать страницу экспорта."));
     image.onload = () => {
       try {
-        const scale = 1.5;
         const canvas = document.createElement("canvas");
         canvas.width = width * scale;
         canvas.height = height * scale;

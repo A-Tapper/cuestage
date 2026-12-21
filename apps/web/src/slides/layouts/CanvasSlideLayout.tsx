@@ -1,6 +1,9 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { currentCanvas, isMovingMedia } from "@annual/shared";
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import type { CanvasElement, Slide } from "@annual/shared";
 import { StyledMedia } from "./StyledMedia";
+import { CanvasText, patchCanvasText, textStyle } from "./CanvasText";
+import { CanvasChart } from "./CanvasChart";
 
 interface CanvasSlideLayoutProps {
   slide: Extract<Slide, { layout: "canvas" }>;
@@ -32,6 +35,17 @@ export function CanvasSlideLayout({
   const [guides, setGuides] = useState<SnapGuide[]>([]);
   const [editingId, setEditingId] = useState<string | null>(null);
 
+  const data = useMemo(() => currentCanvas(slide.data), [slide.data]);
+  const [unavailable, setUnavailable] = useState<Set<string>>(new Set());
+  const failed = (url: string) => setUnavailable((prev) => new Set(prev).add(url));
+  const usable = (url?: string) => (url && !unavailable.has(url) ? url : undefined);
+  const render = data.pptxRender?.disabled ? undefined : data.pptxRender;
+  // Hit targets and selection handles remain live above the static first frame.
+  // Never cover playing media or an active text editor with that frame.
+  const reference =
+    !editingId && !data.elements.some(isMovingMedia) ? usable(render?.referenceUrl) : undefined;
+  const cleanBackground = usable(render?.backgroundUrl);
+
   const {
     backgroundColor,
     backgroundMode,
@@ -46,7 +60,7 @@ export function CanvasSlideLayout({
     showHeadline,
     headline,
     elements
-  } = slide.data;
+  } = data;
 
   const resolvedBgMode =
     backgroundMode ?? (backgroundVideoUrl ? "video" : backgroundHtmlCode ? "html" : "image");
@@ -62,7 +76,8 @@ export function CanvasSlideLayout({
       const target = e.target as HTMLElement | null;
       if (
         editingId ||
-        (target instanceof Element && target.closest("input,textarea,select,[contenteditable=true],dialog")) ||
+        (target instanceof Element &&
+          target.closest("input,textarea,select,[contenteditable=true],dialog")) ||
         document.querySelector("dialog[open]")
       ) {
         return;
@@ -99,13 +114,17 @@ export function CanvasSlideLayout({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [interactive, selectedElementId, editingId, elements, onUpdateElement, onDeleteElement, onDuplicateElement]);
+  }, [
+    interactive,
+    selectedElementId,
+    editingId,
+    elements,
+    onUpdateElement,
+    onDeleteElement,
+    onDuplicateElement
+  ]);
 
-  const startDrag = (
-    e: ReactPointerEvent<HTMLElement>,
-    el: CanvasElement,
-    mode: "move" | "resize"
-  ) => {
+  const startDrag = (e: ReactPointerEvent<HTMLElement>, el: CanvasElement, mode: "move" | "resize") => {
     if (!interactive || !onUpdateElement || editingId === el.id) return;
     e.stopPropagation();
     e.preventDefault();
@@ -210,16 +229,37 @@ export function CanvasSlideLayout({
       className="relative w-full h-full overflow-hidden flex-1"
       style={{ background: backgroundColor || undefined }}
     >
-      {resolvedShowBg && resolvedBgMode === "image" && backgroundImageUrl && (
-        <StyledMedia
-          kind="image"
-          src={backgroundImageUrl}
-          alt={headline || "Фон слайда"}
-          fit={resolvedFit}
-          mediaStyle={mediaStyle}
-          className="absolute inset-0 w-full h-full"
-          pointerEventsNone
+      {reference ? (
+        <img
+          src={reference}
+          data-pptx-reference={render?.source}
+          alt={headline || "Исходный слайд"}
+          onError={() => failed(reference)}
+          draggable={false}
+          className="absolute inset-0 w-full h-full object-contain pointer-events-none"
         />
+      ) : cleanBackground && resolvedShowBg ? (
+        <img
+          src={cleanBackground}
+          alt=""
+          draggable={false}
+          onError={() => failed(cleanBackground)}
+          className="absolute inset-0 w-full h-full object-contain pointer-events-none"
+        />
+      ) : (
+        resolvedShowBg &&
+        resolvedBgMode === "image" &&
+        backgroundImageUrl && (
+          <StyledMedia
+            kind="image"
+            src={backgroundImageUrl}
+            alt={headline || "Фон слайда"}
+            fit={resolvedFit}
+            mediaStyle={mediaStyle}
+            className="absolute inset-0 w-full h-full"
+            pointerEventsNone
+          />
+        )
       )}
 
       {resolvedShowBg && resolvedBgMode === "video" && backgroundVideoUrl && (
@@ -257,7 +297,25 @@ export function CanvasSlideLayout({
       {sorted.map((el) => {
         const isSelected = interactive && selectedElementId === el.id;
         const isEditing = interactive && editingId === el.id;
-        const st = el.style ?? {};
+        const layer =
+          !reference && render && !isEditing && usable(el.pptxLayer?.url) ? el.pptxLayer : undefined;
+        const bitmap = !!reference || !!layer;
+        const st = bitmap ? {} : (el.style ?? {});
+        const crop = el.crop;
+        const cropWidth = crop ? Math.max(0.001, 1 - crop.left - crop.right) : 1;
+        const cropHeight = crop ? Math.max(0.001, 1 - crop.top - crop.bottom) : 1;
+        const cropStyle = crop
+          ? {
+              position: "absolute" as const,
+              width: 100 / cropWidth + "%",
+              height: 100 / cropHeight + "%",
+              maxWidth: "none",
+              maxHeight: "none",
+              left: (-crop.left * 100) / cropWidth + "%",
+              top: (-crop.top * 100) / cropHeight + "%"
+            }
+          : undefined;
+        const line = el.geometry === "line";
         const alignClass =
           st.align === "center"
             ? "text-center justify-center"
@@ -284,153 +342,243 @@ export function CanvasSlideLayout({
               top: el.y,
               width: el.w,
               height: el.h,
+              transform:
+                !bitmap && (el.rotation || el.flipH || el.flipV)
+                  ? "rotate(" +
+                    (el.rotation || 0) +
+                    "deg) scale(" +
+                    (el.flipH ? -1 : 1) +
+                    "," +
+                    (el.flipV ? -1 : 1) +
+                    ")"
+                  : undefined,
+              overflow: bitmap || el.textBox || line ? "visible" : "hidden",
+              clipPath: bitmap
+                ? undefined
+                : el.geometry === "triangle"
+                  ? "polygon(50% 0,100% 100%,0 100%)"
+                  : el.geometry === "diamond"
+                    ? "polygon(50% 0,100% 50%,50% 100%,0 50%)"
+                    : undefined,
               zIndex: el.zIndex ?? 1,
               background: st.backgroundColor || undefined,
               borderColor: st.borderColor || undefined,
-              borderWidth: st.borderWidth ? `${st.borderWidth}px` : undefined,
+              borderWidth: !line && st.borderWidth ? `${st.borderWidth}px` : undefined,
               borderStyle: st.borderWidth ? "solid" : undefined,
-              borderRadius: st.borderRadius !== undefined ? `${st.borderRadius}px` : undefined,
+              borderRadius:
+                !bitmap && el.geometry === "ellipse"
+                  ? "50%"
+                  : st.borderRadius !== undefined
+                    ? `${st.borderRadius}px`
+                    : undefined,
               opacity: st.opacity ?? 1
             }}
           >
-            {(el.type === "text" || el.type === "shape") &&
-              (isEditing ? (
-                <textarea
-                  autoFocus
-                  value={el.content || ""}
-                  onChange={(e) => onUpdateElement?.(el.id, { content: e.target.value })}
-                  onBlur={() => setEditingId(null)}
-                  onKeyDown={(e) => {
-                    e.stopPropagation();
-                    if (e.key === "Escape") setEditingId(null);
-                  }}
-                  className={`w-full h-full px-3 py-2 bg-transparent resize-none outline-none leading-snug ${alignClass}`}
-                  style={{
-                    color: st.color || "var(--st-text)",
-                    fontSize: `${st.fontSize ?? 24}px`,
-                    fontWeight:
-                      st.fontWeight === "black" ? 900 : st.fontWeight === "bold" ? 700 : 400,
-                    fontStyle: st.fontStyle === "italic" ? "italic" : "normal"
-                  }}
-                />
-              ) : (
-                <div
-                  className={`w-full h-full px-3 py-2 flex items-start whitespace-pre-line leading-snug ${alignClass}`}
-                  style={{
-                    color: st.color || "var(--st-text)",
-                    fontSize: `${st.fontSize ?? 24}px`,
-                    fontWeight:
-                      st.fontWeight === "black" ? 900 : st.fontWeight === "bold" ? 700 : 400,
-                    fontStyle: st.fontStyle === "italic" ? "italic" : "normal"
-                  }}
-                >
-                  {el.content || ""}
-                </div>
-              ))}
+            {layer && (
+              <img
+                src={layer.url}
+                data-pptx-layer=""
+                alt={el.content || el.name || ""}
+                onError={() => failed(layer.url)}
+                draggable={false}
+                className="absolute max-w-none pointer-events-none"
+                style={{
+                  left: layer.dx,
+                  top: layer.dy,
+                  width: layer.w,
+                  height: layer.h,
+                  maxWidth: "none",
+                  maxHeight: "none"
+                }}
+              />
+            )}
+            {!bitmap && (
+              <>
+                {line && (
+                  <svg className="absolute inset-0 overflow-visible" width={el.w} height={el.h}>
+                    <line
+                      x2={el.w}
+                      y2={el.h}
+                      stroke={st.borderColor || "#000"}
+                      strokeWidth={st.borderWidth || 1}
+                    />
+                  </svg>
+                )}
+                {(el.type === "text" || el.type === "shape") &&
+                  (isEditing ? (
+                    <textarea
+                      autoFocus
+                      value={el.content || ""}
+                      onChange={(e) => onUpdateElement?.(el.id, patchCanvasText(el, e.target.value))}
+                      onBlur={() => setEditingId(null)}
+                      onKeyDown={(e) => {
+                        e.stopPropagation();
+                        if (e.key === "Escape") setEditingId(null);
+                      }}
+                      className={`w-full h-full px-3 py-2 bg-transparent resize-none outline-none leading-snug ${alignClass}`}
+                      style={{
+                        fontFamily: st.fontFamily,
+                        padding: el.textBox?.padding.map((n) => n + "px").join(" "),
+                        color: st.color || "var(--st-text)",
+                        fontSize: `${st.fontSize ?? 24}px`,
+                        fontWeight: st.fontWeight === "black" ? 900 : st.fontWeight === "bold" ? 700 : 400,
+                        fontStyle: st.fontStyle === "italic" ? "italic" : "normal"
+                      }}
+                    />
+                  ) : el.textBox ? (
+                    <CanvasText element={el} />
+                  ) : (
+                    <div
+                      className={`w-full h-full px-3 py-2 flex items-start whitespace-pre-line leading-snug ${alignClass}`}
+                      style={{
+                        color: st.color || "var(--st-text)",
+                        fontSize: `${st.fontSize ?? 24}px`,
+                        fontWeight: st.fontWeight === "black" ? 900 : st.fontWeight === "bold" ? 700 : 400,
+                        fontStyle: st.fontStyle === "italic" ? "italic" : "normal"
+                      }}
+                    >
+                      {el.content || ""}
+                    </div>
+                  ))}
 
-            {el.type === "image" &&
-              (el.imageUrl ? (
-                <StyledMedia
-                  kind="image"
-                  src={el.imageUrl}
-                  alt=""
-                  fit={el.imageFit ?? "contain"}
-                  mediaStyle={el.mediaStyle}
-                  className="relative w-full h-full"
-                  pointerEventsNone
-                />
-              ) : (
-                <div className="w-full h-full flex items-center justify-center text-xs st-muted border border-dashed st-border">
-                  Выберите изображение
-                </div>
-              ))}
+                {el.type === "image" &&
+                  (el.imageUrl ? (
+                    <StyledMedia
+                      kind="image"
+                      src={el.imageUrl}
+                      extraTransform={cropStyle}
+                      alt=""
+                      fit={el.imageFit ?? "contain"}
+                      mediaStyle={el.mediaStyle}
+                      className="relative w-full h-full"
+                      pointerEventsNone
+                    />
+                  ) : (
+                    <div className="w-full h-full flex items-center justify-center text-xs st-muted border border-dashed st-border">
+                      Выберите изображение
+                    </div>
+                  ))}
 
-            {el.type === "video" &&
-              (el.mediaUrl ? (
-                <StyledMedia
-                  kind="video"
-                  src={el.mediaUrl}
-                  fit={el.imageFit ?? "contain"}
-                  mediaStyle={el.mediaStyle}
-                  videoOptions={el.videoOptions}
-                  slideId={slide.id}
-                  syncPlayback
-                  className="relative w-full h-full"
-                  pointerEventsNone={interactive}
-                />
-              ) : (
-                <div className="w-full h-full flex items-center justify-center text-xs st-muted border border-dashed st-border">
-                  Загрузите видео (MP4/WebM)
-                </div>
-              ))}
+                {el.type === "video" &&
+                  (el.mediaUrl ? (
+                    <StyledMedia
+                      kind="video"
+                      src={el.mediaUrl}
+                      poster={el.imageUrl}
+                      extraTransform={cropStyle}
+                      fit={el.imageFit ?? "contain"}
+                      mediaStyle={el.mediaStyle}
+                      videoOptions={el.videoOptions}
+                      slideId={slide.id}
+                      syncPlayback
+                      className="relative w-full h-full"
+                      pointerEventsNone={interactive}
+                    />
+                  ) : (
+                    <div className="w-full h-full flex items-center justify-center text-xs st-muted border border-dashed st-border">
+                      Загрузите видео (MP4/WebM)
+                    </div>
+                  ))}
 
-            {el.type === "html" &&
-              (el.htmlCode ? (
-                <iframe
-                  sandbox={el.allowScripts ? "allow-scripts" : ""}
-                  srcDoc={el.htmlCode}
-                  title="HTML-блок"
-                  className="w-full h-full border-0 bg-transparent"
-                  style={{ pointerEvents: interactive ? "none" : "auto" }}
-                />
-              ) : (
-                <div className="w-full h-full flex items-center justify-center text-xs st-muted border border-dashed st-border">
-                  Вставьте HTML-код
-                </div>
-              ))}
+                {el.type === "html" &&
+                  (el.htmlCode ? (
+                    <iframe
+                      sandbox={el.allowScripts ? "allow-scripts" : ""}
+                      srcDoc={el.htmlCode}
+                      title="HTML-блок"
+                      className="w-full h-full border-0 bg-transparent"
+                      style={{ pointerEvents: interactive ? "none" : "auto" }}
+                    />
+                  ) : (
+                    <div className="w-full h-full flex items-center justify-center text-xs st-muted border border-dashed st-border">
+                      Вставьте HTML-код
+                    </div>
+                  ))}
 
-            {el.type === "embed" &&
-              (el.embedUrl ? (
-                <iframe
-                  src={el.embedUrl}
-                  title="Встроенный фрейм"
-                  allow="fullscreen"
-                  className="w-full h-full border-0 bg-white"
-                  style={{ pointerEvents: interactive ? "none" : "auto" }}
-                />
-              ) : (
-                <div className="w-full h-full flex items-center justify-center text-xs st-muted border border-dashed st-border">
-                  Укажите URL iframe
-                </div>
-              ))}
+                {el.type === "embed" &&
+                  (el.embedUrl ? (
+                    <iframe
+                      src={el.embedUrl}
+                      title="Встроенный фрейм"
+                      allow="fullscreen"
+                      className="w-full h-full border-0 bg-white"
+                      style={{ pointerEvents: interactive ? "none" : "auto" }}
+                    />
+                  ) : (
+                    <div className="w-full h-full flex items-center justify-center text-xs st-muted border border-dashed st-border">
+                      Укажите URL iframe
+                    </div>
+                  ))}
 
-            {el.type === "table" && el.rows && (
-              <div className="w-full h-full overflow-hidden">
-                <table className="w-full h-full border-collapse text-left">
-                  <tbody>
-                    {el.rows.map((row, rIdx) => (
-                      <tr
-                        key={rIdx}
-                        className={rIdx === 0 ? "font-bold" : ""}
-                        style={{
-                          backgroundColor:
-                            rIdx === 0
-                              ? st.color && /^#([0-5]|6[0-9a-f])/i.test(st.color)
-                                ? "rgba(91,54,223,0.06)"
-                                : "rgba(255,255,255,0.08)"
-                              : undefined
-                        }}
-                      >
-                        {row.map((cell, cIdx) => (
-                          <td
-                            key={cIdx}
-                            className="border px-2.5 py-1.5 align-middle whitespace-pre-line"
+                {el.type === "table" && el.chartKind && (
+                  <div style={{ width: "100%", height: "100%", color: st.color || "#242424" }}>
+                    <CanvasChart element={el} />
+                  </div>
+                )}
+                {el.type === "table" && !el.chartKind && el.rows && (
+                  <div className="w-full h-full overflow-hidden">
+                    <table
+                      className="w-full h-full border-collapse text-left"
+                      style={{ tableLayout: el.columnWidths ? "fixed" : undefined }}
+                    >
+                      {el.columnWidths && (
+                        <colgroup>
+                          {el.columnWidths.map((width, i) => (
+                            <col
+                              key={i}
+                              style={{
+                                width:
+                                  (width /
+                                    Math.max(
+                                      1,
+                                      el.columnWidths!.reduce((a, b) => a + b, 0)
+                                    )) *
+                                    100 +
+                                  "%"
+                              }}
+                            />
+                          ))}
+                        </colgroup>
+                      )}
+                      <tbody>
+                        {el.rows.map((row, rIdx) => (
+                          <tr
+                            key={rIdx}
+                            className={rIdx === 0 ? "font-bold" : ""}
                             style={{
-                              borderColor: st.borderColor || "var(--st-border)",
-                              color: st.color || "var(--st-text)",
-                              fontSize: `${st.fontSize ?? 16}px`
+                              height: el.rowHeights?.[rIdx],
+                              backgroundColor:
+                                rIdx === 0
+                                  ? st.color && /^#([0-5]|6[0-9a-f])/i.test(st.color)
+                                    ? "rgba(91,54,223,0.06)"
+                                    : "rgba(255,255,255,0.08)"
+                                  : undefined
                             }}
                           >
-                            {cell}
-                          </td>
+                            {row.map((cell, cIdx) => (
+                              <td
+                                key={cIdx}
+                                className="border px-2.5 py-1.5 align-middle whitespace-pre-line"
+                                style={{
+                                  borderColor: st.borderColor || "var(--st-border)",
+                                  color: st.color || "var(--st-text)",
+                                  fontSize: `${st.fontSize ?? 16}px`,
+                                  ...(el.cellStyles?.[rIdx]?.[cIdx] && textStyle(el.cellStyles[rIdx][cIdx])),
+                                  textAlign: el.cellStyles?.[rIdx]?.[cIdx]?.align,
+                                  backgroundColor: el.cellStyles?.[rIdx]?.[cIdx]?.backgroundColor
+                                }}
+                              >
+                                {cell}
+                              </td>
+                            ))}
+                          </tr>
                         ))}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </>
             )}
-
             {isSelected && (
               <div
                 onPointerDown={(e) => startDrag(e, el, "resize")}
