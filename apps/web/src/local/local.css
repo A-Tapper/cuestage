@@ -1072,6 +1072,11 @@ body:has(.le-dialog[open]) {overflow:hidden}
 }
 
 /* Studio: keep the current slide visible while changing its properties. */
+.cs-section-head {flex-direction:column;align-items:stretch}
+.cs-section-head>button {width:100%}
+.cs-section-range {margin-left:auto;font-variant-numeric:tabular-nums}
+.cs-section-head>div {justify-content:space-between}
+.cs-section-head>div>button {padding:6px}
 .cs-preview-head,.cs-tint,.cs-tint label,.cs-segments,.cs-fields .cs-check {
   display:flex;align-items:center;gap:8px;
 }

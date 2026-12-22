@@ -13,11 +13,13 @@ import { StudioDashboard } from "../team/StudioDashboard";
 import { downloadFile, useTeam } from "../team/api";
 import { PackageReview } from "../components/PackageReview";
 import { VersionHistory } from "../components/VersionHistory";
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type SetStateAction } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import {
   currentCanvas,
   duplicateSlide,
+  inStudioOrder,
+  isStudioFinale,
   currentSlide,
   BG_STYLE_OPTIONS,
   MOOD_THEME_LIST,
@@ -159,7 +161,13 @@ export function DeckStudioView() {
   const importJsonRef = useRef<HTMLInputElement>(null);
 
   // Active editor state (async collaboration, manual save & smart merge)
-  const [draft, setDraft] = useState<PublicPresentationConfig | null>(null);
+  const [draft, setOrderedDraft] = useState<PublicPresentationConfig | null>(null);
+  const setDraft = useCallback((update: SetStateAction<PublicPresentationConfig | null>) => {
+    setOrderedDraft(prev => {
+      const next = typeof update === "function" ? update(prev) : update;
+      return next && inStudioOrder(next);
+    });
+  }, []);
   const [deckMeta, setDeckMeta] = useState<DeckSummary | null>(null);
   const [deckLoading, setDeckLoading] = useState(false);
   const [deckError, setDeckError] = useState<string | null>(null);
@@ -867,13 +875,6 @@ export function DeckStudioView() {
         if (idx >= 0 && nextIdx >= 0 && nextIdx < products.length) {
           const [moved] = products.splice(idx, 1);
           products.splice(nextIdx, 0, moved);
-          // Move the two chapters in playback as well, preserving other slides' positions.
-          const pair = products.slice(Math.min(idx, nextIdx), Math.max(idx, nextIdx) + 1);
-          const sequence = pair.flatMap(p => slides.filter(s => s.productId === p.id));
-          let cursor = 0;
-          slides.forEach((s, i) => {
-            if (pair.some(p => p.id === s.productId)) slides[i] = sequence[cursor++];
-          });
           return { ...prev, slides, products: renumber(products) };
         }
       } else if (op.type === "deleteProduct") {
@@ -927,19 +928,7 @@ export function DeckStudioView() {
           return cloned;
         });
 
-        if (targetProductId) {
-          let lastProdIdx = -1;
-          slides.forEach((s, i) => {
-            if (s.productId === targetProductId) lastProdIdx = i;
-          });
-          if (lastProdIdx >= 0) {
-            slides.splice(lastProdIdx + 1, 0, ...stamped);
-          } else {
-            slides.push(...stamped);
-          }
-        } else {
-          slides.push(...stamped);
-        }
+        slides.push(...stamped);
         setDirtySlideIds((d) => {
           const n = new Set(d);
           stamped.forEach((s) => n.add(s.id));
@@ -1052,16 +1041,17 @@ export function DeckStudioView() {
     ? draft.products.find((p) => p.id === activeProductId)
     : undefined;
 
-  const generalItems = draft.slides
-    .map((slide, globalIdx) => ({ slide, globalIdx }))
-    .filter((entry) => entry.slide.productId === null);
+  type Entry = { slide: Slide; globalIdx: number };
+  const general: Entry[] = [];
+  const finale: Entry[] = [];
+  const productGroups = draft.products.map(product => ({ product, entries: [] as Entry[] }));
+  const bySection = new Map(productGroups.map(group => [group.product.id, group.entries]));
+  draft.slides.forEach((slide, globalIdx) => {
+    const unassigned = productGroups.length && isStudioFinale(slide) ? finale : general;
+    const group = bySection.get(slide.productId ?? "") ?? unassigned;
+    group.push({ slide, globalIdx });
+  });
 
-  const productGroups = draft.products.map((product) => ({
-    product,
-    entries: draft.slides
-      .map((slide, globalIdx) => ({ slide, globalIdx }))
-      .filter((entry) => entry.slide.productId === product.id)
-  }));
 
   const maxStep = getSlideMaxStep(selectedSlide);
   const clampedPreviewStep = Math.min(previewStep, maxStep);
@@ -1260,6 +1250,202 @@ export function DeckStudioView() {
     setDraft(next);
     setSelectedCanvasElementId(copy.id);
     queueSlidePatch(updatedSlide);
+  };
+
+  const renderUnassigned = (generalItems: Entry[], closing = false) => {
+    const groupKey = closing ? "__finale__" : "__general__";
+    return (
+      <div key={groupKey} className="rounded-xl border border-white/10 bg-white/[0.03] overflow-hidden">
+        <div
+          className={`px-2.5 py-2 flex items-center justify-between gap-2 bg-white/[0.03] ${
+            dropTargetKey === "folder:__general__" ? "ring-1 ring-amber-400 bg-amber-500/15" : ""
+          }`}
+          onDragOver={(e) => {
+            if (closing || !dragSlideId) return;
+            e.preventDefault();
+            setDropTargetKey("folder:__general__");
+          }}
+          onDragLeave={() => {
+            if (dropTargetKey === "folder:__general__") setDropTargetKey(null);
+          }}
+          onDrop={(e) => {
+            e.preventDefault();
+            const fromId = dragSlideId || e.dataTransfer.getData("text/plain");
+            setDragSlideId(null);
+            setDropTargetKey(null);
+            if (!closing && fromId) reorderSlide(fromId, null, null);
+          }}
+        >
+          <button
+            type="button"
+            onClick={() =>
+              setCollapsedGroups((prev) => ({ ...prev, [groupKey]: !prev[groupKey] }))
+            }
+            className="flex items-center gap-1.5 text-left min-w-0 flex-1"
+          >
+            {collapsedGroups[groupKey] ? (
+              <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+            ) : (
+              <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+            )}
+            <Folder className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+            <span className="text-xs font-bold text-slate-200 truncate">{closing ? "Финал" : "Общие слайды"}</span>
+            <span className="text-[10px] px-1.5 py-0.5 rounded bg-white/10 text-slate-300">
+              {generalItems.length}
+            </span>
+          </button>
+          {!closing && <div className="flex items-center gap-0.5 shrink-0">
+            <button
+              type="button"
+              title="Импортировать презентацию в общие слайды"
+              aria-label="Импортировать презентацию в общие слайды"
+              onClick={() => {
+                setSectionImportTarget("__general__");
+                setShowSectionImportModal(true);
+              }}
+              className="p-1 rounded-md text-emerald-300 hover:bg-white/10"
+            >
+              <FolderInput className="w-3 h-3" />
+            </button>
+            <button
+              type="button"
+              title="Добавить общий слайд"
+              onClick={() => openPickerFor(null)}
+              className="p-1 rounded-md text-amber-300 hover:bg-white/10"
+            >
+              <Plus className="w-3.5 h-3.5" />
+            </button>
+          </div>}
+        </div>
+
+        {!collapsedGroups[groupKey] && (
+          <div className="p-1.5 pl-3 ml-2.5 border-l border-white/15 space-y-1">
+            {generalItems.length === 0 ? (
+              <div className="text-[11px] text-slate-500 px-2 py-1">Нет общих слайдов</div>
+            ) : (
+              generalItems.map(({ slide: s, globalIdx }, localIdx) => {
+                const active = s.id === selectedSlide?.id;
+                const viewers = otherCollaborators.filter((c) => c.activeSlideId === s.id);
+                return (
+                  <div
+                    key={s.id}
+                    draggable
+                    onDragStart={(e) => {
+                      setDragSlideId(s.id);
+                      e.dataTransfer.effectAllowed = "move";
+                      e.dataTransfer.setData("text/plain", s.id);
+                    }}
+                    onDragOver={(e) => {
+                      if (!dragSlideId || dragSlideId === s.id) return;
+                      e.preventDefault();
+                      setDropTargetKey(s.id);
+                    }}
+                    onDragLeave={() => {
+                      if (dropTargetKey === s.id) setDropTargetKey(null);
+                    }}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      const fromId = dragSlideId || e.dataTransfer.getData("text/plain");
+                      setDragSlideId(null);
+                      setDropTargetKey(null);
+                      if (fromId && fromId !== s.id) reorderSlide(fromId, s.id, null);
+                    }}
+                    onDragEnd={() => {
+                      setDragSlideId(null);
+                      setDropTargetKey(null);
+                    }}
+                    className={`px-2 py-1.5 rounded-lg border transition flex items-center justify-between gap-1 ${
+                      dropTargetKey === s.id
+                        ? "border-amber-400 bg-amber-500/20"
+                        : active
+                          ? "bg-amber-500/18 border-amber-400"
+                          : "border-transparent bg-white/[0.02] hover:bg-white/[0.06]"
+                    }`}
+                  >
+                    <GripVertical className="w-3 h-3 text-slate-500 shrink-0 cursor-grab" aria-hidden="true" />
+                    <button
+                      type="button"
+                      aria-current={active}
+                      onClick={() => selectFromOutline(s)}
+                      className="le-slide-jump flex-1 text-left min-w-0"
+                    >
+                      <StudioMini deck={draft} index={globalIdx} snapshot={thumbnailSnapshot}/>
+                      <div className="text-xs font-semibold text-white truncate flex items-center gap-1.5">
+                        <span className="truncate">
+                          {globalIdx + 1}. {slideTitle(s, draft)}
+                        </span>
+                        {viewers.map((v) => (
+                          <span
+                            key={v.socketId}
+                            title={`@${v.login}`}
+                            className="w-2 h-2 rounded-full shrink-0"
+                            style={{ backgroundColor: v.color }}
+                          />
+                        ))}
+                      </div>
+                      <div className="text-[10px] text-slate-400 uppercase">{slideLabel(s)}</div>
+                    </button>
+                    <div className="flex items-center gap-0.5 shrink-0">
+                      <button title="Переместить вверх" aria-label="Переместить вверх"
+                        type="button"
+                        disabled={localIdx === 0}
+                        onClick={() =>
+                          emitStructureOp({
+                            type: "moveSlide",
+                            slideId: s.id,
+                            targetSlideId: generalItems[localIdx - 1].slide.id
+                          })
+                        }
+                        className="p-1 text-slate-400 hover:text-white disabled:opacity-25"
+                      >
+                        <ArrowUp className="w-3 h-3" />
+                      </button>
+                      <button title="Переместить вниз" aria-label="Переместить вниз"
+                        type="button"
+                        disabled={localIdx === generalItems.length - 1}
+                        onClick={() =>
+                          emitStructureOp({
+                            type: "moveSlide",
+                            slideId: s.id,
+                            targetSlideId: generalItems[localIdx + 1].slide.id
+                          })
+                        }
+                        className="p-1 text-slate-400 hover:text-white disabled:opacity-25"
+                      >
+                        <ArrowDown className="w-3 h-3" />
+                      </button>
+                      <button title="Дублировать слайд" aria-label="Дублировать слайд"
+                        type="button"
+                        onClick={() => {
+                          const newId = `${s.id}-c-${Math.random().toString(36).slice(2, 5)}`;
+                          setSelectedSlideId(newId);
+                          emitStructureOp({
+                            type: "duplicateSlide",
+                            slideId: s.id,
+                            newSlideId: newId
+                          });
+                        }}
+                        className="p-1 text-slate-400 hover:text-white"
+                      >
+                        <Copy className="w-3 h-3" />
+                      </button>
+                      <button title="Удалить слайд" aria-label="Удалить слайд"
+                        type="button"
+                        disabled={draft.slides.length <= 1}
+                        onClick={() => emitStructureOp({ type: "deleteSlide", slideId: s.id })}
+                        className="p-1 text-slate-400 hover:text-rose-300 disabled:opacity-25"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        )}
+      </div>
+    );
   };
 
   return (
@@ -2038,199 +2224,7 @@ export function DeckStudioView() {
             </div>
 
             <div className="space-y-2 max-h-[540px] overflow-y-auto pr-1">
-              {/* General Slides Folder */}
-              <div className="rounded-xl border border-white/10 bg-white/[0.03] overflow-hidden">
-                <div
-                  className={`px-2.5 py-2 flex items-center justify-between gap-2 bg-white/[0.03] ${
-                    dropTargetKey === "folder:__general__" ? "ring-1 ring-amber-400 bg-amber-500/15" : ""
-                  }`}
-                  onDragOver={(e) => {
-                    if (!dragSlideId) return;
-                    e.preventDefault();
-                    setDropTargetKey("folder:__general__");
-                  }}
-                  onDragLeave={() => {
-                    if (dropTargetKey === "folder:__general__") setDropTargetKey(null);
-                  }}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    const fromId = dragSlideId || e.dataTransfer.getData("text/plain");
-                    setDragSlideId(null);
-                    setDropTargetKey(null);
-                    if (fromId) reorderSlide(fromId, null, null);
-                  }}
-                >
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setCollapsedGroups((prev) => ({ ...prev, __general__: !prev.__general__ }))
-                    }
-                    className="flex items-center gap-1.5 text-left min-w-0 flex-1"
-                  >
-                    {collapsedGroups.__general__ ? (
-                      <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                    ) : (
-                      <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                    )}
-                    <Folder className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                    <span className="text-xs font-bold text-slate-200 truncate">Общие слайды</span>
-                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-white/10 text-slate-300">
-                      {generalItems.length}
-                    </span>
-                  </button>
-                  <div className="flex items-center gap-0.5 shrink-0">
-                    <button
-                      type="button"
-                      title="Импортировать презентацию в общие слайды"
-                      aria-label="Импортировать презентацию в общие слайды"
-                      onClick={() => {
-                        setSectionImportTarget("__general__");
-                        setShowSectionImportModal(true);
-                      }}
-                      className="p-1 rounded-md text-emerald-300 hover:bg-white/10"
-                    >
-                      <FolderInput className="w-3 h-3" />
-                    </button>
-                    <button
-                      type="button"
-                      title="Добавить общий слайд"
-                      onClick={() => openPickerFor(null)}
-                      className="p-1 rounded-md text-amber-300 hover:bg-white/10"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-
-                {!collapsedGroups.__general__ && (
-                  <div className="p-1.5 pl-3 ml-2.5 border-l border-white/15 space-y-1">
-                    {generalItems.length === 0 ? (
-                      <div className="text-[11px] text-slate-500 px-2 py-1">Нет общих слайдов</div>
-                    ) : (
-                      generalItems.map(({ slide: s, globalIdx }, localIdx) => {
-                        const active = s.id === selectedSlide?.id;
-                        const viewers = otherCollaborators.filter((c) => c.activeSlideId === s.id);
-                        return (
-                          <div
-                            key={s.id}
-                            draggable
-                            onDragStart={(e) => {
-                              setDragSlideId(s.id);
-                              e.dataTransfer.effectAllowed = "move";
-                              e.dataTransfer.setData("text/plain", s.id);
-                            }}
-                            onDragOver={(e) => {
-                              if (!dragSlideId || dragSlideId === s.id) return;
-                              e.preventDefault();
-                              setDropTargetKey(s.id);
-                            }}
-                            onDragLeave={() => {
-                              if (dropTargetKey === s.id) setDropTargetKey(null);
-                            }}
-                            onDrop={(e) => {
-                              e.preventDefault();
-                              const fromId = dragSlideId || e.dataTransfer.getData("text/plain");
-                              setDragSlideId(null);
-                              setDropTargetKey(null);
-                              if (fromId && fromId !== s.id) reorderSlide(fromId, s.id, null);
-                            }}
-                            onDragEnd={() => {
-                              setDragSlideId(null);
-                              setDropTargetKey(null);
-                            }}
-                            className={`px-2 py-1.5 rounded-lg border transition flex items-center justify-between gap-1 ${
-                              dropTargetKey === s.id
-                                ? "border-amber-400 bg-amber-500/20"
-                                : active
-                                  ? "bg-amber-500/18 border-amber-400"
-                                  : "border-transparent bg-white/[0.02] hover:bg-white/[0.06]"
-                            }`}
-                          >
-                            <GripVertical className="w-3 h-3 text-slate-500 shrink-0 cursor-grab" aria-hidden="true" />
-                            <button
-                              type="button"
-                              aria-current={active}
-                              onClick={() => selectFromOutline(s)}
-                              className="le-slide-jump flex-1 text-left min-w-0"
-                            >
-                              <StudioMini deck={draft} index={globalIdx} snapshot={thumbnailSnapshot}/>
-                              <div className="text-xs font-semibold text-white truncate flex items-center gap-1.5">
-                                <span className="truncate">
-                                  {globalIdx + 1}. {slideTitle(s, draft)}
-                                </span>
-                                {viewers.map((v) => (
-                                  <span
-                                    key={v.socketId}
-                                    title={`@${v.login}`}
-                                    className="w-2 h-2 rounded-full shrink-0"
-                                    style={{ backgroundColor: v.color }}
-                                  />
-                                ))}
-                              </div>
-                              <div className="text-[10px] text-slate-400 uppercase">{slideLabel(s)}</div>
-                            </button>
-                            <div className="flex items-center gap-0.5 shrink-0">
-                              <button title="Переместить вверх" aria-label="Переместить вверх"
-                                type="button"
-                                disabled={localIdx === 0}
-                                onClick={() =>
-                                  emitStructureOp({
-                                    type: "moveSlide",
-                                    slideId: s.id,
-                                    targetSlideId: generalItems[localIdx - 1].slide.id
-                                  })
-                                }
-                                className="p-1 text-slate-400 hover:text-white disabled:opacity-25"
-                              >
-                                <ArrowUp className="w-3 h-3" />
-                              </button>
-                              <button title="Переместить вниз" aria-label="Переместить вниз"
-                                type="button"
-                                disabled={localIdx === generalItems.length - 1}
-                                onClick={() =>
-                                  emitStructureOp({
-                                    type: "moveSlide",
-                                    slideId: s.id,
-                                    targetSlideId: generalItems[localIdx + 1].slide.id
-                                  })
-                                }
-                                className="p-1 text-slate-400 hover:text-white disabled:opacity-25"
-                              >
-                                <ArrowDown className="w-3 h-3" />
-                              </button>
-                              <button title="Дублировать слайд" aria-label="Дублировать слайд"
-                                type="button"
-                                onClick={() => {
-                                  const newId = `${s.id}-c-${Math.random().toString(36).slice(2, 5)}`;
-                                  setSelectedSlideId(newId);
-                                  emitStructureOp({
-                                    type: "duplicateSlide",
-                                    slideId: s.id,
-                                    newSlideId: newId
-                                  });
-                                }}
-                                className="p-1 text-slate-400 hover:text-white"
-                              >
-                                <Copy className="w-3 h-3" />
-                              </button>
-                              <button title="Удалить слайд" aria-label="Удалить слайд"
-                                type="button"
-                                disabled={draft.slides.length <= 1}
-                                onClick={() => emitStructureOp({ type: "deleteSlide", slideId: s.id })}
-                                className="p-1 text-slate-400 hover:text-rose-300 disabled:opacity-25"
-                              >
-                                <Trash2 className="w-3 h-3" />
-                              </button>
-                            </div>
-                          </div>
-                        );
-                      })
-                    )}
-                  </div>
-                )}
-              </div>
-
-              {/* Nested Product Folders */}
+              {renderUnassigned(general)}
               {productGroups.map(({ product, entries }, pIdx) => {
                 const isCollapsed = Boolean(collapsedGroups[product.id]);
                 const resolvedAccent = resolveMoodTheme(
@@ -2250,7 +2244,7 @@ export function DeckStudioView() {
                     }`}
                   >
                     <div
-                      className={`px-2.5 py-2 flex items-center justify-between gap-1.5 bg-white/[0.03] ${
+                      className={`cs-section-head px-2.5 py-2 flex items-center justify-between gap-1.5 bg-white/[0.03] ${
                         dropTargetKey === `folder:${product.id}` ? "ring-1 ring-amber-400 bg-amber-500/15" : ""
                       }`}
                       style={{ borderLeft: `4px solid ${resolvedAccent}` }}
@@ -2290,11 +2284,11 @@ export function DeckStudioView() {
                           className="w-2 h-2 rounded-full shrink-0"
                           style={{ backgroundColor: resolvedAccent }}
                         />
-                        <span className="text-xs font-bold text-white truncate">
+                        <span className="text-xs font-bold text-white truncate" title={product.name}>
                           {product.code} · {product.name}
                         </span>
-                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-white/10 text-slate-300 shrink-0">
-                          {entries.length}
+                        <span className="cs-section-range text-[10px] px-1.5 py-0.5 rounded bg-white/10 text-slate-300 shrink-0" title="Номера слайдов в показе">
+                          {entries.length ? (entries[0].globalIdx + 1) + (entries.length > 1 ? "–" + (entries[entries.length-1].globalIdx + 1) : "") : "Пусто"}
                         </span>
                       </button>
 
@@ -2533,6 +2527,7 @@ export function DeckStudioView() {
                   </div>
                 );
               })}
+              {finale.length > 0 && renderUnassigned(finale, true)}
             </div>
           </div>
         </aside>

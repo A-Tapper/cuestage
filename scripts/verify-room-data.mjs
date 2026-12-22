@@ -108,5 +108,44 @@ assert.deepEqual(decks.history(limited.id, "owner").revisions.map(item => item.v
   Array.from({ length: 32 }, (_, i) => 36 - i));
 assert.equal(decks.restore(limited.id, "owner", 4, 37).status, 404);
 assert.equal(decks.restore(limited.id, "owner", 5, 37).version, 38);
+// Legacy deck: seven folders in the outline, first section appended at the end,
+// and sections two and three reversed in the stored slide array.
+const sizes = [5, 8, 20, 17, 5, 15, 6];
+const products = sizes.map((_, i) => ({ id: "p" + i, index: i + 1, name: "Section " + i, speakerIds: [] }));
+const groups = sizes.map((size, i) => Array.from({length: size}, (_, j) => ({
+  id: "s" + i + "-" + j, productId: products[i].id, layout: "hero", speakerNotes: "note-" + j,
+  data: { headline: "Slide " + j, badge: "", lead: "", highlights: [] }
+})));
+const ordered = decks.importDeckForUser({ products, slides: groups.flat(), quizzes: {}, polls: {} }, "owner");
+const legacy = decks.getRawConfigById(ordered.id);
+legacy.slides = [2, 1, 3, 4, 5, 6, 0].flatMap(i => groups[i]);
+db.prepare("UPDATE decks SET config_json=? WHERE id=?").run(JSON.stringify(legacy), ordered.id);
+function checkOrder(sequence) {
+  const expected = sequence.flatMap(i => groups[i]);
+  const studio = decks.getDeckForStudio(ordered.id, "owner").payload.deck;
+  assert.deepEqual(studio.slides, expected);
+  const room = broadcasts.startBroadcast(ordered.id);
+  for (const screen of ["team", "stage", "phone"]) {
+    assert.deepEqual(room.views[screen].slides.map(s => s.id), expected.map(s => s.id));
+  }
+  room.store.gotoSlide(0);
+  for (const [i, slide] of expected.entries()) {
+    assert.equal(room.store.getCurrentSlide().id, slide.id);
+    assert.equal(room.store.nextSlide(), i < expected.length - 1);
+  }
+  broadcasts.stopBroadcast(ordered.id);
+}
+checkOrder([0, 1, 2, 3, 4, 5, 6]);
+assert.equal(db.prepare("SELECT config_json FROM decks WHERE id=?").get(ordered.id).config_json, JSON.stringify(legacy));
+const presenting = broadcasts.startBroadcast(ordered.id);
+presenting.store.setCurtainOpen(true);
+presenting.store.gotoSlide(5);
+assert.equal(presenting.store.getCurrentSlide().id, "s1-0");
+assert.ok(decks.applyStructureOp(ordered.id, {type:"moveProduct", productId:"p1", direction:1}, "owner").ok);
+broadcasts.syncDeckIfLoaded(ordered.id);
+assert.equal(presenting.store.getCurrentSlide().id, "s1-0");
+assert.equal(presenting.store.getSnapshot().currentSlideIndex, 25);
+checkOrder([0, 2, 1, 3, 4, 5, 6]);
+console.log("PASS: all 76 slides follow Studio section order in navigation, director, stage and phone");
 database.close();
 console.log("PASS: interactive edit protection, explicit reset, isolated transactional room deletion");

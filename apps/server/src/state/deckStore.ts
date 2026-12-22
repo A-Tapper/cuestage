@@ -1,4 +1,4 @@
-import { currentSlide, duplicateSlide } from "@annual/shared";
+import { currentSlide, duplicateSlide, inStudioOrder } from "@annual/shared";
 import { viewerDeck } from "./audience.js";
 import type { TeamUploads } from "../team/uploads.js";
 import crypto from "node:crypto";
@@ -141,7 +141,7 @@ export class DeckStore {
     if (!Number.isSafeInteger(version) || version < 1) return;
     const row = this.db.db.prepare("SELECT config_json FROM deck_history WHERE deck_id = ? AND version = ?")
       .get(deckId, version);
-    if (row) return JSON.parse(String(row.config_json)) as PresentationConfig;
+    if (row) return inStudioOrder(JSON.parse(String(row.config_json)) as PresentationConfig);
   }
 
   history(deckId: string, login: string) {
@@ -204,16 +204,16 @@ export class DeckStore {
           : { ...cloneConfig(PRESENTATION_CONFIG), id: DEFAULT_DECK_ID };
 
       this.activeDeckId = DEFAULT_DECK_ID;
-      this.config = initialCfg;
+      this.config = inStudioOrder(initialCfg);
       this.db.db
         .prepare(
           "INSERT INTO decks (id, title, config_json, is_active, updated_at, owner_login, shared_with_json, is_public, version) VALUES (?, ?, ?, 1, ?, '', '[]', 1, 1)"
         )
-        .run(DEFAULT_DECK_ID, initialCfg.title, JSON.stringify(initialCfg), Date.now());
+        .run(DEFAULT_DECK_ID, initialCfg.title, JSON.stringify(this.config), Date.now());
     } else {
       const activeRow = existingRows.find((r) => Number(r.is_active) === 1) ?? existingRows[0];
       this.activeDeckId = activeRow.id;
-      this.config = JSON.parse(activeRow.config_json) as PresentationConfig;
+      this.config = inStudioOrder(JSON.parse(activeRow.config_json) as PresentationConfig);
       this.config.id = activeRow.id;
       if (Number(activeRow.is_active) !== 1) {
         this.db.db.prepare("UPDATE decks SET is_active = CASE WHEN id = ? THEN 1 ELSE 0 END").run(activeRow.id);
@@ -222,7 +222,9 @@ export class DeckStore {
   }
 
   private parseRow(r: RawDeckRow): ParsedDeckRecord {
-    const config = JSON.parse(r.config_json) as PresentationConfig;
+    // Older decks can have a different section order in the flat slide array.
+    // Project that order on read; opening a deck must not create a revision.
+    const config = inStudioOrder(JSON.parse(r.config_json) as PresentationConfig);
     config.id = r.id;
     return {
       id: r.id,
@@ -274,6 +276,7 @@ export class DeckStore {
   }
 
   private persistDeckRecord(deckId: string, config: PresentationConfig, expectedVersion?: number): number {
+    config.slides = inStudioOrder(config).slides;
     config.id = deckId;
     const now = Date.now();
     const row = this.db.db.prepare(
@@ -608,7 +611,7 @@ export class DeckStore {
       .prepare(
         "INSERT INTO decks (id, title, config_json, is_active, updated_at, owner_login, shared_with_json, is_public, version) VALUES (?, ?, ?, 0, ?, ?, '[]', ?, 1)"
       )
-      .run(newId, merged.title, JSON.stringify(merged), now, owner, isPublic ? 1 : 0);
+      .run(newId, merged.title, JSON.stringify(inStudioOrder(merged)), now, owner, isPublic ? 1 : 0);
 
     return {
       id: newId,
@@ -777,26 +780,8 @@ export class DeckStore {
 
     switch (op.type) {
       case "addSlide": {
-        let insertIdx = cfg.slides.length;
-        if (op.afterSlideId) {
-          const idx = cfg.slides.findIndex((s) => s.id === op.afterSlideId);
-          if (idx >= 0) insertIdx = idx + 1;
-        } else if (op.slide.productId !== null) {
-          let lastProdIdx = -1;
-          cfg.slides.forEach((s, i) => {
-            if (s.productId === op.slide.productId) lastProdIdx = i;
-          });
-          if (lastProdIdx >= 0) {
-            insertIdx = lastProdIdx + 1;
-          } else {
-            const finaleIdx = cfg.slides.findIndex((s) => s.id.startsWith("slide-99-"));
-            insertIdx = finaleIdx >= 0 ? finaleIdx : cfg.slides.length;
-          }
-        } else {
-          const firstProdIdx = cfg.slides.findIndex((s) => s.productId !== null);
-          insertIdx = firstProdIdx >= 0 ? firstProdIdx : cfg.slides.length;
-        }
-        cfg.slides.splice(insertIdx, 0, op.slide);
+        const after = op.afterSlideId ? cfg.slides.findIndex(s => s.id === op.afterSlideId) : -1;
+        cfg.slides.splice(after < 0 ? cfg.slides.length : after + 1, 0, op.slide);
         if (op.newPoll) cfg.polls[op.newPoll.id] = op.newPoll;
         if (op.newQuiz) cfg.quizzes[op.newQuiz.id] = op.newQuiz;
         break;
@@ -872,25 +857,6 @@ export class DeckStore {
           code: String(i + 1).padStart(2, "0")
         }));
 
-        const firstProdSlideIdx = cfg.slides.findIndex((s) => s.productId !== null);
-        const leadingGeneral: Slide[] = [];
-        const trailingGeneral: Slide[] = [];
-        const byProd = new Map<string, Slide[]>();
-        cfg.slides.forEach((s, i) => {
-          if (s.productId === null) {
-            if (firstProdSlideIdx === -1 || i < firstProdSlideIdx) leadingGeneral.push(s);
-            else trailingGeneral.push(s);
-          } else {
-            const list = byProd.get(s.productId) ?? [];
-            list.push(s);
-            byProd.set(s.productId, list);
-          }
-        });
-        cfg.slides = [
-          ...leadingGeneral,
-          ...cfg.products.flatMap((p) => byProd.get(p.id) ?? []),
-          ...trailingGeneral
-        ];
         break;
       }
 
@@ -953,23 +919,7 @@ export class DeckStore {
           return cloned;
         });
 
-        if (targetProductId) {
-          let lastProdIdx = -1;
-          cfg.slides.forEach((s, i) => {
-            if (s.productId === targetProductId) lastProdIdx = i;
-          });
-          if (lastProdIdx >= 0) {
-            cfg.slides.splice(lastProdIdx + 1, 0, ...stamped);
-          } else {
-            const finaleIdx = cfg.slides.findIndex((s) => s.id.startsWith("slide-99-"));
-            const insertIdx = finaleIdx >= 0 ? finaleIdx : cfg.slides.length;
-            cfg.slides.splice(insertIdx, 0, ...stamped);
-          }
-        } else {
-          const finaleIdx = cfg.slides.findIndex((s) => s.id.startsWith("slide-99-"));
-          const insertIdx = finaleIdx >= 0 ? finaleIdx : cfg.slides.length;
-          cfg.slides.splice(insertIdx, 0, ...stamped);
-        }
+        cfg.slides.push(...stamped);
         break;
       }
     }
@@ -1326,23 +1276,7 @@ export class DeckStore {
       return cloned;
     });
 
-    if (targetProductId) {
-      let lastProdIdx = -1;
-      cfg.slides.forEach((s, i) => {
-        if (s.productId === targetProductId) lastProdIdx = i;
-      });
-      if (lastProdIdx >= 0) {
-        cfg.slides.splice(lastProdIdx + 1, 0, ...stampedSlides);
-      } else {
-        const finaleIdx = cfg.slides.findIndex((s) => s.id.startsWith("slide-99-"));
-        const insertIdx = finaleIdx >= 0 ? finaleIdx : cfg.slides.length;
-        cfg.slides.splice(insertIdx, 0, ...stampedSlides);
-      }
-    } else {
-      const finaleIdx = cfg.slides.findIndex((s) => s.id.startsWith("slide-99-"));
-      const insertIdx = finaleIdx >= 0 ? finaleIdx : cfg.slides.length;
-      cfg.slides.splice(insertIdx, 0, ...stampedSlides);
-    }
+    cfg.slides.push(...stampedSlides);
 
     const mediaError = this.mediaAttachmentError(cfg, login);
     if (mediaError) return { ok: false, status: 403, message: mediaError };

@@ -151,7 +151,7 @@ export class BroadcastManager {
     const cfg = this.deckStore.getRawConfigById(deckId);
     if (cfg) {
       room.views = this.buildViews(deckId, cfg);
-      room.store.syncConfig(cfg);
+      room.store.syncConfig(cfg, room.isLive);
     }
     return room;
   }

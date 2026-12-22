@@ -490,6 +490,59 @@ def check_activity_studio(browser, owner, base):
     print("PASS: independent copies, preview phases, styling, director shortcuts and branded mobile quiz", flush=True)
 
 
+def check_section_order(browser, owner, base):
+    page = browser.new_page(storage_state=owner.context.storage_state(), reduced_motion="reduce",
+                            viewport={"width": 1366, "height": 768})
+    page.set_default_timeout(10000)
+    products = [{"id": key, "name": name, "index": i, "code": f"{i:02}", "speakerIds": []}
+                for i, (key, name) in enumerate([("a", "Финансы"), ("b", "Развитие")], 1)]
+    def slide(key, group):
+        return {"id": key, "layout": "hero", "productId": group, "speakerNotes": "",
+                "data": {"headline": key, "badge": "", "lead": "", "highlights": []}}
+    config = {"title": "Порядок разделов", "products": products, "speakers": [], "polls": {}, "quizzes": {},
+              "slides": [slide("intro", None), slide("b1", "b"), slide("b2", "b"),
+                         slide("slide-99-finale", None), slide("a1", "a")]}
+    response = page.request.post(base + "/api/studio/decks/import-json", data={"config": config})
+    assert response.ok
+    deck_id = response.json()["deck"]["id"]
+    url = base + "/api/studio/decks/" + deck_id
+    page.goto(base + "/studio/" + deck_id)
+    outline = page.locator(".le-slide-jump")
+    outline.first.wait_for()
+    def verify(expected):
+        titles = [item.splitlines()[0] for item in outline.all_inner_texts()]
+        assert titles == [f"{i}. {name}" for i, name in enumerate(expected, 1)], titles
+        assert page.locator(".le-studio-nav option").evaluate_all("items => items.map(el => el.value)") == expected
+    original = ["intro", "a1", "b1", "b2", "slide-99-finale"]
+    moved = ["intro", "b1", "b2", "a1", "slide-99-finale"]
+    verify(original)
+    page.get_by_title("Опустить раздел", exact=True).first.click()
+    verify(moved)
+    page.keyboard.press("Control+z")
+    verify(original)
+    page.keyboard.press("Control+Shift+z")
+    verify(moved)
+    capture(page, "04-sections")
+    outline.nth(2).click()
+    click(page, "Ещё действия")
+    page.get_by_role("menuitem", name=re.compile("Репетиция")).click()
+    rehearsal = page.get_by_role("dialog", name="Репетиция презентации")
+    rehearsal.get_by_text("b2", exact=True).first.wait_for()
+    rehearsal.get_by_role("button", name="Вперёд →").click()
+    rehearsal.get_by_text("a1", exact=True).first.wait_for()
+    page.keyboard.press("Escape")
+    with page.expect_response(url + "/save") as saved:
+        page.keyboard.press("Control+s")
+    assert saved.value.ok
+    page.reload()
+    outline.first.wait_for()
+    verify(moved)
+    assert [s["id"] for s in page.request.get(url).json()["deck"]["slides"]] == moved
+    assert page.request.delete(url).ok
+    page.close()
+    print("PASS: section order in Studio, undo, redo, rehearsal and reload", flush=True)
+
+
 def check_team(browser, base, entry):
     owner = create_page(browser)
     owner.goto(entry.as_uri(), wait_until="commit")
@@ -504,6 +557,7 @@ def check_team(browser, base, entry):
     owner.goto(base + "/studio")
     onboard(owner)
     check_agent(owner, base)
+    check_section_order(browser, owner, base)
     check_activity_studio(browser, owner, base)
     if os.getenv("CUESTAGE_TEST_ORIGINALS") == "1":
         check_live_originals(browser, owner, base)

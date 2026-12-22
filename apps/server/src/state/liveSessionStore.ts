@@ -91,14 +91,17 @@ export class LiveSessionStore {
     });
   }
 
-  syncConfig(config: PresentationConfig): void {
+  syncConfig(config: PresentationConfig, live = false): void {
+    // Reordering a section during a show must not advance the projector.
+    const visibleId = live && this.curtainOpen ? this.getCurrentSlide()?.id : undefined;
     this.config = config;
     this.interactive.syncConfig(config);
-    this.clampCurrentSlide();
+    const moved = visibleId ? config.slides.findIndex(slide => slide.id === visibleId) : -1;
+    this.clampCurrentSlide(moved >= 0 ? moved : this.currentSlideIndex);
   }
 
-  clampCurrentSlide(): void {
-    const nextIdx = this.clampSlideIndex(this.currentSlideIndex);
+  clampCurrentSlide(index = this.currentSlideIndex): void {
+    const nextIdx = this.clampSlideIndex(index);
     const nextStep = this.clampStepIndex(this.currentStepIndex, this.config.slides[nextIdx]);
     if (nextIdx !== this.currentSlideIndex || nextStep !== this.currentStepIndex) {
       this.currentSlideIndex = nextIdx;
