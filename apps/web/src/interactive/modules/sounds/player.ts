@@ -60,14 +60,13 @@ export class SoundPlayer {
   command(command: SoundCommand, ended?: () => void) {
     if (command.action === "stop") return this.stop();
     if (command.action === "volume") {
-      this.gain.gain.setTargetAtTime(command.volume, this.context.currentTime, .012);
+      this.gain.gain.value = command.volume;
       return;
     }
     this.stop();
     if (!this.ready) return;
     const source = this.context.createBufferSource();
     source.buffer = this.samples.get(command.id)!;
-    this.gain.gain.cancelScheduledValues(this.context.currentTime);
     this.gain.gain.value = command.volume;
     source.connect(this.gain);
     source.onended = () => {

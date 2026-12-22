@@ -142,10 +142,13 @@ def check_sounds(director, stage):
         pads.nth(i).click()
         stage.wait_for_function("(n) => clipsStarted.length === n", arg=i+1)
         if i == 0:
+            expect(pads.first).to_have_attribute("aria-pressed", "true")
             stage.wait_for_function("Math.abs(soundGain.value - .7) < .01")
             volume.press("Home")
+            expect(volume).to_have_value("0")
             stage.wait_for_function("soundGain.value < .01")
             volume.press("End")
+            expect(volume).to_have_value("100")
             stage.wait_for_function("soundGain.value > .99")
     assert director.evaluate("clipsStarted.length") == 1
     assert stage.evaluate("new Set(clipsStarted).size") == 10

@@ -570,7 +570,9 @@ export function attachSocketGateway(
         if (command?.action !== "play" && command?.action !== "volume") return;
         const {volume} = command;
         if (!Number.isFinite(volume) || volume < 0 || volume > 1) return;
-        if (command.action === "volume") recipients.emit("sound:command", {action:"volume",volume});
+        // The sender already moved its slider. Echoing older values while it
+        // is being dragged makes the control jump on high-latency links.
+        if (command.action === "volume") socket.to(outputs).to(directors).emit("sound:command", {action:"volume",volume});
         else if (SOUND_IDS.includes(command.id)) recipients.emit("sound:command", {action:"play",id:command.id,volume});
       });
     }

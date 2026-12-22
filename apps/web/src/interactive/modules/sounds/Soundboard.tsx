@@ -85,7 +85,7 @@ export function Soundboard({ active, connected, live }: {active:boolean; connect
           const level = Number(event.target.value)/100;
           setVolume(level);
           local.current?.command({action:"volume",volume:level});
-          if (playing) send({action:"volume",volume:level});
+          if (!preview || playing) send({action:"volume",volume:level});
         }}/><span>{Math.round(volume*100)}%</span>
       </label>
       <div className="dc-sound-status" role="status" data-on={outputs>0}>
