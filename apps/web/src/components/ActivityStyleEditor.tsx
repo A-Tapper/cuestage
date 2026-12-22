@@ -3,6 +3,7 @@ import type { InteractiveStyle, Slide, PollConfig, QuizConfig } from "@annual/sh
 import { ImageUploader } from "./ImageUploader";
 import { EditorDialog } from "../local/EditorDialog";
 import { InteractiveBackground } from "./InteractiveBackground";
+import { BackgroundImageEditor } from "./BackgroundImageEditor";
 
 type Activity = Extract<Slide, {layout:"interactive"}>;
 function mergeStyle(style: InteractiveStyle | undefined, patch: Partial<InteractiveStyle>) {
@@ -19,12 +20,13 @@ type Props = {
   polls: Record<string, PollConfig>;
   quizzes: Record<string, QuizConfig>;
   color: string;
+  ink: string;
   authHeaders: Record<string,string>;
   change: (update: (slide:Slide)=>Slide)=>void;
   copy: (ids:Set<string>)=>void;
 };
 
-export function ActivityStyleEditor({slide, allSlides, polls, quizzes, color, authHeaders, change, copy}:Props) {
+export function ActivityStyleEditor({slide, allSlides, polls, quizzes, color, ink, authHeaders, change, copy}:Props) {
   const [targets,setTargets] = useState<Set<string>>();
   const s = slide.data.style ?? {};
   const quiz = slide.data.interactiveType === "quiz";
@@ -36,7 +38,8 @@ export function ActivityStyleEditor({slide, allSlides, polls, quizzes, color, au
     { ...cur, data:{...cur.data,style:mergeStyle(cur.data.style,patch)} } : cur);
   const background = (backgroundColor?:string) => change(cur => cur.layout === "interactive" ?
     { ...cur, data:{...cur.data, backgroundColor, style:backgroundColor ? cur.data.style :
-      mergeStyle(cur.data.style, {background:undefined, gradientColor:undefined, backgroundVideoUrl:undefined, backgroundImageUrl:undefined})} } : cur);
+      mergeStyle(cur.data.style, {background:undefined, gradientColor:undefined, backgroundVideoUrl:undefined,
+        backgroundImageUrl:undefined, backgroundImageFit:undefined, backgroundImageTone:undefined})} } : cur);
   const select = (label:string,key:keyof InteractiveStyle,options:Record<string,string>) =>
     <label>{label}<select value={String(s[key] ?? Object.keys(options)[0])} onChange={e=>update({[key]:e.target.value})}>
       {Object.entries(options).map(([v,t])=><option key={v} value={v}>{t}</option>)}
@@ -60,15 +63,26 @@ export function ActivityStyleEditor({slide, allSlides, polls, quizzes, color, au
   return <div className="cs-fields">
     <div className="cs-segments" role="group" aria-label="Источник фона">
       <button aria-pressed={!custom} onClick={()=>background()}>Из темы</button>
-      <button aria-pressed={custom} onClick={()=>background(color)}>Свой фон</button>
+      <button aria-pressed={custom && s.background!=="image"} onClick={()=>{
+        if (s.background==="image") change(cur=>cur.layout==="interactive" ? {...cur, data:{
+          ...cur.data, backgroundColor:cur.data.backgroundColor || color,
+          style:mergeStyle(cur.data.style, {background:"color"})
+        }} : cur);
+        else background(color);
+      }}>Свой фон</button>
+      <button aria-pressed={s.background==="image"} onClick={()=>update({background:"image"})}>Картинка</button>
     </div>
-    {custom && <p className="cs-tip">Свой фон сохраняется при смене темы. Чтобы вернуть фон темы, выберите «Из темы».</p>}
-    {select("Заливка","background",{color:"Цвет",gradient:"Два цвета",image:"Изображение",video:"Видео"})}
-    {s.background === "image" || s.background === "video" ?
-      <ImageUploader key={s.background} uploadOnly acceptVideo={s.background==="video"} authHeaders={authHeaders}
-        label={s.background==="video"?"Видео без звука":"Фоновое изображение"}
-        imageUrl={s.background==="video"?s.backgroundVideoUrl:s.backgroundImageUrl}
-        onChangeUrl={url=>update(s.background==="video"?{backgroundVideoUrl:url}:{backgroundImageUrl:url})}/> :
+    {custom && s.background!=="image" && <p className="cs-tip">Свой фон сохраняется при смене темы. Чтобы вернуть фон темы, выберите «Из темы».</p>}
+    {s.background!=="image" && select("Заливка","background",{color:"Цвет",gradient:"Два цвета",image:"Изображение",video:"Видео"})}
+    {s.background === "image" ?
+      <BackgroundImageEditor slide={slide} ink={ink} authHeaders={authHeaders} onChange={image => update({
+        background:image ? "image" : undefined, backgroundImageUrl:image?.url,
+        backgroundImageFit:image?.fit, backgroundImageTone:image?.tone
+      })}/> :
+      s.background === "video" ?
+      <ImageUploader key={s.background} uploadOnly acceptVideo authHeaders={authHeaders}
+        label="Видео без звука" imageUrl={s.backgroundVideoUrl}
+        onChangeUrl={backgroundVideoUrl=>update({backgroundVideoUrl})}/> :
       <InteractiveBackground color={color} custom={custom} onChange={background}/>}
     {s.background==="gradient" && tint("Второй цвет","gradientColor","#9677ff")}
     <details><summary>{results ? "Заголовок" : "Текст вопроса"}</summary>

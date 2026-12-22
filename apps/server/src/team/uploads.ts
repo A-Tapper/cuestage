@@ -57,6 +57,8 @@ function uploadNames(config: Partial<Pick<PresentationConfig, "slides" | "curtai
   const logo = uploadName(config.curtain?.audienceLogoUrl);
   if (logo) names.add(logo);
   for (const slide of Array.isArray(config.slides) ? config.slides : []) {
+    const background = uploadName(slide?.backgroundImage?.url);
+    if (background) names.add(background);
     for (const url of mediaUrls(slide)) {
       const name = uploadName(url);
       if (name) names.add(name);

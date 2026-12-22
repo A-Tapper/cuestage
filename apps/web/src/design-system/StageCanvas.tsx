@@ -9,7 +9,7 @@ import {
 import { usesHandoff } from "../handoff/HandoffSlide";
 import { StyledMedia } from "../slides/layouts/StyledMedia";
 import { StageCurtain } from "./StageCurtain";
-import { stageAppearance } from "./stageAppearance";
+import { pictureTone, slidePicture, stageAppearance } from "./stageAppearance";
 import { ActivityBackdrop } from "../interactive/LiveAppearance";
 
 interface StageCanvasProps {
@@ -47,6 +47,8 @@ export function StageCanvas({
     : undefined;
 
   const { theme, background, liveBackground, liveAccent, accentInk } = stageAppearance(slide, product);
+  const picture = slidePicture(slide);
+  const tone = picture ? pictureTone(picture, slide, theme.text) : 0;
   const maxStep = getSlideMaxStep(slide);
   const activeStep = overrideStepIndex ?? snapshot.currentStepIndex;
 
@@ -81,7 +83,7 @@ export function StageCanvas({
   } as CSSProperties;
 
   const polarityClass = theme.polarity === "light" ? "stage-polarity-light" : "stage-polarity-dark";
-  const resolvedBgStyle = deck.zoomCleanMode
+  const resolvedBgStyle = deck.zoomCleanMode || picture
     ? "clean"
     : slide?.bgStyle ?? (background ? "clean" : product?.bgStyle ?? deck.bgStyle ?? "glow");
   const glowClass = `stage-bg-${resolvedBgStyle}`;
@@ -113,6 +115,7 @@ export function StageCanvas({
         : Boolean(slide.data.backgroundHtmlCode));
   const isNativeCanvasFullscreen =
     slide?.layout === "canvas" &&
+    !picture &&
     Boolean(slide.data.fullBleed) &&
     !showHeader &&
     !showFooter &&
@@ -140,6 +143,7 @@ export function StageCanvas({
         : Boolean(slide.data.embedUrl));
   const isNativeSandboxFullscreen =
     slide?.layout === "sandbox" &&
+    !picture &&
     Boolean(slide.data.fullBleed) &&
     !showHeader &&
     !showFooter &&
@@ -257,6 +261,7 @@ export function StageCanvas({
       )}
 
       <div
+        data-picture-background={picture ? true : undefined}
         data-live-background={liveBackground || undefined}
         data-live-accent={liveAccent || undefined}
         className={`stage-surface-root ${polarityClass} ${glowClass} absolute top-0 left-0 w-[1280px] h-[720px] origin-top-left overflow-hidden flex flex-col ${
@@ -270,7 +275,13 @@ export function StageCanvas({
             : {})
         }}
       >
-        {slide?.layout === "interactive" && slide.data.style &&
+        {picture && <div className="absolute inset-0 pointer-events-none" aria-hidden="true">
+          <img key={picture.url} alt="" draggable={false} src={picture.url} className="w-full h-full"
+            style={{objectFit: picture.fit === "contain" || picture.fit === "fill" ? picture.fit : "cover"}} />
+          {tone !== 0 && <div className="absolute inset-0"
+            style={{backgroundColor: tone < 0 ? "black" : "white", opacity: Math.abs(tone)/100}}/>}
+        </div>}
+        {!picture && slide?.layout === "interactive" && slide.data.style &&
           <ActivityBackdrop style={slide.data.style} ink={theme.text} still={thumbnail} />}
         {!nativeFullscreen && <div className="stage-dots absolute inset-0 pointer-events-none" />}
 

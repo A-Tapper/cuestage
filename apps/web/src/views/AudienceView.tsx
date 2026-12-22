@@ -1,7 +1,6 @@
 import { artworkUrl } from "../handoff/artwork";
 import { useEffect, useState, type CSSProperties } from "react";
-import { uploadedMedia } from "../interactive/LiveAppearance";
-import { backgroundHex, inkOn } from "../design-system/stageAppearance";
+import { backgroundHex, inkOn, uploadedMedia } from "../design-system/stageAppearance";
 import { Navigate, useParams } from "react-router-dom";
 import { ArrowRight, BarChart3, MessageCircle, Monitor, Pencil, RefreshCw } from "lucide-react";
 import { StageCanvas } from "../design-system/StageCanvas";

@@ -104,7 +104,7 @@ const STUDIO_LOGIN_STORAGE = "annual_user_login";
 
 function StudioMini({deck, index, snapshot}: {deck: PublicPresentationConfig; index: number; snapshot: PresentationSnapshot}){
   const slide = deck.slides[index];
-  if (slide.layout === "interactive") return <div className="le-studio-mini" aria-hidden="true" inert>
+  if (slide.layout === "interactive" || (slide.backgroundImage && usesHandoff(slide))) return <div className="le-studio-mini" aria-hidden="true" inert>
     <StageCanvas thumbnail deck={deck} snapshot={snapshot} overrideSlide={slide} enableCurtain={false}>
       <SlideRenderer deck={deck} snapshot={snapshot} overrideSlide={slide} animate={false} />
     </StageCanvas>

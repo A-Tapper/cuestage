@@ -490,6 +490,98 @@ def check_activity_studio(browser, owner, base):
     print("PASS: independent copies, preview phases, styling, director shortcuts and branded mobile quiz", flush=True)
 
 
+def check_picture_background(browser, owner, base):
+    page = browser.new_page(storage_state=owner.context.storage_state(), reduced_motion="reduce",
+                            viewport={"width": 1366, "height": 768})
+    page.set_default_timeout(10000)
+    def slide(key, layout, data):
+        return {"id": key, "layout": layout, "speakerNotes": "", "productId": None, "data": data}
+    hero = slide("one", "hero", {"headline": "Развитие проекта", "badge": "", "lead": "", "highlights": []})
+    quiz = {"id": "q", "productId": None, "question": "Куда поедем летом?",
+            "options": ["Казань", "Иркутск", "Пермь"], "durationSec": 30, "correctIndex": 0}
+    canvas = slide("three", "canvas", {"headline": "Холст", "fullBleed": True, "showHeadline": False,
+        "backgroundColor": "#000033", "elements": [{"id": "title", "type": "text", "content": "Заголовок",
+        "x": 42, "y": 123, "w": 510, "h": 190, "style": {"fontSize": 55, "color": "#ffffff"}}]})
+    activity = slide("four", "interactive", {"interactiveType": "quiz", "interactiveId": "q",
+                                            "headline": "Квиз", "subtitle": ""})
+    config = {"title": "Фон слайда", "speakers": [], "products": [], "quizzes": {"q": quiz}, "polls": {},
+              "slides": [hero, dict(hero, id="two", design="juicy"), canvas, activity]}
+    response = page.request.post(base + "/api/studio/decks/import-json", data={"config": config})
+    assert response.ok
+    deck_id = response.json()["deck"]["id"]
+    url = base + "/api/studio/decks/" + deck_id
+    page.goto(base + "/studio/" + deck_id)
+    pixel = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")
+    picture = "[data-picture-background] > div:first-child > img"
+    preview = page.locator(".le-studio-preview")
+    panel = page.get_by_role("group", name="Картинка на фоне")
+    for i in range(4):
+        page.locator(".le-slide-jump").nth(i).click()
+        page.get_by_role("tab", name="Оформление", exact=True).click()
+        if i == 3:
+            click(page, "Картинка")
+        with page.expect_response("**/api/uploads") as upload:
+            panel.locator("input[type=file]").set_input_files(
+                {"name": "picture.png", "mimeType": "image/png", "buffer": pixel})
+        assert upload.value.ok
+        image = preview.locator(picture)
+        image.evaluate("el => el.decode()")
+        assert image.evaluate("el => getComputedStyle(el).objectFit") == "cover"
+        if i == 1:
+            assert preview.locator(".ho-slide > div").first.evaluate(
+                "el => getComputedStyle(el).backgroundColor") == "rgba(0, 0, 0, 0)"
+        if i == 2:
+            preview.locator("[data-canvas-el=title]").wait_for()
+        if i == 3:
+            panel.get_by_role("button", name="Целиком").click()
+            page.get_by_label("Освещение фона").fill("-30")
+            capture(page, "04-picture")
+            page.set_viewport_size({"width": 354, "height": 740})
+            capture(page, "04-picture-mobile")
+    with page.expect_response(url + "/save") as saved:
+        page.keyboard.press("Control+s")
+    assert saved.value.ok
+    deck = page.request.get(url).json()["deck"]
+    assert deck["slides"][2]["data"] == canvas["data"]
+    assert deck["slides"][3]["data"]["style"]["backgroundImageTone"] == -30
+    assert deck["slides"][3]["data"]["style"]["backgroundImageFit"] == "contain"
+    assert page.request.post(url + "/broadcast/start", data={}).ok
+    stage = create_page(browser)
+    stage.goto(base + "/stage/" + deck_id)
+    director = browser.new_page(storage_state=owner.context.storage_state(), reduced_motion="reduce")
+    director.goto(base + "/director/" + deck_id)
+    click(director, "Показать")
+    for i, current in enumerate(deck["slides"]):
+        director.locator(".dc-thumb").nth(i).click()
+        src = current["backgroundImage"]["url"] if i < 3 else current["data"]["style"]["backgroundImageUrl"]
+        stage.locator(".show-slide " + picture + '[src="' + src + '"]').evaluate("el => el.decode()")
+    assert page.request.post(url + "/broadcast/stop", data={}).ok
+    stage.close()
+    director.close()
+    page.set_viewport_size({"width": 1366, "height": 768})
+    page.reload()
+    page.locator(".le-slide-jump").nth(2).click()
+    preview.locator(picture).wait_for()
+    page.get_by_role("tab", name="Оформление", exact=True).click()
+    panel.get_by_role("button", name="Удалить файл").click()
+    preview.locator(picture).wait_for(state="detached")
+    with page.expect_response(url + "/save") as saved:
+        page.keyboard.press("Control+s")
+    assert saved.value.ok
+    restored = page.request.get(url).json()["deck"]["slides"]
+    assert restored[2]["data"] == canvas["data"] and not restored[2].get("backgroundImage")
+    assert restored[3]["data"]["style"] == deck["slides"][3]["data"]["style"]
+    page.reload()
+    page.locator(".le-slide-jump").nth(2).click()
+    preview.locator("[data-canvas-el=title]").wait_for()
+    assert not preview.locator(picture).count()
+    assert preview.locator("[data-canvas-el=title]").evaluate(
+        "el => !!el.closest('[style*=\"background: rgb(0, 0, 51)\"]')")
+    assert page.request.delete(url).ok
+    page.close()
+    print("PASS: uploaded backgrounds in Studio and playback, fitting, tone and reset", flush=True)
+
+
 def check_section_order(browser, owner, base):
     page = browser.new_page(storage_state=owner.context.storage_state(), reduced_motion="reduce",
                             viewport={"width": 1366, "height": 768})
@@ -557,6 +649,7 @@ def check_team(browser, base, entry):
     owner.goto(base + "/studio")
     onboard(owner)
     check_agent(owner, base)
+    check_picture_background(browser, owner, base)
     check_section_order(browser, owner, base)
     check_activity_studio(browser, owner, base)
     if os.getenv("CUESTAGE_TEST_ORIGINALS") == "1":

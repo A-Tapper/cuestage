@@ -1,7 +1,27 @@
-import { resolveMoodTheme, type MoodTheme, type Product, type Slide } from "@annual/shared";
+import { resolveMoodTheme, type MoodTheme, type Product, type Slide, type SlideBackgroundImage } from "@annual/shared";
+
+export function uploadedMedia(value?: string) {
+  return typeof value === "string" && /^\/uploads\/[\w-]+\.[a-z0-9]+$/i.test(value) ? value : undefined;
+}
+
+export function slidePicture(slide?: Slide): SlideBackgroundImage | undefined {
+  if (slide?.layout === "interactive") {
+    const style = slide.data.style;
+    const url = style?.background === "image" && uploadedMedia(style.backgroundImageUrl);
+    return url ? { url, fit: style.backgroundImageFit, tone: style.backgroundImageTone } : undefined;
+  }
+  return uploadedMedia(slide?.backgroundImage?.url) ? slide?.backgroundImage : undefined;
+}
+
+export function pictureTone(picture: SlideBackgroundImage, slide?: Slide, ink?: string) {
+  if (typeof picture.tone === "number") return Math.max(-100, Math.min(100, picture.tone));
+  // Keep the contrast of interactive backgrounds saved before this control existed.
+  if (slide?.layout !== "interactive") return 0;
+  return inkOn(backgroundHex(slide.data.style?.textColor) || ink || "#000000") === "#ffffff" ? 56 : -56;
+}
 
 export function hasAppearanceOverride(slide: Slide) {
-  return Boolean(slide.themeOverride || slide.bgStyle || slide.accentOverride ||
+  return Boolean(slide.themeOverride || slide.bgStyle || slide.accentOverride || slidePicture(slide) ||
     (slide.layout === "interactive" && (slide.data.backgroundColor || hasActivityStyle(slide.data.style))));
 }
 

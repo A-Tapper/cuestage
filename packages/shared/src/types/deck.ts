@@ -72,6 +72,13 @@ export interface BentoData {
 
 export type ImageFitMode = "contain" | "cover" | "fill";
 
+export interface SlideBackgroundImage {
+  url: string;
+  fit?: ImageFitMode;
+  /** Negative values darken the picture, positive values lighten it. */
+  tone?: number;
+}
+
 export type MediaBackdropMode = "none" | "blur" | "dark" | "light" | "custom";
 export type MediaBlendMode = "normal" | "multiply" | "screen" | "lighten";
 
@@ -214,6 +221,8 @@ export interface InteractiveStyle {
   background?: "color" | "gradient" | "image" | "video";
   gradientColor?: string;
   backgroundImageUrl?: string;
+  backgroundImageFit?: ImageFitMode;
+  backgroundImageTone?: number;
   backgroundVideoUrl?: string;
   font?: "system" | "serif" | "mono";
   questionSize?: number;
@@ -475,6 +484,8 @@ export interface BaseSlide<L extends SlideLayout, D> {
   themeOverride?: ThemeId;
   accentOverride?: string;
   bgStyle?: BgStyle;
+  /** Non-destructive override. Canvas and imported PPTX assets stay in data. */
+  backgroundImage?: SlideBackgroundImage;
   speakerNotes: string;
   durationSec?: number;
   data: D;

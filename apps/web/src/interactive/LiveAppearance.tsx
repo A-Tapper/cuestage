@@ -1,26 +1,21 @@
 import { createContext, useContext, type CSSProperties, type ReactNode } from "react";
 import type { InteractiveStyle } from "@annual/shared";
-import { backgroundHex, inkOn } from "../design-system/stageAppearance";
+import { backgroundHex, inkOn, uploadedMedia } from "../design-system/stageAppearance";
 
 const Context = createContext<InteractiveStyle>({});
 const limit = (n: number | undefined, min: number, max: number, base: number) =>
   typeof n === "number" && Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : base;
-export function uploadedMedia(value?: string) {
-  return typeof value === "string" && /^\/uploads\/[\w-]+\.[a-z0-9]+$/i.test(value) ? value : undefined;
-}
 
 export function ActivityBackdrop({style:s, ink, still}: {style:InteractiveStyle;ink:string;still?:boolean}) {
   const gradient = s.background === "gradient";
-  const image = s.background === "image" && uploadedMedia(s.backgroundImageUrl);
   const video = s.background === "video" && uploadedMedia(s.backgroundVideoUrl);
-  if (!gradient && !image && !video) return null;
+  if (!gradient && !video) return null;
   const cover = "absolute inset-0 w-full h-full object-cover pointer-events-none";
   const color = backgroundHex(s.gradientColor) || "#9677ff";
   const text = backgroundHex(s.textColor) || ink;
   const tint = inkOn(text) === "#ffffff" ? "255,255,255" : "0,0,0";
   return <>
     {gradient && <div className={cover} style={{backgroundImage:"linear-gradient(125deg,var(--st-bg) 20%,"+color+")"}}/>}
-    {image && <img className={cover} alt="" src={image}/>}
     {video && <video className={cover} key={video} src={video} muted playsInline loop autoPlay={!still} preload={still?"metadata":"auto"}/>}
     {(!gradient || inkOn(color) !== ink) &&
       <div className={cover} style={{backgroundColor:"rgba("+tint+",0.56)"}}/>}

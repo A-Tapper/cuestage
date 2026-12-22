@@ -1,6 +1,7 @@
 import type { Product, Slide } from "@annual/shared";
 import { Code2, Film, Globe, ImageIcon } from "lucide-react";
 import { StyledMedia } from "./StyledMedia";
+import { slidePicture } from "../../design-system/stageAppearance";
 
 interface Props {
   slide: Extract<Slide, { layout: "sandbox" }>;
@@ -38,7 +39,7 @@ export function SandboxLayout({ slide, product }: Props) {
       className={`flex-1 h-full min-h-0 overflow-hidden flex flex-col justify-between ${
         isFullBleed ? "p-0 gap-0" : "py-2 gap-3"
       }`}
-      style={backgroundColor ? { backgroundColor } : undefined}
+      style={backgroundColor && !slidePicture(slide) ? { backgroundColor } : undefined}
     >
       {resolvedShowHeadline && (
         <div className={`max-w-[820px] shrink-0 ${isFullBleed ? "px-10 pt-5 pb-2 relative z-10" : ""}`}>

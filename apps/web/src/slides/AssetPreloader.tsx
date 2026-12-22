@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import type { Slide } from "@annual/shared";
+import { slidePicture } from "../design-system/stageAppearance";
 
 interface AssetPreloaderProps {
   slides: Slide[];
@@ -12,6 +13,8 @@ export function AssetPreloader({ slides, currentIndex }: AssetPreloaderProps) {
     for (const s of candidates) {
       if (!s) continue;
       const urls: string[] = [];
+      const picture = slidePicture(s);
+      if (picture) urls.push(picture.url);
       if ("imageUrl" in s.data && s.data.imageUrl) urls.push(s.data.imageUrl);
       if ("avatarUrl" in s.data && s.data.avatarUrl) urls.push(s.data.avatarUrl);
       if (s.layout === "gallery") {
@@ -23,7 +26,7 @@ export function AssetPreloader({ slides, currentIndex }: AssetPreloaderProps) {
         urls.push(s.data.mediaUrl);
       }
       if (s.layout === "canvas") {
-        if (s.data.backgroundImageUrl) urls.push(s.data.backgroundImageUrl);
+        if (!picture && s.data.backgroundImageUrl) urls.push(s.data.backgroundImageUrl);
         s.data.elements.forEach((el) => {
           if (el.imageUrl) urls.push(el.imageUrl);
         });

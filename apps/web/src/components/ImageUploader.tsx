@@ -167,6 +167,15 @@ export function ImageUploader({
       />
 
       <div
+        role="button"
+        tabIndex={0}
+        aria-label={(imageUrl ? "Заменить " : "Загрузить ") + label}
+        onKeyDown={event => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            inputRef.current?.click();
+          }
+        }}
         onDragOver={(e) => {
           e.preventDefault();
           setDragOver(true);
@@ -247,6 +256,7 @@ export function ImageUploader({
               <button
                 key={fit}
                 type="button"
+                aria-pressed={imageFit === fit}
                 onClick={() => onChangeFit(fit)}
                 className={`px-2 py-1 rounded-md text-[11px] font-medium transition ${
                   imageFit === fit ? "aurora-accent-gradient text-slate-950 font-bold" : "text-slate-300"

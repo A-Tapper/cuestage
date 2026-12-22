@@ -4,6 +4,7 @@ import type { CanvasElement, Slide } from "@annual/shared";
 import { StyledMedia } from "./StyledMedia";
 import { CanvasText, patchCanvasText, textStyle } from "./CanvasText";
 import { CanvasChart } from "./CanvasChart";
+import { slidePicture } from "../../design-system/stageAppearance";
 
 interface CanvasSlideLayoutProps {
   slide: Extract<Slide, { layout: "canvas" }>;
@@ -39,11 +40,12 @@ export function CanvasSlideLayout({
   const [unavailable, setUnavailable] = useState<Set<string>>(new Set());
   const failed = (url: string) => setUnavailable((prev) => new Set(prev).add(url));
   const usable = (url?: string) => (url && !unavailable.has(url) ? url : undefined);
+  const picture = slidePicture(slide);
   const render = data.pptxRender?.disabled ? undefined : data.pptxRender;
   // Hit targets and selection handles remain live above the static first frame.
   // Never cover playing media or an active text editor with that frame.
   const reference =
-    !editingId && !data.elements.some(isMovingMedia) ? usable(render?.referenceUrl) : undefined;
+    !picture && !editingId && !data.elements.some(isMovingMedia) ? usable(render?.referenceUrl) : undefined;
   const cleanBackground = usable(render?.backgroundUrl);
 
   const {
@@ -64,7 +66,7 @@ export function CanvasSlideLayout({
 
   const resolvedBgMode =
     backgroundMode ?? (backgroundVideoUrl ? "video" : backgroundHtmlCode ? "html" : "image");
-  const resolvedShowBg = showBackground !== false;
+  const resolvedShowBg = !picture && showBackground !== false;
   const resolvedFit = imageFit ?? "contain";
 
   const visibleElements = elements.filter((el) => !el.hidden);
@@ -227,7 +229,7 @@ export function CanvasSlideLayout({
         }
       }}
       className="relative w-full h-full overflow-hidden flex-1"
-      style={{ background: backgroundColor || undefined }}
+      style={{ background: picture ? undefined : backgroundColor || undefined }}
     >
       {reference ? (
         <img

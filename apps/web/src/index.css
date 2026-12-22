@@ -146,6 +146,11 @@
   background-image: none;
 }
 
+/* Clear only the template paper. Keep foreground cards and artwork intact. */
+[data-picture-background] :is(.ho-slide, .ho-slide > div, .ho-master, .ho-master > .slide, .hn-stage) {
+  background: transparent !important;
+}
+
 .stage-polarity-dark .stage-dots {
   background-image: radial-gradient(rgba(255, 255, 255, 0.05) 1px, transparent 1px);
   background-size: 36px 36px;

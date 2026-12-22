@@ -1,9 +1,10 @@
 import { CanvasCells, CanvasProperties, applyCanvasStyle } from "./CanvasProperties";
 import { patchCanvasText } from "../slides/layouts/CanvasText";
 import { useState } from "react";
-import { hasAppearanceOverride, stageAppearance } from "../design-system/stageAppearance";
+import { hasAppearanceOverride, slidePicture, stageAppearance } from "../design-system/stageAppearance";
 import { confirmSlotReset, restyle } from "../local/StylePicker";
 import { ActivityStyleEditor } from "./ActivityStyleEditor";
+import { BackgroundImageEditor } from "./BackgroundImageEditor";
 import { usesHandoff } from "../handoff/HandoffSlide";
 import { activeOriginal, OriginalFields, originalValues } from "../local/OriginalPicker";
 import {ChartPaste} from "../local/ChartPaste";
@@ -180,6 +181,7 @@ export function SlideEditorPanel({
   const handoff = usesHandoff(slide);
   const isPack = handoff || (slide.layout === "interactive" && Boolean(slide.design));
   const appearance = stageAppearance(slide, product);
+  const picture = slidePicture(slide);
   const hasSpeakerNotes = Boolean(slide.speakerNotes.trim());
   const warnings = getSlideGuardrailWarnings(slide);
   const original = activeOriginal(slide);
@@ -279,12 +281,12 @@ export function SlideEditorPanel({
               </select>
             </label>
 
-            {handoff ? (
+            {picture ? null : handoff ? (
               <p className="text-xs text-slate-400 self-center">
-                Выберите классическую тему, чтобы настроить фон и акцент.
+                Картинку можно добавить к текущей теме. Для настройки акцента выберите классическую тему.
               </p>
             ) : <label className="space-y-1 block">
-              <span className="text-xs text-slate-300">{slide.layout === "interactive" ? "Эффект фона" : "Фон слайда"}</span>
+              <span className="text-xs text-slate-300">Эффект фона</span>
               <select
                 title="Фон слайда"
                 value={slide.bgStyle || ""}
@@ -304,9 +306,12 @@ export function SlideEditorPanel({
             </label>}
           </div>
 
-          {slide.layout === "interactive" && (
-            <ActivityStyleEditor key={slide.id} slide={slide} color={appearance.swatch} allSlides={allSlides}
+          {slide.layout === "interactive" ? (
+            <ActivityStyleEditor key={slide.id} slide={slide} color={appearance.swatch} ink={appearance.theme.text} allSlides={allSlides}
               polls={polls} quizzes={quizzes} authHeaders={authHeaders} change={onChangeSlide} copy={onCopyStyle} />
+          ) : (
+            <BackgroundImageEditor slide={slide} authHeaders={authHeaders}
+              onChange={backgroundImage => onChangeSlide(s => ({ ...s, backgroundImage }))} />
           )}
           {!handoff && <div className="flex flex-wrap items-center gap-2.5 pt-2 border-t border-white/10">
             <span className="text-xs text-slate-400">Акцент слайда</span>
@@ -3376,7 +3381,7 @@ export function SlideEditorPanel({
                   )}
                   <details className="le-screen-details">
                     <summary>
-                      Элементы экрана ({[showHeader, showFooter, showBackground, showHeadline].filter(Boolean).length} из 4 включено)
+                      Элементы экрана ({[showHeader, showFooter, picture || showBackground, showHeadline].filter(Boolean).length} из 4 включено)
                     </summary>
                     <div className="flex flex-wrap gap-1.5">
                       <ScreenElementToggle
@@ -3391,12 +3396,14 @@ export function SlideEditorPanel({
                         active={showFooter}
                         onClick={() => patchCanvas({ showFooter: !showFooter })}
                       />
-                      <ScreenElementToggle
+                      {picture ? <button className="text-xs underline" onClick={() => setActiveTab("appearance")}>
+                        Картинка на фоне
+                      </button> : <ScreenElementToggle
                         toggleKey="showBackground"
                         label="Фон"
                         active={showBackground}
                         onClick={() => patchCanvas({ showBackground: !showBackground })}
-                      />
+                      />}
                       <ScreenElementToggle
                         toggleKey="showHeadline"
                         label="Заголовок"
@@ -3408,7 +3415,7 @@ export function SlideEditorPanel({
                 </div>
 
                 <div className="grid grid-cols-12 gap-2 items-end">
-                  <div className="col-span-9">
+                  <div className={picture ? "col-span-12" : "col-span-9"}>
                     <label className="text-xs text-slate-300">Название слайда</label>
                     <input
                       type="text"
@@ -3417,7 +3424,7 @@ export function SlideEditorPanel({
                       className="w-full mt-1 rounded-lg bg-white/5 border border-white/15 px-2.5 py-1.5 text-xs text-white"
                     />
                   </div>
-                  <div className="col-span-3">
+                  {!picture && <div className="col-span-3">
                     <label className="text-xs text-slate-300 block">Фон цвет</label>
                     <div className="flex items-center gap-1.5 mt-1">
                       <input
@@ -3436,10 +3443,14 @@ export function SlideEditorPanel({
                         </button>
                       )}
                     </div>
-                  </div>
+                  </div>}
                 </div>
 
-                <div className="p-2.5 rounded-xl bg-white/[0.03] border border-white/10 space-y-2">
+                {picture ? (
+                  <p className="cs-tip">Исходный фон холста сохранён.
+                    <button className="cs-action" onClick={() => setActiveTab("appearance")}>Изменить картинку на фоне</button>
+                  </p>
+                ) : <div className="p-2.5 rounded-xl bg-white/[0.03] border border-white/10 space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-xs text-slate-300 font-medium">Фоновый слой слайда</span>
                     <div className="flex gap-1">
@@ -3509,7 +3520,7 @@ export function SlideEditorPanel({
                       onChangeAllowScripts={(val) => patchCanvas({ allowBackgroundScripts: val })}
                     />
                   )}
-                </div>
+                </div>}
 
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/10">
                   <span className="text-xs text-slate-300">
