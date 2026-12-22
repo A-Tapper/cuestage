@@ -126,29 +126,29 @@ function Title({ story, design, statement }: CoverProps) {
   </div>;
 }
 
-export function Metric({ slide, design, badge }: {
-  slide: Extract<Slide, { layout: "anchor" }>; design: DesignId; badge?: string;
+export function Metric({ slide, design }: {
+  slide: Extract<Slide, { layout: "anchor" }>; design: DesignId;
 }) {
   const { headline, bigValue, eyebrow, subtext } = slide.data;
-  const copy = useCopyFit(headline, eyebrow || badge, subtext, bigValue);
+  const copy = useCopyFit(headline, eyebrow, subtext, bigValue);
   const brand = design === "brand";
   const bets = design === "bets";
   const sticker = bets && subtext && subtext.length <= 18 && !subtext.includes("\n");
-  const value = bigValue.trim() || "—";
+  const value = bigValue?.trim() ?? "";
   const parts = brand ? value.match(/^(.+?)([%‰])$/) : bets && value.match(/^([+−-]?\d+(?:[.,]\d+)?)(\s+.+|[%‰])$/);
   const length = parts ? parts[1].length + parts[2].length * .55 : value.length;
   const valueSize = Math.min(brand ? 420 : 300, (bets || brand ? 1880 : 1580) / length);
   const titleSize = bets ? 64 : 84;
   const result = <>
-    <div className="ho-value ho-up" style={{ fontSize: `calc(${size(valueSize)} * var(--copy-scale, 1))` }}>
+    {value && <div className="ho-value ho-up" style={{ fontSize: `calc(${size(valueSize)} * var(--copy-scale, 1))` }}>
       {parts ? <>{parts[1]}<span>{parts[2]}</span></> : value}
-    </div>
+    </div>}
     {subtext && <p className={sticker ? "ho-sticker ho-pop" : "ho-lead ho-up"}>{subtext}</p>}
   </>;
   return <div className="ho-metric">
     {design === "juicy" && <Art artwork="illus/day" />}
     <div className="ho-metric-copy" ref={copy}>
-      <Heading text={headline} badge={eyebrow || badge} large={titleSize} />
+      <Heading text={headline} badge={eyebrow} large={titleSize} />
       {brand ? <div className="ho-metric-result">{result}</div> : result}
     </div>
   </div>;
@@ -159,8 +159,7 @@ export function Section({ story, design, ordinal }: { story: Story; design: Desi
   const number = String(ordinal).padStart(2, "0");
   const juicy = design === "juicy";
   const brand = design === "brand";
-  const label = brand ? [`Раздел ${number}`, badge].filter(Boolean).join(" · ") :
-    badge || (juicy ? `Часть ${ordinal}` : "Раздел");
+  const label = badge?.trim() ? badge : undefined;
   const copy = useCopyFit(headline, label, lead);
   const longest = Math.max(1, ...headline.split(/\s+/).map(word => word.length));
   const titleSize = Math.min(brand ? 100 : 108, (brand ? 2490 : juicy ? 1430 : 1880) / longest);

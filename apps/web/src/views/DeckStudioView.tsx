@@ -106,7 +106,7 @@ const STUDIO_LOGIN_STORAGE = "annual_user_login";
 
 function StudioMini({deck, index, snapshot}: {deck: PublicPresentationConfig; index: number; snapshot: PresentationSnapshot}){
   const slide = deck.slides[index];
-  if (slide.layout === "interactive" || (slide.backgroundImage && usesHandoff(slide))) return <div className="le-studio-mini" aria-hidden="true" inert>
+  if (slide.layout === "interactive" || ((slide.titleStyle || slide.backgroundImage || slide.layout === "chapter") && usesHandoff(slide))) return <div className="le-studio-mini" aria-hidden="true" inert>
     <StageCanvas thumbnail deck={deck} snapshot={snapshot} overrideSlide={slide} enableCurtain={false}>
       <SlideRenderer deck={deck} snapshot={snapshot} overrideSlide={slide} animate={false} />
     </StageCanvas>
@@ -1461,8 +1461,7 @@ export function DeckStudioView() {
           }}>
             <ArrowLeft size={18}/> Studio
           </Link>
-          <input
-            type="text" disabled={saving} aria-label="Название презентации"
+          <textarea rows={1} disabled={saving} aria-label="Название презентации"
             value={draft.title}
             onChange={(e) => {
               const title = e.target.value;
@@ -2032,8 +2031,7 @@ export function DeckStudioView() {
             {selectedProduct && (
               <div className="space-y-2.5 pt-2 border-t border-white/10">
                 <div className="grid grid-cols-[minmax(0,1fr)_88px] gap-2">
-                  <input
-                    type="text"
+                  <textarea rows={1}
                     aria-label="Название раздела"
                     value={selectedProduct.name}
                     onChange={(e) => {

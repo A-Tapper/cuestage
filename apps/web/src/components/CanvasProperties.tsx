@@ -61,7 +61,7 @@ export function CanvasProperties({ element: el, update }: Props) {
         <div className="grid grid-cols-2 gap-2 mt-2">
           <label>
             Имя слоя
-            <input
+            <textarea rows={1}
               className={field}
               value={el.name ?? ""}
               onChange={(e) => update({ name: e.target.value })}
@@ -312,7 +312,7 @@ export function CanvasCells({ element, update }: Props) {
           </label>
         ))}
       </div>
-      <div className="flex gap-3">
+      <div className="flex flex-wrap gap-3">
         <button
           type="button"
           onClick={() => {
@@ -336,6 +336,11 @@ export function CanvasCells({ element, update }: Props) {
         >
           + Столбец
         </button>
+        {columns > 1 && !element.chartKind && <button type="button" onClick={() => update({
+          rows: rows.map(row => row.slice(0, columns - 1)),
+          columnWidths: element.columnWidths?.slice(0, columns - 1),
+          cellStyles: element.cellStyles?.map(row => row.slice(0, columns - 1))
+        })}>Удалить последний столбец</button>}
         {rows.length > 1 && (
           <button
             type="button"

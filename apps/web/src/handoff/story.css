@@ -22,12 +22,21 @@
 }
 .ho-story .ho-long-tag {font-size:calc(24 * var(--em)); min-height:calc(46 * var(--em)); padding-inline:calc(20 * var(--em))}
 .ho-story .ho-item-copy {min-width:0; max-width:100%}
+.ho-tiles .ho-item-copy {width:100%}
+.ho-story .ho-item-copy h3 {
+  --em:calc(var(--fit) * var(--u) * var(--title-fit,1));
+  overflow-wrap:normal; word-break:normal; text-wrap:balance;
+}
+.ho-story [data-break-words] .ho-item-copy h3 {overflow-wrap:anywhere}
 .ho-frame .ho-story h3 {
   font-size:calc(46 * var(--em)); line-height:1.05; font-weight:var(--weight);
-  letter-spacing:-.02em; text-wrap:pretty;
+  letter-spacing:-.02em;
 }
 .ho-frame .ho-story .ho-item p {font-size:calc(30 * var(--em)); line-height:1.35; margin-top:calc(16 * var(--em))}
+.ho-story [data-measure-values] .ho-item strong {white-space:pre}
 .ho-story .ho-item strong {
+  --em:calc(var(--fit) * var(--u) * var(--value-fit,1));
+  text-wrap:balance;
   display:block; font-size:calc(76 * var(--em)); line-height:1; letter-spacing:-.045em;
   margin-bottom:calc(16 * var(--em)); font-weight:700;
 }

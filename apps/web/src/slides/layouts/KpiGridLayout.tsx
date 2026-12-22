@@ -1,5 +1,6 @@
 import type { Product, Slide } from "@annual/shared";
 import { AnimatedMetric } from "../../design-system/AnimatedMetric";
+import { slideText } from "../../design-system/slideText";
 
 interface Props {
   slide: Extract<Slide, { layout: "kpi" }>;
@@ -60,18 +61,18 @@ export function KpiGridLayout({ slide, product }: Props) {
         {metrics.map((m, idx) => (
           <div key={idx} className={`st-card ${cardClass} flex flex-col justify-between`}>
             <div className="space-y-1">
-              <div className="text-sm st-muted font-medium">{m.label}</div>
+              {m.label?.trim() && <div style={slideText(m.textStyles?.title)} className="text-sm st-muted font-medium">{m.label}</div>}
               {m.delta?.trim() && (
-                <div className="text-xs st-accent-text font-semibold">{m.delta}</div>
+                <div style={slideText(m.textStyles?.tag)} className="text-xs st-accent-text font-semibold">{m.delta}</div>
               )}
             </div>
-            <div
+            {m.value?.trim() && <div style={slideText(m.textStyles?.value)}
               className={`tabular font-black ${valueClass} leading-none mt-3 ${
                 idx === 0 ? "st-accent-text" : "st-text"
               }`}
             >
               <AnimatedMetric value={m.value} />
-            </div>
+            </div>}
           </div>
         ))}
       </div>

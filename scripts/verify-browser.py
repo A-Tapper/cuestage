@@ -101,7 +101,7 @@ def check_starters(page, base):
         assert dialog.get_by_role("radio", name="Обложка", exact=True).is_checked()
         dialog.get_by_role("radio", name=label, exact=True).check()
         title = "Проверка · " + design
-        dialog.locator("input[type=text]").fill(title)
+        dialog.get_by_role("textbox", name="Название").fill(title)
         check_art(page, ".sd-starters")
         capture(page, "04-new-" + layout)
         dialog.get_by_role("button", name="Создать презентацию", exact=True).click()
@@ -232,13 +232,13 @@ def check_admin(owner, member, base):
     owner.set_viewport_size({"width": 1440, "height": 900})
     click(owner, "Оформление")
     click(owner, "Добавить макет")
-    owner.locator("input[name=name]").fill("Итоги квартала")
-    owner.locator("input[name=description]").fill("Сравнение результатов продуктовых команд")
+    owner.locator("textarea[name=name]").fill("Итоги квартала")
+    owner.locator("textarea[name=description]").fill("Сравнение результатов продуктовых команд")
     owner.locator("select[name=layout]").select_option("tiles")
     capture(owner, "07-preview")
     click(owner, "Сохранить для команды")
     click(owner, "Изменить макет «Итоги квартала»")
-    owner.locator("input[name=name]").fill("Рост регистраций")
+    owner.locator("textarea[name=name]").fill("Рост регистраций")
     owner.locator("select[name=layout]").select_option("statement")
     click(owner, "Сохранить для команды")
     owner.locator(".ts-edit").filter(has_text="Рост регистраций").wait_for()
@@ -517,6 +517,10 @@ def check_picture_background(browser, owner, base):
     panel = page.get_by_role("group", name="Картинка на фоне")
     for i in range(4):
         page.locator(".le-slide-jump").nth(i).click()
+        if i == 3:
+            page.get_by_role("tab", name="Контент", exact=True).click()
+            page.get_by_label("Вопрос викторины").fill("Куда поедем\nлетом?")
+            page.get_by_label("Вариант квиза 1", exact=True).fill("Казань\nТатарстан")
         page.get_by_role("tab", name="Оформление", exact=True).click()
         if i == 3:
             click(page, "Картинка")
@@ -555,6 +559,8 @@ def check_picture_background(browser, owner, base):
         director.locator(".dc-thumb").nth(i).click()
         src = current["backgroundImage"]["url"] if i < 3 else current["data"]["style"]["backgroundImageUrl"]
         stage.locator(".show-slide " + picture + '[src="' + src + '"]').evaluate("el => el.decode()")
+    assert stage.locator(".show-slide .live-body h2").inner_text() == "Куда поедем\nлетом?"
+    assert "Казань\nТатарстан" in stage.locator(".show-slide .live-answer").first.inner_text()
     assert page.request.post(url + "/broadcast/stop", data={}).ok
     stage.close()
     director.close()
@@ -580,6 +586,93 @@ def check_picture_background(browser, owner, base):
     assert page.request.delete(url).ok
     page.close()
     print("PASS: uploaded backgrounds in Studio and playback, fitting, tone and reset", flush=True)
+
+
+def check_slide_text(browser, owner, base):
+    page = browser.new_page(storage_state=owner.context.storage_state(), reduced_motion="reduce",
+                            viewport={"width": 1366, "height": 820})
+    page.set_default_timeout(10000)
+    def slide(layout, **data):
+        return {"id": layout, "layout": layout, "productId": "p", "design": "juicy",
+                "speakerNotes": "", "data": data}
+    title = "Межоператорские расчёты"
+    cards = [{"tag": "Механика", "title": title, "detail": "Как проходят расчёты между операторами"},
+             {"tag": "Доход", "title": "Входящие звонки", "value": "100 млн ₽", "detail": "Среднее за месяц"},
+             {"tag": "Расход", "title": "Исходящие звонки", "value": "200 млн ₽", "detail": "Среднее за месяц"},
+             {"tag": "Возможность", "title": "Рост дохода", "detail": "Оптимизация затрат"}]
+    slides = [slide("chapter", milestone="Связь", statusLabel=""),
+              dict(slide("bento", headline="Как устроены расчёты", subtitle="Итоги года", items=cards), designLayout="tiles"),
+              slide("kpi", headline="Результат", metrics=[{"value":"55", "label":"Звонки", "delta":"Тренд"},
+                                                        {"value":"40", "label":"Заявки", "delta":"Рост"}]),
+              slide("hero", headline="Планы", badge="", lead="", highlights=["Текст"])]
+    del slides[-1]["design"]
+    config = {"title":"Проверка текста","slides":slides, "polls":{}, "quizzes":{}, "speakers":[],
+              "products":[{"id":"p","name":"Связь","code":"01","index":1,"speakerIds":[]}]}
+    response = page.request.post(base + "/api/studio/decks/import-json", data={"config":config})
+    assert response.ok, response.text()[:300]
+    deck_id = response.json()["deck"]["id"]
+    url = base + "/api/studio/decks/" + deck_id
+    page.goto(base + "/studio/" + deck_id)
+    outline = page.locator(".le-slide-jump")
+    preview = page.locator(".le-studio-preview")
+    preview.locator(".ho-heading h2").wait_for()
+    assert preview.locator(".ho-heading").text_content() == "Связь"
+    page.get_by_label("Главная веха года").fill("")
+    assert preview.locator(".ho-heading h2").text_content() == "Связь"
+    chapter = page.get_by_role("textbox", name="Заголовок главы")
+    chapter.fill("Новая")
+    chapter.press("Enter")
+    chapter.press_sequentially("глава")
+    assert preview.locator(".ho-heading h2").text_content() == "Новая\nглава"
+    outline.nth(1).click()
+    first = preview.locator(".ho-item").first
+    heading = first.locator("h3")
+    page.evaluate("document.fonts.ready")
+    assert heading.evaluate("""el => {
+        const range = document.createRange();
+        range.setStart(el.firstChild,0);
+        range.setEnd(el.firstChild,el.innerText.indexOf(" "));
+        return range.getClientRects().length === 1 && el.scrollWidth <= el.clientWidth + 1
+    }""")
+    capture(page, "04-card-wrap")
+    page.get_by_text("Шрифт блока 1", exact=True).click()
+    font = page.get_by_role("group", name="Шрифт блока 1", exact=True)
+    font.locator("select").last.select_option("Georgia")
+    font.get_by_label("Размер, px").fill("18")
+    click(font, "Курсив")
+    click(font, "Жирный")
+    page.get_by_placeholder("Метка", exact=True).first.fill("")
+    assert not first.locator(".ho-tag").count()
+    assert heading.evaluate("""el => {
+        const s = getComputedStyle(el);
+        return s.fontFamily.includes("Georgia") && s.fontStyle === "italic" &&
+            s.fontWeight === "400" && Math.abs(parseFloat(s.fontSize)-18)<0.1
+    }""")
+    capture(page, "04-card-font")
+    outline.nth(2).click()
+    page.get_by_placeholder("Дельта / тренд").first.fill("")
+    assert not first.locator(".ho-tag").count()
+    assert preview.locator(".ho-tag").all_text_contents() == ["Рост"]
+    outline.nth(3).click()
+    thesis = page.get_by_label("Тезис 1", exact=True)
+    thesis.press("End")
+    thesis.press("Enter")
+    thesis.press_sequentially("Ещё")
+    with page.expect_response(url + "/save") as saved:
+        page.keyboard.press("Control+s")
+    assert saved.value.ok
+    deck = page.request.get(url).json()["deck"]
+    assert deck["products"][0]["name"] == "Связь"
+    assert deck["slides"][0]["data"]["headline"] == "Новая\nглава"
+    assert deck["slides"][3]["data"]["highlights"] == ["Текст\nЕщё"]
+    page.reload()
+    outline.nth(1).click()
+    assert heading.evaluate("el => getComputedStyle(el).fontStyle") == "italic"
+    outline.nth(2).click()
+    assert preview.locator(".ho-tag").all_text_contents() == ["Рост"]
+    assert page.request.delete(url).ok
+    page.close()
+    print("PASS: independent chapter title, multiline editing, card fonts, intact words and cleared labels", flush=True)
 
 
 def check_transitions(browser, owner, base):
@@ -761,6 +854,7 @@ def check_team(browser, base, entry):
     owner.goto(base + "/studio")
     onboard(owner)
     check_agent(owner, base)
+    check_slide_text(browser, owner, base)
     check_transitions(browser, owner, base)
     check_picture_background(browser, owner, base)
     check_section_order(browser, owner, base)
@@ -962,7 +1056,7 @@ def check_team(browser, base, entry):
     guest.locator("nav button").nth(1).click()
     guest.locator("textarea").fill("Ч?")
     assert guest.get_by_role("button", name="Отправить вопрос").is_disabled()
-    draft = "Как менялось число регистраций за неделю?"
+    draft = "Как менялось число регистраций\nза неделю?"
     guest.locator("textarea").fill(draft)
     click(guest, "Посмотреть итоги")
     guest.locator("nav button").nth(1).click()
@@ -976,6 +1070,7 @@ def check_team(browser, base, entry):
     # Both the 16:9 projection and the presenter preview must keep all answers visible.
     for page, root in [(stage, ".show-page"), (product, ".dc-screen")]:
         page.locator(root + " .show-question").wait_for()
+        assert page.locator(root + " .show-question p").inner_text() == draft
         page.wait_for_function("""selector => {
           const host = document.querySelector(selector);
           const bounds = host.getBoundingClientRect();

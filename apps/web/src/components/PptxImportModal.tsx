@@ -486,8 +486,7 @@ export function PptxImportModal({
         <>
           <div>
             <label className="text-[11px] text-slate-400">Название нового раздела</label>
-            <input
-              type="text"
+            <textarea rows={1}
               value={newSectionName}
               onChange={(e) => setNewSectionName(e.target.value)}
               placeholder="Например: Облачный шлюз"
@@ -874,7 +873,7 @@ export function PptxImportModal({
           <fieldset disabled={loading} className="space-y-4 min-w-0">
             {createDeck && <label className="block text-sm">
               Название презентации в Studio
-              <input className="block w-full mt-2 p-3 rounded-xl border border-white/15" value={deckTitle} maxLength={100}
+              <textarea rows={1} className="block w-full mt-2 p-3 rounded-xl border border-white/15" value={deckTitle} maxLength={100}
                 onChange={e => setDeckTitle(e.target.value)} />
               <small>Доступ будет только у вас. Поделиться можно в редакторе.</small>
             </label>}

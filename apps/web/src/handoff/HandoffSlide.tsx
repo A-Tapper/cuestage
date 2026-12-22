@@ -25,7 +25,7 @@ export function usesHandoff(slide?: Slide): boolean {
 
 function content(props: Props): ReactNode {
   const { slide, design, stepIndex, product } = props;
-  const badge = product && product.code + " · " + product.name;
+  const badge = product?.name?.trim() ? product.code + " · " + product.name : undefined;
   const story = (data: Story) => <StorySlide {...props} story={data} />;
   switch (slide.layout) {
     case "hero": {
@@ -34,7 +34,7 @@ function content(props: Props): ReactNode {
       const items = d.highlights.filter(t => quiz || t.trim()).map((title, i) => ({
         title: quiz ? title.replace(new RegExp("^" + (i + 1) + "\\.\\s+"), "") : title, detail: ""
       }));
-      return story({ ...d, badge: d.badge || badge, items, spotlight: !quiz && d.progressiveSteps });
+      return story({ ...d, badge: d.badge, items, spotlight: !quiz && d.progressiveSteps });
     }
     case "bento":
       return story({
@@ -46,7 +46,7 @@ function content(props: Props): ReactNode {
         revealAllAtEnd: slide.data.revealAllAtEnd
       });
     case "anchor":
-      return <Metric slide={slide} design={design} badge={badge} />;
+      return <Metric slide={slide} design={design} />;
     case "chart":
       return <div className="ho-content ho-data">
         <Heading text={slide.data.headline} badge={badge} lead={slide.data.subtitle} />
@@ -56,7 +56,7 @@ function content(props: Props): ReactNode {
       const d = slide.data;
       const focus = d.focusPoints?.[stepIndex - 1];
       return <div className="ho-content ho-media">
-        <Heading text={d.headline} badge={d.tag ?? badge} />
+        <Heading text={d.headline} badge={d.tag} />
         <div className="ho-photo ho-pop">
           {d.imageUrl ? <img src={d.imageUrl} alt={d.headline} style={{
             objectFit: d.imageFit ?? "contain",
@@ -69,10 +69,12 @@ function content(props: Props): ReactNode {
         </p>}
       </div>;
     }
-    case "chapter":
+    case "chapter": {
+      const headline = slide.data.headline ?? product?.name ?? "";
+      const lead = slide.data.milestone?.trim() === headline.trim() ? undefined : slide.data.milestone;
       return <Cover design={design} statement={!slide.data.imageUrl}
-        story={{ ...slide.data, badge: slide.data.statusLabel || badge, headline: product?.name || slide.data.milestone,
-          lead: product ? slide.data.milestone : undefined, items: [] }} />;
+        story={{ ...slide.data, badge: slide.data.statusLabel, headline, lead, items: [] }} />;
+    }
     case "quote":
       return <Cover design={design} statement story={{ headline: slide.data.quote, badge: slide.data.eyebrow,
         lead: [slide.data.author, slide.data.role, slide.data.company].filter(Boolean).join(" · "),
@@ -92,7 +94,7 @@ function content(props: Props): ReactNode {
           detail: [...c.points, c.accentTag].filter(Boolean).join("\n") })) });
     case "kpi":
       return story({ headline: slide.data.headline, badge, lead: slide.data.summaryText,
-        items: slide.data.metrics.map(m => ({ title: m.label, value: m.value, tag: m.delta, detail: "" })),
+        items: slide.data.metrics.map(m => ({ title: m.label, value: m.value, tag: m.delta, detail: "", textStyles: m.textStyles })),
         footer: slide.data.quarters?.map(q => q.label + " " + q.value + "%").join("     ·     ") });
     case "gallery":
       return <div className="ho-content ho-media">

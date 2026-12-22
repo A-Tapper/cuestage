@@ -67,7 +67,7 @@ export function ExportFrame({ deck, frame, editableText }: { deck: PublicPresent
       <div className="flex-1 flex flex-col justify-center gap-6 px-16 py-12">
         <div className="flex flex-col items-start gap-3">
           <span className="st-pill px-3.5 py-1 text-xs font-semibold uppercase tracking-wider">Итоги квиза</span>
-          <h2 className="text-[36px] font-extrabold tracking-tight st-text">{slide.data.headline || "Итоги квиза"}</h2>
+          {slide.data.headline?.trim() && <h2 className="text-[36px] font-extrabold tracking-tight st-text">{slide.data.headline}</h2>}
           <p className="text-lg st-muted">
             {slide.data.subtitle || "Итоговая таблица лидеров формируется в живом эфире CueStage."}
           </p>

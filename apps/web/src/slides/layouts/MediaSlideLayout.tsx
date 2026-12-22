@@ -11,12 +11,7 @@ interface Props {
 export function MediaSlideLayout({ slide, product, stepIndex }: Props) {
   const focusPoints = slide.data.focusPoints ?? [];
   const activeFocus = stepIndex > 0 ? focusPoints[stepIndex - 1] : undefined;
-  const topTag =
-    slide.data.tag !== undefined
-      ? slide.data.tag
-      : product
-        ? `${product.code} · ${product.name}`
-        : "Визуал";
+  const topTag = slide.data.tag ?? "";
 
   const transformStyle = activeFocus
     ? {

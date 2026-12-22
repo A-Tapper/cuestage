@@ -49,13 +49,14 @@ export function Heading({ text, badge, lead, large }: {
   lead?: string;
   large?: number;
 }) {
-  const titleSize = large ?? (text.length > 68 ? 60 : text.length > 45 ? 76 : 92);
+  if (!text?.trim() && !badge?.trim() && !lead?.trim()) return null;
+  const titleSize = large ?? (text?.length > 68 ? 60 : text?.length > 45 ? 76 : 92);
   return <div className="ho-heading">
-    {badge && <div className="ho-badge ho-up">{badge}</div>}
-    <h2 style={{ "--title-size": size(titleSize) } as CSSProperties}>
+    {badge?.trim() && <div className="ho-badge ho-up">{badge}</div>}
+    {text?.trim() && <h2 style={{ "--title-size": size(titleSize) } as CSSProperties}>
       {titleWords(text)}
-    </h2>
-    {lead && <p className="ho-lead ho-up">{lead}</p>}
+    </h2>}
+    {lead?.trim() && <p className="ho-lead ho-up">{lead}</p>}
   </div>;
 }
 

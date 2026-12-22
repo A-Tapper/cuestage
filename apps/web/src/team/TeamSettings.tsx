@@ -256,8 +256,8 @@ function Designs({s}:{s:Settings}) {
         }
       }}>
         <div>
-          <label>Название<input name="name" defaultValue={draft.name} placeholder="Итоги квартала" required maxLength={80}/></label>
-          <label>Когда использовать<input name="description" defaultValue={draft.description} placeholder="Сравнение результатов команд" maxLength={256}/></label>
+          <label>Название<textarea rows={1} name="name" defaultValue={draft.name} placeholder="Итоги квартала" required maxLength={80}/></label>
+          <label>Когда использовать<textarea rows={1} name="description" defaultValue={draft.description} placeholder="Сравнение результатов команд" maxLength={256}/></label>
           <label>Стиль<select value={style} onChange={e => setStyle(e.target.value as DesignId)}>
             {packs.map(p => <option disabled={!enabledPackIds.includes(p.id)} key={p.id} value={p.id}>{p.name}{enabledPackIds.includes(p.id) ? "" : " · отключён"}</option>)}
           </select></label>

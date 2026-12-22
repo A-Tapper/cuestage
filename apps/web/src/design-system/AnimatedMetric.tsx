@@ -6,6 +6,7 @@ interface AnimatedMetricProps {
 }
 
 function parseMetric(raw: string) {
+  if (/[\r\n]/.test(raw)) return null;
   const match = /^([^0-9\-]*)([\-]?[0-9\s]+[.,]?[0-9]*)(.*)$/.exec(raw.trim());
   if (!match) return null;
   const prefix = match[1] || "";

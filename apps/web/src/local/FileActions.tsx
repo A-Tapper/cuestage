@@ -459,7 +459,7 @@ function SendDialog({
             <>
               <label className="le-field">
                 <span>Название нового раздела</span>
-                <input
+                <textarea rows={1}
                   value={newSectionName}
                   onChange={(e) => setNewSectionName(e.target.value)}
                   maxLength={60}

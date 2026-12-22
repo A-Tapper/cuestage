@@ -1,6 +1,7 @@
 import { AnimatePresence, motion } from "framer-motion";
 import type { Product, Slide } from "@annual/shared";
 import { StyledMedia } from "./StyledMedia";
+import { slideText } from "../../design-system/slideText";
 
 interface Props {
   slide: Extract<Slide, { layout: "bento" }>;
@@ -137,14 +138,14 @@ export function BentoLayout({ slide, product, stepIndex }: Props) {
               {hasHeader && (
                 <div className="flex items-center justify-between gap-2 shrink-0">
                   {item.tag?.trim() ? (
-                    <span className="st-pill px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider">
+                    <span style={slideText(item.textStyles?.tag)} className="st-pill px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider">
                       {item.tag}
                     </span>
                   ) : (
                     <span />
                   )}
                   {item.value?.trim() && (
-                    <span className={`${valueClass} font-black tabular st-accent-text leading-none`}>
+                    <span style={slideText(item.textStyles?.value)} className={`${valueClass} font-black tabular st-accent-text leading-none`}>
                       {item.value}
                     </span>
                   )}
@@ -176,10 +177,11 @@ export function BentoLayout({ slide, product, stepIndex }: Props) {
               {hasCopy && (
                 <div className="shrink-0">
                   {item.title?.trim() && (
-                    <h3 className={`${titleClass} font-bold st-text leading-snug`}>{item.title}</h3>
+                    <h3 style={slideText(item.textStyles?.title)} className={`${titleClass} font-bold st-text leading-snug text-balance`}>{item.title}</h3>
                   )}
                   {item.detail?.trim() && (
                     <p
+                      style={slideText(item.textStyles?.detail)}
                       className={`${detailClass} st-muted ${
                         item.title?.trim() ? "mt-1" : ""
                       } leading-relaxed whitespace-pre-line`}

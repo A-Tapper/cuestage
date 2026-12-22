@@ -8,6 +8,9 @@ interface Props {
 
 export function ChapterDividerLayout({ slide, product }: Props) {
   const fitClass = getImageFitClass(slide.data.imageFit);
+  const headline = slide.data.headline ?? product?.name ?? "";
+  const milestone = slide.data.milestone?.trim();
+  const tagline = product?.tagline?.trim();
   return (
     <div className="flex-1 flex flex-col justify-center py-4 relative">
       <div className="grid grid-cols-12 gap-10 items-center">
@@ -27,15 +30,14 @@ export function ChapterDividerLayout({ slide, product }: Props) {
             <div className="st-chapter-num tabular text-[96px] leading-none">
               {product?.code ?? "00"}
             </div>
-            <h2 className="text-[74px] font-black tracking-tight leading-[1.02] mt-2 st-text">
-              {product?.name ?? "Раздел"}
-            </h2>
-            <p className="st-muted text-[24px] leading-snug mt-4 max-w-[660px] font-light">
-              {product?.tagline}
-            </p>
+            {headline.trim() && <h2 className="text-[74px] font-black tracking-tight leading-[1.02] mt-2 st-text">
+              {headline}
+            </h2>}
+            {tagline && tagline !== "Описание раздела" && tagline !== headline.trim() && tagline !== milestone &&
+              <p className="st-muted text-[24px] leading-snug mt-4 max-w-[660px] font-light">{tagline}</p>}
           </div>
 
-          {slide.data.milestone?.trim() && (
+          {milestone && milestone !== headline.trim() && (
             <div
               className="pt-4 border-l-2 pl-5 max-w-[620px]"
               style={{ borderColor: "var(--p-accent)" }}

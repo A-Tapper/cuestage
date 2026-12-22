@@ -110,9 +110,9 @@ export function QuizResultsStageWidget({
                 : "Вопросы ещё не добавлены"}
             </span>
           </div>
-          <h2 style={{ fontSize: `calc(var(--act-size) * ${headline.length > 72 ? 3.1 : 3.8}cqw)` }}>
-            {headline || `Итоги · ${stats.title}`}
-          </h2>
+          {headline?.trim() && <h2 style={{ fontSize: `calc(var(--act-size) * ${headline.length > 72 ? 3.1 : 3.8}cqw)` }}>
+            {headline}
+          </h2>}
 
           {top.length > 0 ? (
             <div className="live-podium" data-dense={top.length > 5}>
@@ -196,7 +196,7 @@ export function QuizResultsAudienceWidget({
         </strong>
         {rank >= 0 && <span>Вы на {rank + 1}-м месте · {stats.leaderboard[rank].score} б.</span>}
       </div>
-      <h2>{headline || `Итоги: ${stats.title}`}</h2>
+      {headline?.trim() && <h2>{headline}</h2>}
       <div className="aud-helper" role="status" data-success={stats.leaderboard.length > 0}>
         {stats.leaderboard.length > 0
           ? `Учтено вопросов: ${stats.revealedCount} из ${stats.totalQuestions}.`

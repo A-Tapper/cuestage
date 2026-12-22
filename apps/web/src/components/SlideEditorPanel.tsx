@@ -3,6 +3,7 @@ import { patchCanvasText } from "../slides/layouts/CanvasText";
 import { useState } from "react";
 import { hasAppearanceOverride, slidePicture, stageAppearance } from "../design-system/stageAppearance";
 import { TransitionEditor } from "./TransitionEditor";
+import { TextFormatEditor } from "./TextFormatEditor";
 import type { TransitionTime } from "@annual/shared";
 import { confirmSlotReset, restyle } from "../local/StylePicker";
 import { ActivityStyleEditor } from "./ActivityStyleEditor";
@@ -142,6 +143,19 @@ function ScreenElementToggle({
       <span>{label}</span>
     </button>
   );
+}
+
+function Theses({values, change}: {values: string[]; change: (values: string[]) => void}) {
+  return <fieldset className="space-y-2 min-w-0 text-xs">
+    <legend>Тезисы</legend>
+    {values.map((text, index) => <div key={index} className="flex items-start gap-1">
+      <textarea rows={1} className="flex-1 rounded-lg border px-2 py-1.5" aria-label={`Тезис ${index+1}`}
+        value={text} onChange={event => change(values.map((v, i) => i === index ? event.target.value : v))}/>
+      <button type="button" className="p-2" aria-label={`Удалить тезис ${index+1}`}
+        onClick={() => change(values.filter((_, i) => i !== index))}><Trash2 size={14}/></button>
+    </div>)}
+    <button className="cs-action" type="button" onClick={() => change([...values, ""])}>+ Добавить тезис</button>
+  </fieldset>;
 }
 
 interface SlideEditorPanelProps {
@@ -312,6 +326,9 @@ export function SlideEditorPanel({
 
           <TransitionEditor scope="slide" value={slide.transitionMs} inherited={deckTransition}
             change={transitionMs => onChangeSlide(s => ({ ...s, transitionMs }))}/>
+          {!original && slide.layout !== "interactive" && <TextFormatEditor label="Шрифт заголовка"
+            fields={{title:"Заголовок"}} styles={slide.titleStyle && {title:slide.titleStyle}}
+            change={styles => onChangeSlide(s => ({...s, titleStyle:styles?.title}))}/>}
           {slide.layout === "interactive" ? (
             <ActivityStyleEditor key={slide.id} slide={slide} color={appearance.swatch} ink={appearance.theme.text} allSlides={allSlides}
               polls={polls} quizzes={quizzes} authHeaders={authHeaders} change={onChangeSlide} copy={onCopyStyle} />
@@ -389,8 +406,7 @@ export function SlideEditorPanel({
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="text-xs text-slate-300">Надзаголовок (eyebrow)</label>
-                  <input
-                    type="text"
+                  <textarea rows={1}
                     value={slide.data.eyebrow || ""}
                     onChange={(e) =>
                       onChangeSlide((s) =>
@@ -402,8 +418,7 @@ export function SlideEditorPanel({
                 </div>
                 <div>
                   <label className="text-xs text-slate-300">Гигантская цифра / факт</label>
-                  <input
-                    type="text"
+                  <textarea rows={1}
                     value={slide.data.bigValue}
                     onChange={(e) =>
                       onChangeSlide((s) =>
@@ -416,8 +431,7 @@ export function SlideEditorPanel({
               </div>
               <div>
                 <label className="text-xs text-slate-300">Заголовок</label>
-                <input
-                  type="text"
+                <textarea rows={1}
                   value={slide.data.headline}
                   onChange={(e) =>
                     onChangeSlide((s) =>
@@ -448,8 +462,7 @@ export function SlideEditorPanel({
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="text-xs text-slate-300">Заголовок</label>
-                  <input
-                    type="text"
+                  <textarea rows={1}
                     value={slide.data.headline}
                     onChange={(e) =>
                       onChangeSlide((s) =>
@@ -461,8 +474,7 @@ export function SlideEditorPanel({
                 </div>
                 <div>
                   <label className="text-xs text-slate-300">Подзаголовок</label>
-                  <input
-                    type="text"
+                  <textarea rows={1}
                     value={slide.data.subtitle || ""}
                     onChange={(e) =>
                       onChangeSlide((s) =>
@@ -474,7 +486,7 @@ export function SlideEditorPanel({
                 </div>
               </div>
               <div className="space-y-2">
-                <div className="flex items-center justify-between gap-2">
+                <div className="space-y-2">
                   <label className="inline-flex items-center gap-2 text-xs text-slate-200 cursor-pointer">
                     <input
                       type="checkbox"
@@ -494,9 +506,9 @@ export function SlideEditorPanel({
                         )
                       }
                     />
-                    <span>Пошаговый прожектор по карточкам (Spotlight)</span>
+                    <span>Выделять карточки по шагам</span>
                   </label>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-[11px] text-slate-400">Блоки ({slide.data.items.length}/8)</span>
                     {slide.data.items.length < 8 && (
                       <button
@@ -569,10 +581,11 @@ export function SlideEditorPanel({
                   const mediaOpen = Boolean(item.imageUrl) || Boolean(openBentoMedia[idx]);
                   return (
                   <div key={idx} className="aurora-card-subtle p-2.5 space-y-1.5 relative">
-                    <div className="flex items-center gap-1.5">
-                      <input
-                        type="text"
+                    <div className="cs-card-head">
+                      <strong>Блок {idx + 1}</strong>
+                      <textarea rows={1}
                         value={item.tag || ""}
+                        aria-label={`Метка блока ${idx + 1}`}
                         placeholder="Метка"
                         onChange={(e) =>
                           onChangeSlide((s) => {
@@ -584,9 +597,9 @@ export function SlideEditorPanel({
                         }
                         className="w-16 rounded bg-white/5 border border-white/15 px-2 py-1 text-[11px] text-amber-300"
                       />
-                      <input
-                        type="text"
+                      <textarea rows={1}
                         value={item.value || ""}
+                        aria-label={`Цифра блока ${idx + 1}`}
                         placeholder="Цифра"
                         onChange={(e) =>
                           onChangeSlide((s) => {
@@ -626,9 +639,9 @@ export function SlideEditorPanel({
                         </button>
                       )}
                     </div>
-                    <input
-                      type="text"
+                    <textarea rows={1}
                       value={item.title}
+                      aria-label={`Заголовок блока ${idx + 1}`}
                       placeholder="Заголовок карточки"
                       onChange={(e) =>
                         onChangeSlide((s) => {
@@ -654,6 +667,11 @@ export function SlideEditorPanel({
                       }
                       className="w-full rounded bg-white/5 border border-white/15 px-2 py-1 text-[11px] text-slate-300"
                     />
+                    <TextFormatEditor label={`Шрифт блока ${idx + 1}`} styles={item.textStyles}
+                      fields={{title:"Заголовок", detail:"Описание", value:"Цифра", tag:"Метка"}}
+                      change={textStyles => onChangeSlide(s => s.layout === "bento" ? {...s, data:{...s.data,
+                        items:s.data.items.map((it, i) => i === idx ? {...it, textStyles} : it)
+                      }} : s)}/>
                     {mediaOpen && (
                       <div className="pt-1.5 border-t border-white/10">
                         <ImageUploader
@@ -707,9 +725,23 @@ export function SlideEditorPanel({
           {slide.layout === "chapter" && (
             <>
               <div>
+                <label className="text-xs text-slate-300">Заголовок главы
+                  <textarea rows={1} value={slide.data.headline ?? product?.name ?? ""}
+                    placeholder="Название главы"
+                    onChange={e => onChangeSlide(s => s.layout === "chapter"
+                      ? { ...s, data: { ...s.data, headline: e.target.value } } : s)}
+                    className="w-full mt-1 rounded-lg border px-3 py-2 text-xs" />
+                </label>
+                {product?.name?.trim() && (slide.data.headline === undefined
+                  ? <p className="cs-tip">Используется название раздела.</p>
+                  : <button type="button" className="cs-action" onClick={() => onChangeSlide(s => s.layout === "chapter"
+                    ? { ...s, data: { ...s.data, headline: undefined } } : s)}>Взять название раздела</button>)}
+              </div>
+              <div>
                 <label className="text-xs text-slate-300">Главная веха года (пусто — скрыть блок)</label>
                 <textarea
                   rows={2}
+                  aria-label="Главная веха года"
                   value={slide.data.milestone}
                   onChange={(e) =>
                     onChangeSlide((s) =>
@@ -722,8 +754,7 @@ export function SlideEditorPanel({
               </div>
               <div>
                 <label className="text-xs text-slate-300">Статус (опционально)</label>
-                <input
-                  type="text"
+                <textarea rows={1}
                   value={slide.data.statusLabel || ""}
                   onChange={(e) =>
                     onChangeSlide((s) =>
@@ -757,8 +788,7 @@ export function SlideEditorPanel({
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="text-xs text-slate-300">Заголовок</label>
-                  <input
-                    type="text"
+                  <textarea rows={1}
                     value={slide.data.headline}
                     onChange={(e) =>
                       onChangeSlide((s) =>
@@ -770,8 +800,7 @@ export function SlideEditorPanel({
                 </div>
                 <div>
                   <label className="text-xs text-slate-300">Метка сверху</label>
-                  <input
-                    type="text"
+                  <textarea rows={1}
                     value={slide.data.tag || ""}
                     onChange={(e) =>
                       onChangeSlide((s) =>
@@ -807,8 +836,7 @@ export function SlideEditorPanel({
               />
               <div>
                 <label className="text-xs text-slate-300">Подпись под картинкой</label>
-                <input
-                  type="text"
+                <textarea rows={1}
                   value={slide.data.caption || ""}
                   onChange={(e) =>
                     onChangeSlide((s) =>
@@ -850,8 +878,7 @@ export function SlideEditorPanel({
                 </div>
                 {(slide.data.focusPoints ?? []).map((fp, idx) => (
                   <div key={idx} className="aurora-card-subtle p-2.5 grid grid-cols-12 gap-2 items-center">
-                    <input
-                      type="text"
+                    <textarea rows={1}
                       value={fp.label}
                       placeholder="Название"
                       onChange={(e) =>
@@ -1025,8 +1052,7 @@ export function SlideEditorPanel({
                 <div className="grid grid-cols-12 gap-2 items-end">
                   <div className="col-span-9">
                     <label className="text-xs text-slate-300">Заголовок (опционально)</label>
-                    <input
-                      type="text"
+                    <textarea rows={1}
                       value={slide.data.headline || ""}
                       onChange={(e) => patchSandbox({ headline: e.target.value })}
                       className="w-full mt-1 rounded-lg bg-white/5 border border-white/15 px-3 py-2 text-xs text-white"
@@ -1120,8 +1146,7 @@ export function SlideEditorPanel({
 
                 <div>
                   <label className="text-xs text-slate-300">Подпись снизу</label>
-                  <input
-                    type="text"
+                  <textarea rows={1}
                     value={slide.data.caption || ""}
                     onChange={(e) => patchSandbox({ caption: e.target.value })}
                     className="w-full mt-1 rounded-lg bg-white/5 border border-white/15 px-3 py-2 text-xs text-white"
@@ -1135,8 +1160,7 @@ export function SlideEditorPanel({
             <>
               <div>
                 <label className="text-xs text-slate-300">Заголовок</label>
-                <input
-                  type="text"
+                <textarea rows={1}
                   value={slide.data.headline}
                   onChange={(e) =>
                     onChangeSlide((s) =>
@@ -1146,21 +1170,8 @@ export function SlideEditorPanel({
                   className="w-full mt-1 rounded-lg bg-white/5 border border-white/15 px-3 py-2 text-xs text-white"
                 />
               </div>
-              <div>
-                <label className="text-xs text-slate-300">Тезисы (по одному на строку)</label>
-                <textarea
-                  rows={3}
-                  value={slide.data.features.join("\n")}
-                  onChange={(e) =>
-                    onChangeSlide((s) =>
-                      s.layout === "showcase"
-                        ? { ...s, data: { ...s.data, features: e.target.value.split("\n") } }
-                        : s
-                    )
-                  }
-                  className="w-full mt-1 rounded-lg bg-white/5 border border-white/15 px-3 py-2 text-xs text-white"
-                />
-              </div>
+              <Theses values={slide.data.features} change={features => onChangeSlide(s => s.layout === "showcase"
+                ? {...s, data:{...s.data, features}} : s)}/>
               <label className="inline-flex items-center gap-2 text-xs text-slate-200 cursor-pointer">
                 <input
                   type="checkbox"
@@ -1216,8 +1227,7 @@ export function SlideEditorPanel({
                     Телеметрия / мокап (если без картинки)
                   </div>
                   <div className="grid grid-cols-3 gap-2">
-                    <input
-                      type="text"
+                    <textarea rows={1}
                       placeholder="Заголовок окна"
                       value={slide.data.mockupTitle || ""}
                       onChange={(e) =>
@@ -1227,8 +1237,7 @@ export function SlideEditorPanel({
                       }
                       className="rounded bg-white/5 border border-white/15 px-2 py-1 text-xs text-white"
                     />
-                    <input
-                      type="text"
+                    <textarea rows={1}
                       placeholder="Версия (2026)"
                       value={slide.data.mockupVersion || ""}
                       onChange={(e) =>
@@ -1278,8 +1287,7 @@ export function SlideEditorPanel({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="text-xs text-slate-300">Бейдж</label>
-                  <input
-                    type="text"
+                  <textarea rows={1}
                     value={slide.data.badge}
                     onChange={(e) =>
                       onChangeSlide((s) =>
@@ -1291,8 +1299,7 @@ export function SlideEditorPanel({
                 </div>
                 <div>
                   <label className="text-xs text-slate-300">Заголовок</label>
-                  <input
-                    type="text"
+                  <textarea rows={1}
                     value={slide.data.headline}
                     onChange={(e) =>
                       onChangeSlide((s) =>
@@ -1316,21 +1323,8 @@ export function SlideEditorPanel({
                   className="w-full mt-1 rounded-lg bg-white/5 border border-white/15 px-3 py-2 text-xs text-white"
                 />
               </div>
-              <div>
-                <label className="text-xs text-slate-300">Тезисы (каждый с новой строки)</label>
-                <textarea
-                  rows={3}
-                  value={slide.data.highlights.join("\n")}
-                  onChange={(e) =>
-                    onChangeSlide((s) =>
-                      s.layout === "hero"
-                        ? { ...s, data: { ...s.data, highlights: e.target.value.split("\n") } }
-                        : s
-                    )
-                  }
-                  className="w-full mt-1 rounded-lg bg-white/5 border border-white/15 px-3 py-2 text-xs text-white"
-                />
-              </div>
+              <Theses values={slide.data.highlights} change={highlights => onChangeSlide(s => s.layout === "hero"
+                ? {...s, data:{...s.data, highlights}} : s)}/>
               <label className="inline-flex items-center gap-2 text-xs text-slate-200 cursor-pointer">
                 <input
                   type="checkbox"
@@ -1374,8 +1368,7 @@ export function SlideEditorPanel({
             <>
               <div>
                 <label className="text-xs text-slate-300">Заголовок</label>
-                <input
-                  type="text"
+                <textarea rows={1}
                   value={slide.data.headline}
                   onChange={(e) =>
                     onChangeSlide((s) =>
@@ -1412,12 +1405,11 @@ export function SlideEditorPanel({
                   </button>
                 )}
               </div>
-              <div className="grid grid-cols-2 gap-2.5">
+              <div className="grid gap-2.5">
                 {slide.data.metrics.map((m, idx) => (
                   <div key={idx} className="aurora-card-subtle p-2.5 space-y-1.5">
                     <div className="flex items-center gap-1.5">
-                      <input
-                        type="text"
+                      <textarea rows={1}
                         placeholder="Значение (напр. 98%)"
                         value={m.value}
                         onChange={(e) =>
@@ -1446,8 +1438,7 @@ export function SlideEditorPanel({
                         </button>
                       )}
                     </div>
-                    <input
-                      type="text"
+                    <textarea rows={1}
                       placeholder="Название"
                       value={m.label}
                       onChange={(e) =>
@@ -1460,8 +1451,7 @@ export function SlideEditorPanel({
                       }
                       className="w-full rounded bg-white/5 border border-white/15 px-2 py-1 text-xs text-white"
                     />
-                    <input
-                      type="text"
+                    <textarea rows={1}
                       placeholder="Дельта / тренд"
                       value={m.delta}
                       onChange={(e) =>
@@ -1474,6 +1464,11 @@ export function SlideEditorPanel({
                       }
                       className="w-full rounded bg-white/5 border border-white/15 px-2 py-1 text-[11px] text-slate-300"
                     />
+                    <TextFormatEditor label={`Шрифт метрики ${idx + 1}`} styles={m.textStyles}
+                      fields={{title:"Название", value:"Значение", tag:"Дельта / тренд"}}
+                      change={textStyles => onChangeSlide(s => s.layout === "kpi" ? {...s, data:{...s.data,
+                        metrics:s.data.metrics.map((it, i) => i === idx ? {...it, textStyles} : it)
+                      }} : s)}/>
                   </div>
                 ))}
               </div>
@@ -1522,8 +1517,7 @@ export function SlideEditorPanel({
                   <div className="grid grid-cols-2 gap-2">
                     {(slide.data.quarters ?? []).map((q, qIdx) => (
                       <div key={qIdx} className="flex items-center gap-1.5 bg-white/5 border border-white/10 rounded-lg px-2 py-1">
-                        <input
-                          type="text"
+                        <textarea rows={1}
                           value={q.label}
                           placeholder="Q1"
                           onChange={(e) =>
@@ -1610,8 +1604,7 @@ export function SlideEditorPanel({
                 </div>
               </div>
               <div className="grid grid-cols-3 gap-2">
-                <input
-                  type="text"
+                <textarea rows={1}
                   value={slide.data.headline}
                   onChange={(e) =>
                     onChangeSlide((s) =>
@@ -1620,8 +1613,7 @@ export function SlideEditorPanel({
                   }
                   className="rounded-lg bg-white/5 border border-white/15 px-2.5 py-1.5 text-xs text-white"
                 />
-                <input
-                  type="text"
+                <textarea rows={1}
                   value={slide.data.beforeTitle}
                   onChange={(e) =>
                     onChangeSlide((s) =>
@@ -1630,8 +1622,7 @@ export function SlideEditorPanel({
                   }
                   className="rounded-lg bg-white/5 border border-white/15 px-2.5 py-1.5 text-xs text-white"
                 />
-                <input
-                  type="text"
+                <textarea rows={1}
                   value={slide.data.afterTitle}
                   onChange={(e) =>
                     onChangeSlide((s) =>
@@ -1671,8 +1662,7 @@ export function SlideEditorPanel({
               <div className="space-y-2">
                 {slide.data.rows.map((r, idx) => (
                   <div key={idx} className="grid grid-cols-12 gap-1.5 items-center">
-                    <input
-                      type="text"
+                    <textarea rows={1}
                       placeholder="Метрика"
                       value={r.metric}
                       onChange={(e) =>
@@ -1685,8 +1675,7 @@ export function SlideEditorPanel({
                       }
                       className="col-span-4 rounded bg-white/5 border border-white/15 px-2 py-1 text-xs text-white"
                     />
-                    <input
-                      type="text"
+                    <textarea rows={1}
                       placeholder="Было"
                       value={r.before}
                       onChange={(e) =>
@@ -1699,8 +1688,7 @@ export function SlideEditorPanel({
                       }
                       className="col-span-3 rounded bg-white/5 border border-white/15 px-2 py-1 text-xs text-slate-300"
                     />
-                    <input
-                      type="text"
+                    <textarea rows={1}
                       placeholder="Стало"
                       value={r.after}
                       onChange={(e) =>
@@ -1713,8 +1701,7 @@ export function SlideEditorPanel({
                       }
                       className="col-span-2 rounded bg-white/5 border border-white/15 px-2 py-1 text-xs text-white"
                     />
-                    <input
-                      type="text"
+                    <textarea rows={1}
                       placeholder="Эффект"
                       value={r.delta}
                       onChange={(e) =>
@@ -1750,8 +1737,7 @@ export function SlideEditorPanel({
 
           {slide.layout === "timeline" && (
             <>
-              <input
-                type="text"
+              <textarea rows={1}
                 value={slide.data.headline}
                 onChange={(e) =>
                   onChangeSlide((s) =>
@@ -1807,8 +1793,7 @@ export function SlideEditorPanel({
                 {slide.data.items.map((it, idx) => (
                   <div key={idx} className="aurora-card-subtle p-2.5 space-y-1.5">
                     <div className="flex items-center justify-between gap-2">
-                      <input
-                        type="text"
+                      <textarea rows={1}
                         placeholder="Q1 / Этап"
                         value={it.quarter}
                         onChange={(e) =>
@@ -1852,8 +1837,7 @@ export function SlideEditorPanel({
                         </button>
                       )}
                     </div>
-                    <input
-                      type="text"
+                    <textarea rows={1}
                       placeholder="Заголовок этапа"
                       value={it.title}
                       onChange={(e) =>
@@ -1891,8 +1875,7 @@ export function SlideEditorPanel({
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
                   <label className="text-xs text-slate-300">Плашка сверху (пусто — скрыть)</label>
-                  <input
-                    type="text"
+                  <textarea rows={1}
                     placeholder="Например: Планы и выводы"
                     value={slide.data.badge ?? ""}
                     onChange={(e) =>
@@ -1905,8 +1888,7 @@ export function SlideEditorPanel({
                 </div>
                 <div>
                   <label className="text-xs text-slate-300">Заголовок</label>
-                  <input
-                    type="text"
+                  <textarea rows={1}
                     value={slide.data.headline}
                     onChange={(e) =>
                       onChangeSlide((s) =>
@@ -1963,8 +1945,7 @@ export function SlideEditorPanel({
                 {slide.data.goals.map((g, idx) => (
                   <div key={idx} className="aurora-card-subtle p-2.5 space-y-1.5">
                     <div className="flex items-center justify-between gap-1.5">
-                      <input
-                        type="text"
+                      <textarea rows={1}
                         placeholder="Метка (Q1 / 01)"
                         value={g.quarter}
                         onChange={(e) =>
@@ -1993,8 +1974,7 @@ export function SlideEditorPanel({
                         </button>
                       )}
                     </div>
-                    <input
-                      type="text"
+                    <textarea rows={1}
                       placeholder="Заголовок блока"
                       value={g.title}
                       onChange={(e) =>
@@ -2026,8 +2006,7 @@ export function SlideEditorPanel({
               </div>
               <div>
                 <label className="text-xs text-slate-300">Финальная строка внизу (пусто — скрыть)</label>
-                <input
-                  type="text"
+                <textarea rows={1}
                   placeholder="Оставьте пустым, чтобы скрыть"
                   value={slide.data.closingNote}
                   onChange={(e) =>
@@ -2088,8 +2067,7 @@ export function SlideEditorPanel({
                     ))}
                   </div>
                   <label className="text-xs text-slate-300">Вопрос опроса</label>
-                  <input
-                    type="text"
+                  <textarea rows={1}
                     aria-label="Вопрос опроса"
                     value={poll.question}
                     onChange={(e) => onChangePoll(pid, (p) => ({ ...p, question: e.target.value }))}
@@ -2100,8 +2078,7 @@ export function SlideEditorPanel({
                     <div className="grid grid-cols-2 gap-2">
                       <div>
                         <label className="text-[11px] text-slate-400 block">Подпись для 1</label>
-                        <input
-                          type="text"
+                        <textarea rows={1}
                           value={poll.ratingMinLabel || ""}
                           onChange={(e) =>
                             onChangePoll(pid, (p) => ({ ...p, ratingMinLabel: e.target.value }))
@@ -2112,8 +2089,7 @@ export function SlideEditorPanel({
                       </div>
                       <div>
                         <label className="text-[11px] text-slate-400 block">Подпись для 5</label>
-                        <input
-                          type="text"
+                        <textarea rows={1}
                           value={poll.ratingMaxLabel || ""}
                           onChange={(e) =>
                             onChangePoll(pid, (p) => ({ ...p, ratingMaxLabel: e.target.value }))
@@ -2166,8 +2142,7 @@ export function SlideEditorPanel({
                       <div className="space-y-1.5">
                         {poll.options.map((opt, idx) => (
                           <div key={idx} className="flex items-center gap-2">
-                            <input
-                              type="text"
+                            <textarea rows={1}
                               aria-label={"Вариант опроса " + (idx+1)}
                               value={opt}
                               onChange={(e) =>
@@ -2223,8 +2198,7 @@ export function SlideEditorPanel({
                         </span>
                       )}
                     </div>
-                    <input
-                      type="text"
+                    <textarea rows={1}
                       value={quizCfg.quizGroupTitle ?? currentMeta.title}
                       aria-label="Название серии вопросов"
                       placeholder="Например: Большой квиз"
@@ -2281,8 +2255,7 @@ export function SlideEditorPanel({
                   </div>
 
                   <label className="text-xs text-slate-300 block">Вопрос викторины</label>
-                  <input
-                    type="text"
+                  <textarea rows={1}
                     aria-label="Вопрос викторины"
                     value={quizCfg.question}
                     onChange={(e) =>
@@ -2319,8 +2292,7 @@ export function SlideEditorPanel({
                             checked={isCorrect}
                             onChange={() => onChangeQuiz(qid, (q) => ({ ...q, correctIndex: idx }))}
                           />
-                          <input
-                            type="text"
+                          <textarea rows={1}
                             aria-label={"Вариант квиза " + (idx+1)}
                             value={opt}
                             onChange={(e) =>
@@ -2398,8 +2370,7 @@ export function SlideEditorPanel({
                   </div>
                   <div>
                     <label className="text-xs text-slate-300 block mb-1">Заголовок слайда</label>
-                    <input
-                      type="text"
+                    <textarea rows={1}
                       value={slide.data.headline}
                       onChange={(e) =>
                         onChangeSlide((s) =>
@@ -2420,8 +2391,7 @@ export function SlideEditorPanel({
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="text-xs text-slate-300">Надзаголовок (eyebrow)</label>
-                  <input
-                    type="text"
+                  <textarea rows={1}
                     placeholder="Оставьте пустым, чтобы скрыть"
                     value={slide.data.eyebrow || ""}
                     onChange={(e) =>
@@ -2434,8 +2404,7 @@ export function SlideEditorPanel({
                 </div>
                 <div>
                   <label className="text-xs text-slate-300">Автор цитаты</label>
-                  <input
-                    type="text"
+                  <textarea rows={1}
                     value={slide.data.author}
                     onChange={(e) =>
                       onChangeSlide((s) =>
@@ -2462,8 +2431,7 @@ export function SlideEditorPanel({
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="text-xs text-slate-300">Должность / Роль</label>
-                  <input
-                    type="text"
+                  <textarea rows={1}
                     value={slide.data.role || ""}
                     onChange={(e) =>
                       onChangeSlide((s) =>
@@ -2475,8 +2443,7 @@ export function SlideEditorPanel({
                 </div>
                 <div>
                   <label className="text-xs text-slate-300">Компания / Команда</label>
-                  <input
-                    type="text"
+                  <textarea rows={1}
                     value={slide.data.company || ""}
                     onChange={(e) =>
                       onChangeSlide((s) =>
@@ -2512,8 +2479,7 @@ export function SlideEditorPanel({
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="text-xs text-slate-300">Заголовок</label>
-                  <input
-                    type="text"
+                  <textarea rows={1}
                     value={slide.data.headline}
                     onChange={(e) =>
                       onChangeSlide((s) =>
@@ -2525,8 +2491,7 @@ export function SlideEditorPanel({
                 </div>
                 <div>
                   <label className="text-xs text-slate-300">Подзаголовок</label>
-                  <input
-                    type="text"
+                  <textarea rows={1}
                     value={slide.data.subtitle || ""}
                     onChange={(e) =>
                       onChangeSlide((s) =>
@@ -2606,8 +2571,7 @@ export function SlideEditorPanel({
                       )}
                     </div>
                     <div className="grid grid-cols-2 gap-2">
-                      <input
-                        type="text"
+                      <textarea rows={1}
                         placeholder="Бейдж (Экран 01)"
                         value={item.tag || ""}
                         onChange={(e) =>
@@ -2620,8 +2584,7 @@ export function SlideEditorPanel({
                         }
                         className="rounded bg-white/5 border border-white/15 px-2 py-1 text-xs text-white"
                       />
-                      <input
-                        type="text"
+                      <textarea rows={1}
                         placeholder="Подпись"
                         value={item.caption || ""}
                         onChange={(e) =>
@@ -2678,8 +2641,7 @@ export function SlideEditorPanel({
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="text-xs text-slate-300">Заголовок</label>
-                  <input
-                    type="text"
+                  <textarea rows={1}
                     value={slide.data.headline}
                     onChange={(e) =>
                       onChangeSlide((s) =>
@@ -2691,8 +2653,7 @@ export function SlideEditorPanel({
                 </div>
                 <div>
                   <label className="text-xs text-slate-300">Подзаголовок</label>
-                  <input
-                    type="text"
+                  <textarea rows={1}
                     value={slide.data.subtitle || ""}
                     onChange={(e) =>
                       onChangeSlide((s) =>
@@ -2748,8 +2709,7 @@ export function SlideEditorPanel({
                 {slide.data.stages.map((st, idx) => (
                   <div key={idx} className="p-2.5 rounded-xl bg-white/5 border border-white/10 space-y-1.5">
                     <div className="grid grid-cols-12 gap-1.5 items-center">
-                      <input
-                        type="text"
+                      <textarea rows={1}
                         placeholder="Этап"
                         value={st.label}
                         onChange={(e) =>
@@ -2762,8 +2722,7 @@ export function SlideEditorPanel({
                         }
                         className="col-span-5 rounded bg-white/5 border border-white/15 px-2 py-1 text-xs text-white"
                       />
-                      <input
-                        type="text"
+                      <textarea rows={1}
                         placeholder="Значение"
                         value={st.value}
                         onChange={(e) =>
@@ -2807,8 +2766,7 @@ export function SlideEditorPanel({
                       </button>
                     </div>
                     <div className="grid grid-cols-2 gap-1.5">
-                      <input
-                        type="text"
+                      <textarea rows={1}
                         placeholder="Конверсия / бейдж"
                         value={st.conversion || ""}
                         onChange={(e) =>
@@ -2821,8 +2779,7 @@ export function SlideEditorPanel({
                         }
                         className="rounded bg-white/5 border border-white/15 px-2 py-1 text-[11px] text-white"
                       />
-                      <input
-                        type="text"
+                      <textarea rows={1}
                         placeholder="Пояснение"
                         value={st.note || ""}
                         onChange={(e) =>
@@ -2847,8 +2804,7 @@ export function SlideEditorPanel({
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="text-xs text-slate-300">Заголовок</label>
-                  <input
-                    type="text"
+                  <textarea rows={1}
                     value={slide.data.headline}
                     onChange={(e) =>
                       onChangeSlide((s) =>
@@ -2879,8 +2835,7 @@ export function SlideEditorPanel({
               </div>
               <div>
                 <label className="text-xs text-slate-300">Подзаголовок (опционально)</label>
-                <input
-                  type="text"
+                <textarea rows={1}
                   value={slide.data.subtitle || ""}
                   onChange={(e) =>
                     onChangeSlide((s) =>
@@ -2891,8 +2846,7 @@ export function SlideEditorPanel({
                 />
               </div>
               <div className="grid grid-cols-3 gap-2">
-                <input
-                  type="text"
+                <textarea rows={1}
                   placeholder="Ед. изм (тыс., %)"
                   value={slide.data.unit || ""}
                   onChange={(e) =>
@@ -2902,8 +2856,7 @@ export function SlideEditorPanel({
                   }
                   className="rounded-lg bg-white/5 border border-white/15 px-2.5 py-1.5 text-xs text-white"
                 />
-                <input
-                  type="text"
+                <textarea rows={1}
                   placeholder="Подпись ряда 1"
                   value={slide.data.primaryLabel || ""}
                   onChange={(e) =>
@@ -2913,8 +2866,7 @@ export function SlideEditorPanel({
                   }
                   className="rounded-lg bg-white/5 border border-white/15 px-2.5 py-1.5 text-xs text-white"
                 />
-                <input
-                  type="text"
+                <textarea rows={1}
                   placeholder="Подпись ряда 2 (План)"
                   value={slide.data.secondaryLabel || ""}
                   onChange={(e) =>
@@ -2953,8 +2905,7 @@ export function SlideEditorPanel({
               <div className="space-y-1.5 max-h-[210px] overflow-y-auto pr-1">
                 {slide.data.points.map((pt, idx) => (
                   <div key={idx} className="grid grid-cols-12 gap-1.5 items-center">
-                    <input
-                      type="text"
+                    <textarea rows={1}
                       placeholder="Метка"
                       value={pt.label}
                       onChange={(e) =>
@@ -2996,8 +2947,7 @@ export function SlideEditorPanel({
                       }
                       className="col-span-3 rounded bg-white/5 border border-white/15 px-2 py-1 text-xs text-slate-300"
                     />
-                    <input
-                      type="text"
+                    <textarea rows={1}
                       placeholder="Тег"
                       value={pt.tag ?? ""}
                       onChange={(e) =>
@@ -3028,8 +2978,7 @@ export function SlideEditorPanel({
               </div>
               <div>
                 <label className="text-xs text-slate-300">Вывод под графиком (callout)</label>
-                <input
-                  type="text"
+                <textarea rows={1}
                   value={slide.data.callout || ""}
                   onChange={(e) =>
                     onChangeSlide((s) =>
@@ -3047,8 +2996,7 @@ export function SlideEditorPanel({
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="text-xs text-slate-300">Заголовок</label>
-                  <input
-                    type="text"
+                  <textarea rows={1}
                     value={slide.data.headline}
                     onChange={(e) =>
                       onChangeSlide((s) =>
@@ -3060,8 +3008,7 @@ export function SlideEditorPanel({
                 </div>
                 <div>
                   <label className="text-xs text-slate-300">Подзаголовок</label>
-                  <input
-                    type="text"
+                  <textarea rows={1}
                     value={slide.data.subtitle || ""}
                     onChange={(e) =>
                       onChangeSlide((s) =>
@@ -3143,8 +3090,7 @@ export function SlideEditorPanel({
                       )}
                     </div>
                     <div className="grid grid-cols-4 gap-1.5">
-                      <input
-                        type="text"
+                      <textarea rows={1}
                         placeholder="Номер (01)"
                         value={col.badge || ""}
                         onChange={(e) =>
@@ -3157,8 +3103,7 @@ export function SlideEditorPanel({
                         }
                         className="rounded bg-white/5 border border-white/15 px-2 py-1 text-xs text-amber-300"
                       />
-                      <input
-                        type="text"
+                      <textarea rows={1}
                         placeholder="Заголовок"
                         value={col.title}
                         onChange={(e) =>
@@ -3171,8 +3116,7 @@ export function SlideEditorPanel({
                         }
                         className="rounded bg-white/5 border border-white/15 px-2 py-1 text-xs font-semibold text-white"
                       />
-                      <input
-                        type="text"
+                      <textarea rows={1}
                         placeholder="Цифра (99%)"
                         value={col.metric || ""}
                         onChange={(e) =>
@@ -3185,8 +3129,7 @@ export function SlideEditorPanel({
                         }
                         className="rounded bg-white/5 border border-white/15 px-2 py-1 text-xs font-bold text-amber-300"
                       />
-                      <input
-                        type="text"
+                      <textarea rows={1}
                         placeholder="Тег (опц.)"
                         value={col.accentTag || ""}
                         onChange={(e) =>
@@ -3200,23 +3143,8 @@ export function SlideEditorPanel({
                         className="rounded bg-white/5 border border-white/15 px-2 py-1 text-xs text-white"
                       />
                     </div>
-                    <textarea
-                      rows={3}
-                      placeholder="Тезисы (каждый с новой строки)"
-                      value={col.points.join("\n")}
-                      onChange={(e) =>
-                        onChangeSlide((s) => {
-                          if (s.layout !== "columns") return s;
-                          const columns = [...s.data.columns];
-                          columns[idx] = {
-                            ...columns[idx],
-                            points: e.target.value.split("\n")
-                          };
-                          return { ...s, data: { ...s.data, columns } };
-                        })
-                      }
-                      className="w-full rounded bg-white/5 border border-white/15 px-2 py-1 text-xs text-white"
-                    />
+                    <Theses values={col.points} change={points => onChangeSlide(s => s.layout === "columns"
+                      ? {...s, data:{...s.data, columns:s.data.columns.map((c,i) => i === idx ? {...c, points} : c)}} : s)}/>
                   </div>
                 ))}
               </div>
@@ -3423,8 +3351,7 @@ export function SlideEditorPanel({
                 <div className="grid grid-cols-12 gap-2 items-end">
                   <div className={picture ? "col-span-12" : "col-span-9"}>
                     <label className="text-xs text-slate-300">Название слайда</label>
-                    <input
-                      type="text"
+                    <textarea rows={1}
                       value={slide.data.headline || ""}
                       onChange={(e) => patchCanvas({ headline: e.target.value })}
                       className="w-full mt-1 rounded-lg bg-white/5 border border-white/15 px-2.5 py-1.5 text-xs text-white"
@@ -3887,27 +3814,8 @@ export function SlideEditorPanel({
                       </div>
                     )}
 
-                    {selectedEl.type === "table" && (selectedEl.cellStyles || selectedEl.chartColors || selectedEl.chartKind ? (
-                      <CanvasCells key={selectedEl.id} element={selectedEl} update={updateSelectedEl}/>
-                    ) : (
-                      <div>
-                        <label className="text-[11px] text-slate-300 block mb-1">
-                          Строки таблицы (разделитель ячеек: <code>|</code>)
-                        </label>
-                        <textarea
-                          rows={4}
-                          value={(selectedEl.rows ?? []).map((r) => r.join(" | ")).join("\n")}
-                          onChange={(e) =>
-                            updateSelectedEl({
-                              rows: e.target.value
-                                .split("\n")
-                                .map((line) => line.split("|").map((cell) => cell.trim()))
-                            })
-                          }
-                          className="w-full rounded bg-white/5 border border-white/15 px-2.5 py-1.5 text-xs font-mono text-white"
-                        />
-                      </div>
-                    ))}
+                    {selectedEl.type === "table" &&
+                      <CanvasCells key={selectedEl.id} element={selectedEl} update={updateSelectedEl}/>}
 
                     <div className="flex flex-wrap gap-1 pt-1 border-t border-white/10">
                       <span className="text-[10px] text-slate-400 mr-1 self-center">Выровнять:</span>

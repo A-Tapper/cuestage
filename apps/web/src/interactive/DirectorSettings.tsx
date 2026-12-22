@@ -50,8 +50,8 @@ export function DirectorSettings({deck,snapshot,safe,toggleSafe,headers}:Props) 
           <option value="aurora">Сияние</option><option value="starlight">Звёзды</option>
         </select>
       </label>
-      <label>Заголовок<input value={title} maxLength={120} placeholder={deck.title} onChange={event=>{setTitle(event.target.value); setMessage("");}}/></label>
-      <label>Подзаголовок<input value={subtitle} maxLength={140} onChange={event=>{setSubtitle(event.target.value); setMessage("");}}/></label>
+      <label>Заголовок<textarea rows={1} value={title} maxLength={120} placeholder={deck.title} onChange={event=>{setTitle(event.target.value); setMessage("");}}/></label>
+      <label>Подзаголовок<textarea rows={1} value={subtitle} maxLength={140} onChange={event=>{setSubtitle(event.target.value); setMessage("");}}/></label>
       <button className="dc-btn" disabled={busy} onClick={save}>{busy?"Сохраняем…":"Сохранить текст"}</button>
       {message && <p role="status">{message}</p>}
     </section>

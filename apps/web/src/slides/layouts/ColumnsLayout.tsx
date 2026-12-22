@@ -56,9 +56,9 @@ export function ColumnsLayout({ slide, product, stepIndex }: Props) {
             >
               <div className="space-y-3">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-mono font-bold st-accent-text">
-                    {col.badge?.trim() || `0${idx + 1}`}
-                  </span>
+                  {col.badge?.trim() && <span className="text-xs font-mono font-bold st-accent-text">
+                    {col.badge}
+                  </span>}
                   {col.accentTag?.trim() && (
                     <span className="st-pill px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider">
                       {col.accentTag}

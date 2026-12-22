@@ -71,9 +71,9 @@ export function HandoffChart({ data }: {data: ChartData}) {
   const series = secondary ? ["value", "secondaryValue"] as const : ["value"] as const;
   return <div className={"ho-chart ho-" + (line ? "line" : "bars") + (wide ? " ho-wide" : "")}>
     <div className="ho-graph ho-up">
-      {(primaryLabel || secondary || unit && unit !== "%") && <div className="ho-legend">
-        {(primaryLabel || secondary) && <span>{primaryLabel || "1"}</span>}
-        {secondary && <span>{secondaryLabel || "2"}</span>}
+      {(primaryLabel?.trim() || (secondary && secondaryLabel?.trim()) || unit && unit !== "%") && <div className="ho-legend">
+        {primaryLabel?.trim() && <span>{primaryLabel}</span>}
+        {secondary && secondaryLabel?.trim() && <span>{secondaryLabel}</span>}
         {unit && unit !== "%" && <b>{unit}</b>}
       </div>}
       {horizontal ? <div className="ho-rank" style={{paddingRight:size(digits * 24 + 28)}}>

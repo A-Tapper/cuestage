@@ -10,14 +10,7 @@ export function SummaryNextYearLayout({ slide, product }: Props) {
   const goals = slide.data.goals;
   const count = goals.length;
 
-  const badgeText =
-    slide.data.badge !== undefined
-      ? slide.data.badge
-      : slide.data.isFinale
-        ? "Горизонт 2027"
-        : product
-          ? `${product.code} · ${product.name} · Планы`
-          : "";
+  const badgeText = slide.data.badge ?? "";
 
   const gridClass =
     count <= 1

@@ -9,6 +9,7 @@ import {
 import { usesHandoff } from "../handoff/HandoffSlide";
 import { StyledMedia } from "../slides/layouts/StyledMedia";
 import { StageCurtain } from "./StageCurtain";
+import { titleAttributes } from "./slideText";
 import { pictureTone, slidePicture, stageAppearance } from "./stageAppearance";
 import { ActivityBackdrop } from "../interactive/LiveAppearance";
 
@@ -306,6 +307,7 @@ export function StageCanvas({
 
         {/* Main Slide Canvas */}
         <div
+          {...titleAttributes(slide?.titleStyle)}
           className={
             isFullBleed
               ? "relative z-10 flex-1 min-h-0 flex flex-col overflow-hidden"

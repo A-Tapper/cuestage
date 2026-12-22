@@ -35,11 +35,7 @@ export function Fields({
     return (
       <label className="le-field">
         <span>{label}</span>
-        {rows > 1 ? (
-          <textarea rows={rows} value={value} onChange={(e) => change(e.target.value)} />
-        ) : (
-          <input value={value} onChange={(e) => change(e.target.value)} />
-        )}
+        <textarea rows={rows} value={value} onChange={(e) => change(e.target.value)} />
       </label>
     );
   }
@@ -80,7 +76,7 @@ export function Fields({
             <ChartPaste apply={(points, unit) => update({ ...s, points, unit: unit || s.unit })} />
             {s.points.map((p, i) => (
               <div key={i}>
-                <input
+                <textarea rows={1}
                   aria-label={"Подпись " + (i + 1)}
                   value={p.label}
                   onChange={(e) =>
@@ -223,7 +219,7 @@ export function Fields({
                     onChange={() => update({ ...s, correct: i })}
                   />
                 )}
-                <input
+                <textarea rows={1}
                   aria-label={"Вариант " + (i + 1)}
                   value={v}
                   onChange={(e) =>
@@ -249,7 +245,7 @@ export function Fields({
           {s.correct !== null && (
             <div className="le-list">
               <span>Квиз (серия вопросов)</span>
-              <input
+              <textarea rows={1}
                 aria-label="Название квиза"
                 placeholder="Например: Большой квиз"
                 value={s.quizGroup ?? "Квиз"}

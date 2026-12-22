@@ -139,3 +139,4 @@
 }
 @keyframes aud-wait {to{opacity:.35;transform:scale(.75)}}
 @keyframes aud-confirm {from{opacity:.45;transform:translateY(4px)}}
+.audience :is(h1,h2,.aud-card,.aud-options button) {white-space:pre-line}

@@ -65,6 +65,8 @@
 
 /* Both previews fit the entire 16:9 slide above the question, regardless of its length. */
 .show-slide {display:contents}
+.show-question {white-space:pre-line}
+.show-question p {max-height:30cqh; overflow-y:auto; pointer-events:auto}
 :is(.show-window,.dc-screen):has(> .show-question) {
   container-type:size;
   display:grid;

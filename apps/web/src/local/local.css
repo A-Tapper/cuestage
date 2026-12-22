@@ -640,8 +640,8 @@ body:has(.le-dialog[open]) {overflow:hidden}
 }
 .le-studio-name {flex:auto; min-width:0}
 .le-studio-name a {font-size:16px; font-weight:700; color:#5935d7; margin-right:8px}
-.le-studio-name input {flex:auto; min-width:80px; width:18vw; max-width:360px; color:#211d31; font-size:15px; font-weight:500; padding:8px; text-overflow:ellipsis}
-.le-studio-name input:hover {background:#f7f6fb}
+.le-studio-name textarea {flex:auto; min-width:80px; width:18vw; max-width:360px; color:#211d31; font-size:15px; font-weight:500; padding:8px}
+.le-studio-name textarea:hover {background:#f7f6fb}
 .le-studio-name > span {color:#706a81; padding:0; font-size:12px; overflow-wrap:anywhere}
 .le-studio-name > .text-rose-300 {color:#973f32}
 .le-studio-name > button {color:#875507; cursor:pointer}
@@ -750,7 +750,7 @@ body:has(.le-dialog[open]) {overflow:hidden}
   .le-studio-name,.le-studio-actions {gap:6px; width:100%; flex-wrap:wrap}
   .le-studio-name a {margin-right:0}
   .le-studio-name > span:first-of-type {display:none}
-  .le-studio-name input {width:55vw; max-width:none}
+  .le-studio-name textarea {width:55vw; max-width:none}
   .le-studio-actions > button {flex:auto; padding-inline:7px; font-size:12px; gap:4px}
   .le-studio-actions > button:not(.le-studio-button):not(.le-studio-more-btn) svg {display:none}
   .le-studio-actions > button.le-broadcast {order:1}
@@ -1091,6 +1091,21 @@ body:has(.le-dialog[open]) {overflow:hidden}
 .cs-fields input[type=color] {width:40px;height:34px;background:white;padding:2px;border-radius:8px;border:1px solid #dedbe8;cursor:pointer}
 .cs-fields .cs-check {line-height:1.45;cursor:pointer;overflow-wrap:anywhere}
 .cs-fields .cs-picture {margin-top:0}
+.cs-font {font-size:12px;min-width:0;color:#433b65}
+.cs-font summary {cursor:pointer;font-weight:600;padding:5px 0}
+.cs-font-tools {display:grid;grid-template-columns:minmax(0,1fr) 86px;gap:8px;align-items:end;margin:5px 0}
+.cs-font-tools>select,.cs-font-tools>div {grid-column:1/-1}
+.cs-font-tools label {min-width:0;display:grid;gap:4px}
+.cs-font-tools :is(input,select) {border:1px solid #dedbe8;border-radius:8px;background:white;width:100%;padding:5px 7px}
+.cs-font-tools>div {display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.cs-font-tools button,.cs-font-tools input[type=color] {display:grid;place-items:center;min-height:31px;padding:5px 8px;border:1px solid #dfdbeb;border-radius:8px;background:white}
+.cs-font-tools input[type=color] {width:35px;padding:3px;cursor:pointer}
+.cs-font-tools button[aria-pressed=true] {color:#5532cf;background:#ede9ff;border-color:#967add}
+.cs-font-tools button:disabled {opacity:.55}
+.cs-card-head {display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.cs-card-head>strong {margin-right:auto;font-size:12px;color:#433b65}
+.cs-card-head>textarea {order:1;flex:1 1 43%;width:0}
+.cs-card-head>button {flex:none}
 .cs-transition {gap:8px}
 .cs-transition select {background:white;border:1px solid #dedbe8;min-width:0;color:#29233b}
 .cs-transition label {min-width:0}

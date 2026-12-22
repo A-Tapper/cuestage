@@ -335,8 +335,7 @@ export function SectionImportModal({
             <>
               <div>
                 <label className="text-[11px] text-slate-400">Название нового раздела</label>
-                <input
-                  type="text"
+                <textarea rows={1}
                   value={newSectionName}
                   onChange={(e) => setNewSectionName(e.target.value)}
                   placeholder="Например: Продукт Альфа"

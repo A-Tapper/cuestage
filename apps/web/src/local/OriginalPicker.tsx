@@ -214,10 +214,8 @@ function SlotText({label, value, numeric, title, change}: {
     change(next);
   }
   return <>
-    {numeric ? <input aria-label={label} type="text" inputMode="decimal" value={value}
-        onChange={event => edit(event.target.value)} />
-      : <textarea className="op-text" rows={Math.max(2, Math.min(6, Math.ceil(value.length / 36)))}
-          aria-label={label} value={value} onChange={event => edit(event.target.value)} />}
+    <textarea className="op-text" rows={numeric ? 1 : Math.max(2, Math.min(6, Math.ceil(value.length / 36)))}
+      aria-label={label} value={value} onChange={event => edit(event.target.value)} />
     {error && <p role="alert">{error}</p>}
   </>;
 }

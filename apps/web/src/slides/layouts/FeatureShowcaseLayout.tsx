@@ -83,12 +83,12 @@ export function FeatureShowcaseLayout({ slide, product, stepIndex }: Props) {
                 <span className="w-2.5 h-2.5 rounded-full st-track" />
                 <span className="w-2.5 h-2.5 rounded-full st-track" />
               </div>
-              <div className="text-xs st-muted font-mono">
-                {slide.data.mockupTitle || "product.internal"}
-              </div>
-              <span className="text-[11px] font-semibold st-accent-text">
-                {slide.data.mockupVersion || "2026"}
-              </span>
+              {slide.data.mockupTitle?.trim() && <div className="text-xs st-muted font-mono">
+                {slide.data.mockupTitle}
+              </div>}
+              {slide.data.mockupVersion?.trim() && <span className="text-[11px] font-semibold st-accent-text">
+                {slide.data.mockupVersion}
+              </span>}
             </div>
 
             <div className="p-5 space-y-4">

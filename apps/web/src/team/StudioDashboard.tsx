@@ -528,8 +528,7 @@ export function StudioDashboard(props: Props) {
           ) : (
             <label>
               Название
-              <input
-                type="text"
+              <textarea rows={1}
                 value={title}
                 placeholder={(request && labels[request.kind]) || ""}
                 onChange={(e) => setTitle(e.target.value)}

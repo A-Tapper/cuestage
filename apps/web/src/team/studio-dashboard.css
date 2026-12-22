@@ -61,7 +61,7 @@
 .studio-home form .sd-title {display:grid; grid-template-columns:1fr 40px}
 .studio-home form .sd-title button {padding:0; min-height:40px}
 .studio-home form .sd-thumb {margin:0}
-.studio-home form input[type=text] {display:block; width:100%; height:48px; border:1px solid #dcd8e7; border-radius:12px; padding:0 14px; margin-top:8px}
+.studio-home form textarea {display:block; width:100%; min-height:48px; border:1px solid #dcd8e7; border-radius:12px; padding:12px 14px; margin-top:8px}
 .studio-home dialog:has(.sd-starters) {width:min(664px,94%)}
 .sd-starters {min-width:0; padding:0; margin:0; border:0}
 .sd-starters legend {padding:0; margin-bottom:10px}

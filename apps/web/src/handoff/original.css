@@ -10,6 +10,7 @@
 }
 .ho-master [data-step] {transition:opacity .35s,transform .35s,filter .35s}
 .ho-master img[hidden] {display:none!important}
+.ho-master [data-field][hidden] {display:none!important}
 @media(prefers-reduced-motion:reduce){
   .ho-frame .ho-master * {animation:none!important;transition:none!important}
 }

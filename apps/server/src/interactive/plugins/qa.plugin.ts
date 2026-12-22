@@ -48,7 +48,7 @@ export class QaPlugin implements ServerInteractivePlugin<QaQuestion[]> {
   }
 
   submit(payload: { productId: string | null; author: string; text: string; audienceId: string }): { ok: true } | { ok: false; message: string } {
-    const cleanText = payload.text.replace(/\s+/g, " ").trim().slice(0, 280);
+    const cleanText = payload.text.replace(/\r\n?/g, "\n").trim().slice(0, 280);
     if (cleanText.length < 3) {
       return { ok: false, message: "Вопрос слишком короткий" };
     }

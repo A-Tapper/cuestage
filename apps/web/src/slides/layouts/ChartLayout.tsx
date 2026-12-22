@@ -1,4 +1,5 @@
 import type { Product, Slide } from "@annual/shared";
+import { SvgLines } from "./SvgLines";
 
 interface Props {
   slide: Extract<Slide, { layout: "chart" }>;
@@ -190,8 +191,7 @@ export function ChartLayout({ slide, product }: Props) {
                           fontSize="16"
                           fontWeight="800"
                         >
-                          {c.pt.value}
-                          {unit ? ` ${unit}` : ""}
+                          <SvgLines x={c.x} fromBottom text={String(c.pt.value) + (unit ? " " + unit : "")}/>
                         </text>
                         <text
                           x={c.x}
@@ -201,7 +201,7 @@ export function ChartLayout({ slide, product }: Props) {
                           fontSize="15"
                           fontWeight="700"
                         >
-                          {c.pt.label}
+                          <SvgLines x={c.x} text={c.pt.label}/>
                         </text>
                       </g>
                     ))}

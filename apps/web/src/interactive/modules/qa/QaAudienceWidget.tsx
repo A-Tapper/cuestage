@@ -22,7 +22,7 @@ export function QaAudienceWidget({ questions, products, currentProductId, draft,
   const submit = useSubmission();
   const upvote = useSubmission();
   const visible = questions.filter(q => !q.hidden);
-  const cleaned = text.replace(/\s+/g, " ").trim();
+  const cleaned = text.trim();
   return <>
     <form className="aud-card aud-form" onSubmit={e => {
       e.preventDefault();

@@ -51,7 +51,19 @@ export interface AnchorData {
   subtext?: string;
 }
 
+export interface SlideTextStyle {
+  family?: "T-Sans" | "Arial" | "Georgia" | "Times New Roman" | "Verdana" | "Courier New";
+  size?: number;
+  bold?: boolean;
+  italic?: boolean;
+  underline?: boolean;
+  color?: string;
+}
+
+export type CardTextStyles = Partial<Record<"title" | "detail" | "value" | "tag", SlideTextStyle>>;
+
 export interface BentoItem {
+  textStyles?: CardTextStyles;
   tag?: string;
   title: string;
   value?: string;
@@ -107,6 +119,8 @@ export interface VideoPlaybackOptions {
 }
 
 export interface ChapterDividerData {
+  /** Omit to follow the section name. An empty string explicitly hides the title. */
+  headline?: string;
   milestone: string;
   statusLabel?: string;
   imageUrl?: string;
@@ -127,6 +141,7 @@ export interface HeroOverviewData {
 }
 
 export interface KpiMetricItem {
+  textStyles?: CardTextStyles;
   value: string;
   label: string;
   delta: string;
@@ -495,6 +510,7 @@ export interface BaseSlide<L extends SlideLayout, D> {
   /** Non-destructive override. Canvas and imported PPTX assets stay in data. */
   backgroundImage?: SlideBackgroundImage;
   transitionMs?: number;
+  titleStyle?: SlideTextStyle;
   speakerNotes: string;
   durationSec?: number;
   data: D;

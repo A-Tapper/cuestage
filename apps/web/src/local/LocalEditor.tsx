@@ -576,7 +576,7 @@ export default function LocalEditor() {
             }}
           />
         </div>
-        <input
+        <textarea rows={1}
           className="le-name"
           aria-label="Название презентации"
           value={project.title}

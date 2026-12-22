@@ -112,7 +112,7 @@
 .dc-toggle[aria-checked=true] span:before {margin-left:auto}
 .dc-settings section {display:grid; gap:12px}
 .dc-settings label {display:grid; gap:5px}
-.dc-settings input,.dc-settings select,.dc-dialog input {border:1px solid #d9d5e4; background:white; padding:10px 12px; border-radius:11px; font-size:15px; color:var(--ink); width:100%; min-width:0; font-weight:400}
+.dc-settings textarea,.dc-settings select,.dc-dialog input {border:1px solid #d9d5e4; background:white; padding:10px 12px; border-radius:11px; font-size:15px; color:var(--ink); width:100%; min-width:0; font-weight:400}
 .dc-dialog {margin:auto; width:min(440px,94vw); border-radius:23px; color:var(--ink); background:white; border:0}
 .dc-dialog::backdrop {background:#17132769}
 .dc-dialog>section {display:grid; gap:16px; padding:24px}

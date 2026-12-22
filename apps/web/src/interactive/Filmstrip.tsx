@@ -5,7 +5,10 @@ import { StageCanvas } from "../design-system/StageCanvas";
 import { SlideRenderer } from "../slides/SlideRenderer";
 
 export function slideTitle(slide: Slide, deck:PublicPresentationConfig) {
-  if (slide.layout === "chapter") return slide.data.milestone || "Заставка главы";
+  if (slide.layout === "chapter") {
+    const title = slide.data.headline ?? deck.products.find(p => p.id === slide.productId)?.name;
+    return title || slide.data.milestone || "Заставка главы";
+  }
   if (slide.layout === "quote") return slide.data.quote;
   if (slide.layout === "interactive") {
     if (slide.data.interactiveType === "quiz-results") {

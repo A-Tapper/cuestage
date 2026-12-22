@@ -13,7 +13,7 @@
 .ts-page main :is(button,a,summary) {cursor:pointer}
 .ts-page main button:disabled {opacity:.55; cursor:default}
 .ts-page main :focus-visible {outline:3px solid #a492ff; outline-offset:3px}
-.ts-page main :is(input,select) {width:100%; min-width:0; border:1px solid #dddbe6; padding:12px 14px; border-radius:12px; color:#211d31; background:white; min-height:48px; font-size:16px; font-weight:400}
+.ts-page main :is(input,select,textarea) {width:100%; min-width:0; border:1px solid #dddbe6; padding:12px 14px; border-radius:12px; color:#211d31; background:white; min-height:48px; font-size:16px; font-weight:400}
 .ts-heading,.ts-row,.ts-person,.ts-key,.ts-user-actions,.ts-switch {display:flex; align-items:center; gap:14px}
 .ts-heading {justify-content:space-between}
 .ts-row {flex-wrap:wrap}
@@ -61,7 +61,7 @@
 .ts-modal {margin:auto; width:min(460px,92vw); border:0; padding:28px; border-radius:22px; box-shadow:0 16px 90px #190d4036; color:#211d31; background:#fff}
 .ts-modal::backdrop {background:#20163866; backdrop-filter:blur(3px)}
 .ts-modal label {display:block; font-size:15px; font-weight:500; margin:18px 0 0}
-.ts-modal label :is(input,select) {margin-top:7px}
+.ts-modal label :is(input,select,textarea) {margin-top:7px}
 .ts-modal #ts-login-hint {font-size:13px}
 .ts-modal .ts-btn {width:100%; margin-top:22px}
 .ts-modal > .ts-text {width:100%; margin-top:8px}

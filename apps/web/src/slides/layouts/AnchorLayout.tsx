@@ -14,9 +14,9 @@ export function AnchorLayout({ slide }: Props) {
           </div>
         )}
 
-        <div className="st-chapter-num tabular text-[132px] leading-[0.95] tracking-tight">
+        {slide.data.bigValue?.trim() && <div className="st-chapter-num tabular text-[132px] leading-[0.95] tracking-tight">
           {slide.data.bigValue}
-        </div>
+        </div>}
 
         <h2 className="text-[48px] font-black tracking-tight leading-[1.08] st-text whitespace-pre-line">
           {slide.data.headline}

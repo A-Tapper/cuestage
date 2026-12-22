@@ -98,7 +98,30 @@
 }
 
 /* ---------------- THEME-AWARE STAGE SURFACES (DARK & LIGHT POLARITIES) ---------------- */
+/* Keep short labels compact, growing vertically as the author types. */
+textarea[rows="1"] {
+  field-sizing: content;
+  min-width: 0;
+  max-height: 10lh;
+  resize: vertical;
+  line-height: 1.4;
+  vertical-align: top;
+}
+:is(.le-studio-name, .le-head) textarea[rows="1"] {max-height: 4lh}
+@supports (field-sizing:content) {
+  textarea[rows="1"] {resize:none}
+}
+
+[data-title-style~="fontFamily"] :is(h2,blockquote) {font-family:var(--title-fontFamily)!important}
+[data-title-style~="fontSize"] :is(h2,blockquote) {font-size:var(--title-fontSize)!important}
+[data-title-style~="fontWeight"] :is(h2,blockquote) {font-weight:var(--title-fontWeight)!important}
+[data-title-style~="fontStyle"] :is(h2,blockquote) {font-style:var(--title-fontStyle)!important}
+[data-title-style~="textDecoration"] :is(h2,blockquote) {text-decoration:var(--title-textDecoration)!important}
+[data-title-style~="color"] :is(h2,blockquote,h2 .ho-word) {color:var(--title-color)!important}
+.stage-surface-root :is(h2,h3,p,blockquote,.st-pill):empty {display:none}
+.stage-surface-root .truncate {white-space:pre}
 .stage-surface-root {
+  white-space: pre-line;
   /* Switch the palette with the slide. Interpolating it exposes the previous
      slide's underlying theme, even when a full-screen layout covered it. */
   background-color: var(--st-bg);

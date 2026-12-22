@@ -71,7 +71,7 @@
 /* J05, B12 and Big Bets big-number. */
 .ho-metric-copy {gap:1.25cqw}
 .ho-metric-copy > * {flex:none}
-.ho-value {white-space:nowrap; color:var(--accent); line-height:.85; font-weight:700; letter-spacing:-.06em; font-variant-numeric:tabular-nums}
+.ho-value {white-space:pre; color:var(--accent); line-height:.85; font-weight:700; letter-spacing:-.06em; font-variant-numeric:tabular-nums}
 .ho-juicy .ho-metric {
   background:white radial-gradient(rgb(88 72 195 / .12) calc(2 * var(--u)),transparent calc(2 * var(--u))) 0 0 / 1.5625cqw 1.5625cqw;
 }
