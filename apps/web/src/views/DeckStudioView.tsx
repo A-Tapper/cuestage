@@ -1,4 +1,7 @@
 import { sectionOrdinal } from "../handoff/HandoffParts";
+import { readPosition, useStudioSession } from "./studioSession";
+import { mergeStudio } from "./studioMerge";
+import { useStudioSync } from "./useStudioSync";
 import { previewActivities, previewPhases, type PreviewPhase } from "../interactive/preview";
 import { slideTitle } from "../interactive/Filmstrip";
 import { ImageUploader } from "../components/ImageUploader";
@@ -34,15 +37,12 @@ import {
   type BroadcastInfo,
   type CanvasElement,
   type DeckSummary,
-  type PollConfig,
   type PresentationSnapshot,
   type Product,
   type PublicPresentationConfig,
-  type QuizConfig,
   type Slide,
   type SlideLayout,
   type StudioDeckPayload,
-  type StudioSavePayload,
   type StudioStructureOp,
   type ThemeId
 } from "@annual/shared";
@@ -77,7 +77,6 @@ import {
   Plus,
   Radio,
   Redo2,
-  RefreshCw,
   Save,
   Search,
   Settings2,
@@ -162,7 +161,6 @@ export function DeckStudioView() {
   const [shareTargetDeck, setShareTargetDeck] = useState<DeckSummary | null>(null);
   const importJsonRef = useRef<HTMLInputElement>(null);
 
-  // Active editor state (async collaboration, manual save & smart merge)
   const [draft, setOrderedDraft] = useState<PublicPresentationConfig | null>(null);
   const setDraft = useCallback((update: SetStateAction<PublicPresentationConfig | null>) => {
     setOrderedDraft(prev => {
@@ -210,29 +208,11 @@ export function DeckStudioView() {
   const [showHistory, setShowHistory] = useState(false);
   const [rehearsing, setRehearsing] = useState(false);
   const [rehearsalStep, setRehearsalStep] = useState(0);
-  const [autosaveEnabled, setAutosaveEnabled] = useState(() => {
-    try { return localStorage.getItem("cuestage_autosave") === "1"; } catch { return false; }
-  });
-
-
-  const [loadedVersion, setLoadedVersion] = useState<number>(1);
-  const [remoteVersion, setRemoteVersion] = useState<number>(1);
-  const [dirtySlideIds, setDirtySlideIds] = useState<Set<string>>(() => new Set());
-  const [deletedSlideIds, setDeletedSlideIds] = useState<Set<string>>(() => new Set());
-  const [dirtyProductIds, setDirtyProductIds] = useState<Set<string>>(() => new Set());
-  const [deletedProductIds, setDeletedProductIds] = useState<Set<string>>(() => new Set());
-  const [metaDirty, setMetaDirty] = useState(false);
-  const [structureDirty, setStructureDirty] = useState(false);
-  const [interactiveDirty, setInteractiveDirty] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const savingRef = useRef(false);
   const [broadcastModalTarget, setBroadcastModalTarget] = useState<{ id: string; title: string } | null>(null);
   const [editorBroadcastInfo, setEditorBroadcastInfo] = useState<BroadcastInfo | null>(null);
   const [styleOpenReq, setStyleOpenReq] = useState<{ scope: "one" | "section" | "all"; productId?: string | null; nonce: number } | null>(null);
 
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [saveConflict, setSaveConflict] = useState(false);
 
   const [dragSlideId, setDragSlideId] = useState<string | null>(null);
   const [dropTargetKey, setDropTargetKey] = useState<string | null>(null);
@@ -243,17 +223,39 @@ export function DeckStudioView() {
     lastGroupKey: string;
     lastAt: number;
   }>({ past: [], future: [], lastGroupKey: "", lastAt: 0 });
-  const savedBaselineRef = useRef<PublicPresentationConfig | null>(null);
   const draftRef = useRef<PublicPresentationConfig | null>(null);
   const selectedSlideIdRef = useRef<string | null>(null);
   draftRef.current = draft;
   selectedSlideIdRef.current = selectedSlideId;
 
-  const resetHistory = useCallback((baseline: PublicPresentationConfig | null) => {
+  const applyStudioUpdate = useCallback((next: PublicPresentationConfig, meta: DeckSummary,
+    ancestor?: PublicPresentationConfig, remote?: PublicPresentationConfig) => {
+    const current = draftRef.current;
+    const id = selectedSlideIdRef.current;
+    if (ancestor && remote) {
+      // Ctrl+Z must only undo the local editor's work.
+      const history = historyRef.current;
+      for (const entry of [...history.past, ...history.future]) {
+        entry.draft = mergeStudio(ancestor, entry.draft, remote, true).deck;
+      }
+    }
+    if (!next.slides.some(s => s.id === id)) {
+      const index = current?.slides.findIndex(s => s.id === id) ?? 0;
+      setSelectedSlideId(next.slides[Math.min(Math.max(0, index), next.slides.length - 1)]?.id ?? null);
+    }
+    document.title = next.title + " · Studio";
+    setDraft(next);
+    setDeckMeta(meta);
+  }, [setDraft]);
+
+  const sync = useStudioSync({ deckId, login: userLogin, draft, draftRef, apply: applyStudioUpdate,
+    paused: deckLoading || showHistory || !!packageFile });
+  const { dirty: hasUnsavedChanges, version: loadedVersion, saving, save: saveStudioChanges, reset } = sync;
+  const resetHistory = useCallback((baseline: PublicPresentationConfig | null, version?: number) => {
     historyRef.current = { past: [], future: [], lastGroupKey: "", lastAt: 0 };
-    savedBaselineRef.current = baseline ? structuredClone(baseline) : null;
-    setHistoryVersion((v) => v + 1);
-  }, []);
+    reset(baseline, version);
+    setHistoryVersion(v => v + 1);
+  }, [reset]);
 
   const pushHistory = useCallback((groupKey?: string) => {
     const cur = draftRef.current;
@@ -270,38 +272,6 @@ export function DeckStudioView() {
     h.lastAt = groupKey ? now : 0;
     setHistoryVersion((v) => v + 1);
   }, []);
-
-  const clearDirtyState = useCallback(() => {
-    setDirtySlideIds(new Set());
-    setDeletedSlideIds(new Set());
-    setDirtyProductIds(new Set());
-    setDeletedProductIds(new Set());
-    setMetaDirty(false);
-    setStructureDirty(false);
-    setInteractiveDirty(false);
-  }, []);
-
-  const hasUnsavedChanges = useMemo(
-    () =>
-      dirtySlideIds.size > 0 ||
-      deletedSlideIds.size > 0 ||
-      dirtyProductIds.size > 0 ||
-      deletedProductIds.size > 0 ||
-      metaDirty ||
-      structureDirty ||
-      interactiveDirty,
-    [
-      dirtySlideIds,
-      deletedSlideIds,
-      dirtyProductIds,
-      deletedProductIds,
-      metaDirty,
-      structureDirty,
-      interactiveDirty
-    ]
-  );
-
-  const hasRemoteUpdates = Boolean(deckId && remoteVersion > loadedVersion);
 
   const authHeaders = useMemo<Record<string, string>>(() => {
     const h: Record<string, string> = {};
@@ -380,18 +350,12 @@ export function DeckStudioView() {
         document.title=payload.deck.title+" · Studio";
         setDraft(payload.deck);
         setDeckMeta(payload.meta);
-        setLoadedVersion(payload.version || 1);
-        setRemoteVersion(payload.version || 1);
-        clearDirtyState();
-        resetHistory(payload.deck);
-        setErrorMsg(null);
-        setSaveConflict(false);
-        setSelectedSlideId((prev) => {
-          if (preserveSelection && prev && payload.deck.slides.some((s) => s.id === prev)) {
-            return prev;
-          }
-          return payload.deck.slides[0]?.id ?? null;
-        });
+        resetHistory(payload.deck, payload.version);
+        const position = readPosition(userLogin, deckId, payload.deck);
+        if (!preserveSelection) setCollapsedGroups(position.collapsed);
+        setSelectedSlideId(prev => preserveSelection && prev && payload.deck.slides.some(s => s.id === prev)
+          ? prev : position.slideId);
+
         setSelectedCanvasElementId(null);
         setPreviewStep(0);
       } catch (err) {
@@ -401,7 +365,7 @@ export function DeckStudioView() {
         if(request===latestDeck.current)setDeckLoading(false);
       }
     },
-    [userLogin, deckId, clearDirtyState]
+    [userLogin, deckId, resetHistory, setDraft]
   );
 
   useEffect(() => {
@@ -419,7 +383,6 @@ export function DeckStudioView() {
       setDeckMeta(null);
       setDeckError(null);
       setEditorBroadcastInfo(null);
-      clearDirtyState();
       resetHistory(null);
       return;
     }
@@ -427,7 +390,6 @@ export function DeckStudioView() {
     setShareTargetDeck(null);
     setEditorBroadcastInfo(null);
     setDraft(null);
-    clearDirtyState();
     resetHistory(null);
     let alive=true;
     void loadStudioDeck(false);
@@ -441,103 +403,12 @@ export function DeckStudioView() {
       })
       .catch(() => undefined);
     return ()=>{alive=false; latestDeck.current++};
-  }, [userLogin, deckId, loadStudioDeck, clearDirtyState]);
-
-  // Passive version poll every 20s to notify about colleague saves without disrupting work
-  useEffect(() => {
-    if (!userLogin || !deckId || deckError) return;
-    const timer = window.setInterval(async () => {
-      try {
-        const res = await fetch(`/api/studio/decks/${encodeURIComponent(deckId)}/version`, {
-          headers: { "x-user-login": userLogin }
-        });
-        if (res.ok) {
-          const json = (await res.json()) as { version?: number };
-          if (typeof json.version === "number") {
-            setRemoteVersion(json.version);
-          }
-        }
-      } catch {
-        // ignore transient errors
-      }
-    }, 20_000);
-    return () => window.clearInterval(timer);
-  }, [userLogin, deckId, deckError]);
-
-  const saveStudioChanges = useCallback(async (): Promise<boolean> => {
-    if (!deckId || !draft || !userLogin) return false;
-    if (!hasUnsavedChanges) return true;
-    if (savingRef.current) return false;
-    savingRef.current = true;
-    setSaving(true);
-    setErrorMsg(null);
-    setSaveConflict(false);
-    try {
-      const payload: StudioSavePayload = {
-        baseVersion: loadedVersion,
-        // Undo can restore an older draft with no field. Send an explicit reset.
-        deck: { ...draft, transitionMs: draft.transitionMs ?? "auto" },
-        dirtySlideIds: Array.from(dirtySlideIds),
-        deletedSlideIds: Array.from(deletedSlideIds),
-        dirtyProductIds: Array.from(dirtyProductIds),
-        deletedProductIds: Array.from(deletedProductIds),
-        metaDirty,
-        structureDirty,
-        interactiveDirty
-      };
-      const res = await fetch(`/api/studio/decks/${encodeURIComponent(deckId)}/save`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "x-user-login": userLogin },
-        body: JSON.stringify(payload)
-      });
-      const json = (await res.json()) as StudioDeckPayload & {
-        ok?: boolean;
-        mergedWithRemote?: boolean;
-        error?: string;
-      };
-      if (!res.ok || !json.deck) {
-        if (res.status === 409) setSaveConflict(true);
-        setErrorMsg(json.error || "Не удалось сохранить изменения");
-        return false;
-      }
-      setDraft(json.deck);
-      setDeckMeta(json.meta);
-      setLoadedVersion(json.version || loadedVersion + 1);
-      setRemoteVersion(json.version || loadedVersion + 1);
-      clearDirtyState();
-      savedBaselineRef.current = structuredClone(json.deck);
-      flashStatus(
-        json.mergedWithRemote ? "Сохранено (объединено с правками коллег)" : "Изменения сохранены"
-      );
-      return true;
-    } catch {
-      setErrorMsg("Ошибка сети при сохранении презентации");
-      return false;
-    } finally {
-      savingRef.current = false;
-      setSaving(false);
-    }
-  }, [
-    deckId,
-    draft,
-    userLogin,
-    hasUnsavedChanges,
-    loadedVersion,
-    dirtySlideIds,
-    deletedSlideIds,
-    dirtyProductIds,
-    deletedProductIds,
-    metaDirty,
-    structureDirty,
-    interactiveDirty,
-    clearDirtyState,
-    flashStatus
-  ]);
+  }, [userLogin, deckId, loadStudioDeck, resetHistory, setDraft]);
 
   const applyHistory = useCallback(
     (direction: "undo" | "redo") => {
       const cur = draftRef.current;
-      if (!cur || saving) return;
+      if (!cur) return;
       const h = historyRef.current;
       const src = direction === "undo" ? h.past : h.future;
       const dst = direction === "undo" ? h.future : h.past;
@@ -555,23 +426,9 @@ export function DeckStudioView() {
           : restored.slides[0]?.id ?? null
       );
 
-      const base = savedBaselineRef.current;
-      const restoredSlideIds = new Set(restored.slides.map((s) => s.id));
-      const restoredProductIds = new Set(restored.products.map((p) => p.id));
-      setDirtySlideIds(restoredSlideIds);
-      setDirtyProductIds(restoredProductIds);
-      setDeletedSlideIds(
-        base ? new Set(base.slides.filter((s) => !restoredSlideIds.has(s.id)).map((s) => s.id)) : new Set()
-      );
-      setDeletedProductIds(
-        base ? new Set(base.products.filter((p) => !restoredProductIds.has(p.id)).map((p) => p.id)) : new Set()
-      );
-      setMetaDirty(true);
-      setStructureDirty(true);
-      setInteractiveDirty(true);
       setHistoryVersion((v) => v + 1);
     },
-    [saving]
+    [setDraft]
   );
 
   // Ctrl+S / Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y / Ctrl+D shortcuts
@@ -659,14 +516,6 @@ export function DeckStudioView() {
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
   }, [deckId, hasUnsavedChanges]);
 
-  // Optional debounced autosave (4s)
-  useEffect(() => {
-    if (!autosaveEnabled || !deckId || !hasUnsavedChanges || saving || saveConflict || showHistory || packageFile) return;
-    const t = window.setTimeout(() => {
-      void saveStudioChanges();
-    }, 4000);
-    return () => window.clearTimeout(t);
-  }, [autosaveEnabled, deckId, hasUnsavedChanges, saving, saveConflict, draft, saveStudioChanges, showHistory, packageFile]);
 
   // Fullscreen rehearsal keyboard controls
   useEffect(() => {
@@ -707,6 +556,8 @@ export function DeckStudioView() {
   }, [draft, selectedSlideId]);
 
   const selectedSlide = draft?.slides[selectedSlideIdx];
+  const { peers: otherCollaborators, connected } = useStudioSession(userLogin,
+    draft?.id === deckId ? deckId : undefined, selectedSlide?.id ?? null, selectedSlideIdx, collapsedGroups, sync.announce);
 
   useEffect(() => {
     setPreviewStep(0);
@@ -765,43 +616,11 @@ export function DeckStudioView() {
     navigate("/studio");
   };
 
-  // Mark local draft changes for asynchronous explicit Save
-  const queueSlidePatch = (slide: Slide) => {
-    setDirtySlideIds((prev) => {
-      if (prev.has(slide.id)) return prev;
-      const next = new Set(prev);
-      next.add(slide.id);
-      return next;
-    });
-  };
-
-  const queueProductPatch = (product: Product) => {
-    setDirtyProductIds((prev) => {
-      if (prev.has(product.id)) return prev;
-      const next = new Set(prev);
-      next.add(product.id);
-      return next;
-    });
-  };
-
-  const queueMetaPatch = (
-    _patch: Partial<
-      Pick<PublicPresentationConfig, "title" | "subtitle" | "year" | "bgStyle" | "zoomCleanMode" | "transitionMs" | "curtain">
-    >
-  ) => {
-    setMetaDirty(true);
-  };
-
-  const queueInteractivePatch = (_kind: "poll" | "quiz", _id: string, _config: PollConfig | QuizConfig) => {
-    setInteractiveDirty(true);
-  };
-
   const emitStructureOp = (op: StudioStructureOp) => {
     if (!draft) return;
     if (op.type === "deleteProduct" && !window.confirm("Удалить раздел? Его слайды останутся среди общих.")) return;
     if (op.type === "deleteSlide" && !window.confirm("Удалить слайд из презентации?")) return;
     pushHistory();
-    setStructureDirty(true);
 
     setDraft((prev) => {
       if (!prev) return prev;
@@ -809,7 +628,6 @@ export function DeckStudioView() {
       const products = [...prev.products];
       const renumber = (list: Product[]) => list.map((product, i) => {
         if (product.index === i + 1) return product;
-        setDirtyProductIds(ids => new Set(ids).add(product.id));
         const autoCode = String(product.index).padStart(2, "0");
         return { ...product, index: i + 1, code: product.code === autoCode ? String(i + 1).padStart(2, "0") : product.code };
       });
@@ -829,27 +647,17 @@ export function DeckStudioView() {
         } else {
           slides.push(op.slide);
         }
-        setDirtySlideIds((d) => new Set(d).add(op.slide.id));
-        if (op.newPoll || op.newQuiz) setInteractiveDirty(true);
       } else if (op.type === "duplicateSlide") {
         const idx = slides.findIndex((s) => s.id === op.slideId);
         if (idx >= 0) {
           const copy = duplicateSlide(prev, slides[idx], op.newSlideId);
-          if (copy.polls !== polls || copy.quizzes !== quizzes) setInteractiveDirty(true);
           polls = copy.polls;
           quizzes = copy.quizzes;
           slides.splice(idx + 1, 0, copy.slide);
-          setDirtySlideIds((d) => new Set(d).add(op.newSlideId));
         }
       } else if (op.type === "deleteSlide") {
         if (slides.length <= 1) return prev;
         const nextSlides = slides.filter((s) => s.id !== op.slideId);
-        setDeletedSlideIds((d) => new Set(d).add(op.slideId));
-        setDirtySlideIds((d) => {
-          const n = new Set(d);
-          n.delete(op.slideId);
-          return n;
-        });
         const idx = slides.findIndex(s => s.id === op.slideId);
         setSelectedSlideId((cur) => cur === op.slideId
           ? nextSlides[Math.min(idx, nextSlides.length - 1)]?.id ?? null : cur);
@@ -865,13 +673,10 @@ export function DeckStudioView() {
         const idx = slides.findIndex((s) => s.id === op.slideId);
         if (idx >= 0) {
           slides[idx] = { ...slides[idx], productId: op.productId };
-          setDirtySlideIds((d) => new Set(d).add(op.slideId));
         }
       } else if (op.type === "addProduct") {
         products.push(op.product);
         slides.push(op.initialSlide);
-        setDirtyProductIds((d) => new Set(d).add(op.product.id));
-        setDirtySlideIds((d) => new Set(d).add(op.initialSlide.id));
       } else if (op.type === "moveProduct") {
         const idx = products.findIndex((p) => p.id === op.productId);
         const nextIdx = idx + op.direction;
@@ -884,18 +689,15 @@ export function DeckStudioView() {
         const nextProducts = products.filter((p) => p.id !== op.productId);
         const updatedSlides = slides.map((s) => {
           if (s.productId === op.productId) {
-            setDirtySlideIds((d) => new Set(d).add(s.id));
             return { ...s, productId: null };
           }
           return s;
         });
-        setDeletedProductIds((d) => new Set(d).add(op.productId));
         return { ...prev, products: renumber(nextProducts), slides: updatedSlides };
       } else if (op.type === "importSlides") {
         let targetProductId = op.productId;
         if (op.newProduct) {
           products.push(op.newProduct);
-          setDirtyProductIds((d) => new Set(d).add(op.newProduct!.id));
           targetProductId = op.newProduct.id;
         }
         const pollIdMap = new Map<string, string>();
@@ -904,7 +706,6 @@ export function DeckStudioView() {
           const nextId = polls[oldId] ? `poll-${Math.random().toString(36).slice(2, 9)}` : oldId;
           pollIdMap.set(oldId, nextId);
           polls = { ...polls, [nextId]: { ...pollCfg, id: nextId, productId: targetProductId } };
-          setInteractiveDirty(true);
         }
         const quizIdMap = new Map<string, string>();
         for (const [oldId, quizCfg] of Object.entries(op.quizzes ?? {})) {
@@ -912,7 +713,6 @@ export function DeckStudioView() {
           const nextId = quizzes[oldId] ? `quiz-${Math.random().toString(36).slice(2, 9)}` : oldId;
           quizIdMap.set(oldId, nextId);
           quizzes = { ...quizzes, [nextId]: { ...quizCfg, id: nextId, productId: targetProductId } };
-          setInteractiveDirty(true);
         }
         const existingIds = new Set(slides.map((s) => s.id));
         const stamped = op.slides.map((raw) => {
@@ -932,11 +732,6 @@ export function DeckStudioView() {
         });
 
         slides.push(...stamped);
-        setDirtySlideIds((d) => {
-          const n = new Set(d);
-          stamped.forEach((s) => n.add(s.id));
-          return n;
-        });
       }
 
       return { ...prev, slides, products, polls, quizzes };
@@ -1058,7 +853,6 @@ export function DeckStudioView() {
 
   const maxStep = getSlideMaxStep(selectedSlide);
   const clampedPreviewStep = Math.min(previewStep, maxStep);
-  const otherCollaborators: { socketId: string; login: string; color: string; activeSlideId: string | null }[] = [];
 
   const switchPanel = (showOutline: boolean) => {
     setOutline(showOutline);
@@ -1143,14 +937,6 @@ export function DeckStudioView() {
     emitStructureOp({ type: "addProduct", product: newProd, initialSlide: slide });
   };
 
-  const handleReloadRemoteDeck = () => {
-    if (hasUnsavedChanges) {
-      const ok = window.confirm("Есть несохранённые изменения. Загрузить версию коллег и сбросить текущие правки?");
-      if (!ok) return;
-    }
-    void loadStudioDeck(true);
-  };
-
   const reorderSlide = (fromId: string, toSlideId: string | null, targetProductId: string | null) => {
     if (!draft || fromId === toSlideId) return;
     const fromIdx = draft.slides.findIndex((s) => s.id === fromId);
@@ -1178,8 +964,6 @@ export function DeckStudioView() {
       }
     }
     setDraft({ ...draft, slides: nextSlides });
-    setDirtySlideIds((prev) => new Set(prev).add(fromId));
-    setStructureDirty(true);
     setFocusedProductId(targetProductId);
     setCollapsedGroups((prev) => ({ ...prev, [targetProductId ?? "__general__"]: false }));
   };
@@ -1204,7 +988,6 @@ export function DeckStudioView() {
     };
     draftRef.current = next;
     setDraft(next);
-    queueSlidePatch(updatedSlide);
   };
 
   const deleteCanvasElement = (elementId: string) => {
@@ -1223,7 +1006,6 @@ export function DeckStudioView() {
     draftRef.current = next;
     setDraft(next);
     setSelectedCanvasElementId(null);
-    queueSlidePatch(updatedSlide);
   };
 
   const duplicateCanvasElement = (elementId: string) => {
@@ -1252,7 +1034,6 @@ export function DeckStudioView() {
     draftRef.current = next;
     setDraft(next);
     setSelectedCanvasElementId(copy.id);
-    queueSlidePatch(updatedSlide);
   };
 
   const renderUnassigned = (generalItems: Entry[], closing = false) => {
@@ -1281,6 +1062,7 @@ export function DeckStudioView() {
         >
           <button
             type="button"
+            aria-expanded={!collapsedGroups[groupKey]}
             onClick={() =>
               setCollapsedGroups((prev) => ({ ...prev, [groupKey]: !prev[groupKey] }))
             }
@@ -1461,37 +1243,33 @@ export function DeckStudioView() {
           }}>
             <ArrowLeft size={18}/> Studio
           </Link>
-          <textarea rows={1} disabled={saving} aria-label="Название презентации"
+          <textarea rows={1} maxLength={120} aria-label="Название презентации"
             value={draft.title}
             onChange={(e) => {
               const title = e.target.value;
               pushHistory("meta:title");
               setDraft({ ...draft, title });
-              queueMetaPatch({ title });
             }}
             className="bg-white/5 border border-white/15 rounded-lg px-3 py-1 text-sm font-bold text-white focus:outline-none focus:border-amber-400"
           />
 
-          <span
-            className="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-white/5 border border-white/10 text-slate-200"
-            title={`Вы: @${userLogin}`}
+          <span className="studio-presence"
+            title={otherCollaborators.length ? otherCollaborators.map(p => "@" + p.login).join(", ") : "@" + userLogin}
+            data-peers={otherCollaborators.length}
           >
-            @{userLogin} · v{loadedVersion}
+            {connected ? otherCollaborators.length ? "В редакторе · " + (otherCollaborators.length + 1) : "@" + userLogin : "Подключение…"}
           </span>
-
-          {hasRemoteUpdates && (
-            <button
-              type="button"
-              onClick={handleReloadRemoteDeck}
-              className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-amber-500/20 border border-amber-400/45 text-amber-200 hover:bg-amber-500/30 inline-flex items-center gap-1.5"
-              title={`На сервере версия ${remoteVersion}. Нажмите, чтобы загрузить правки коллег.`}
-            >
-              <RefreshCw className="w-3 h-3" /> Есть правки коллег · Обновить
+          {sync.error && <span role="alert" className="text-xs text-rose-300">{sync.error}</span>}
+          {sync.collision && <div className="studio-conflict" role="alert">
+            <strong>Правки пересекаются. Какие сохранить?</strong>
+            <button type="button" onClick={() => sync.resolve(true)}>Мои
+              {sync.collision.preview && <span>«{sync.collision.preview.mine}»</span>}
             </button>
-          )}
-
-          {errorMsg && <span role="alert" className="text-xs text-rose-300">{errorMsg}</span>}
-          {saveConflict && hasUnsavedChanges && (
+            <button type="button" onClick={() => sync.resolve(false)}>Коллеги
+              {sync.collision.preview && <span>«{sync.collision.preview.theirs}»</span>}
+            </button>
+          </div>}
+          {(sync.collision || sync.blocked || sync.error) && hasUnsavedChanges && (
             <button type="button" className="px-2 py-1 rounded-lg text-xs border border-white/20"
               onClick={() => downloadFile(new Blob([JSON.stringify(draft)], { type: "application/json" }),
                 (deckId || "deck") + "-draft.json")}>
@@ -1499,11 +1277,11 @@ export function DeckStudioView() {
             </button>
           )}
         </div>
-        <div className="le-studio-actions" inert={saving} data-history={historyVersion}>
+        <div className="le-studio-actions" data-history={historyVersion}>
           <div className="le-studio-undo-group inline-flex items-center rounded-lg bg-white/5 border border-white/15 overflow-hidden">
             <button
               type="button"
-              disabled={saving || historyRef.current.past.length === 0}
+              disabled={historyRef.current.past.length === 0}
               onClick={() => applyHistory("undo")}
               title="Отменить (Ctrl+Z)"
               aria-label="Отменить (Ctrl+Z)"
@@ -1513,7 +1291,7 @@ export function DeckStudioView() {
             </button>
             <button
               type="button"
-              disabled={saving || historyRef.current.future.length === 0}
+              disabled={historyRef.current.future.length === 0}
               onClick={() => applyHistory("redo")}
               title="Повторить (Ctrl+Shift+Z)"
               aria-label="Повторить (Ctrl+Shift+Z)"
@@ -1531,9 +1309,7 @@ export function DeckStudioView() {
             onConsumeExternalOpen={() => setStyleOpenReq(null)}
             apply={(slides, summary) => {
               pushHistory();
-              const changed = slides.filter((s, i) => s !== draft.slides[i]).map((s) => s.id);
               setDraft((prev) => (prev ? { ...prev, slides } : prev));
-              setDirtySlideIds((prev) => new Set([...prev, ...changed]));
               if (summary?.scope === "section") {
                 flashStatus(`Оформление применено: ${summary.sectionLabel} (${summary.count} сл.)`);
               } else if (summary?.scope === "all") {
@@ -1562,15 +1338,14 @@ export function DeckStudioView() {
                   ? { ...prev, products: prev.products.map((p) => (p.id === updated.id ? updated : p)) }
                   : prev
               );
-              queueProductPatch(updated);
             }}
           />
 
           <button
             type="button"
-            disabled={saving || !hasUnsavedChanges}
+            disabled={saving || !hasUnsavedChanges || !!sync.collision}
             onClick={() => void saveStudioChanges()}
-            title={autosaveEnabled ? "Сохранить изменения (Ctrl+S) · Автосохранение включено" : "Сохранить изменения (Ctrl+S)"}
+            title="Автосохранение включено · Сохранить сейчас (Ctrl+S)"
             className={`le-save-btn px-3.5 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition ${
               hasUnsavedChanges
                 ? "reflect-btn-primary"
@@ -1579,7 +1354,7 @@ export function DeckStudioView() {
           >
             {hasUnsavedChanges ? <Save className="w-3.5 h-3.5" /> : <Check className="w-3.5 h-3.5 text-emerald-400" />}
             <span>{saving ? "Сохранение…" : hasUnsavedChanges ? "Сохранить" : "Сохранено"}</span>
-            {autosaveEnabled && <i className="le-autosave-dot" title="Автосохранение включено" aria-hidden="true" />}
+            <i className="le-autosave-dot" title="Автосохранение включено" aria-hidden="true" />
           </button>
 
           <div className="le-studio-menu-wrap" ref={moreMenuRef}>
@@ -1671,23 +1446,6 @@ export function DeckStudioView() {
                   </button>
                 )}
                 <hr />
-                <button
-                  type="button"
-                  role="menuitemcheckbox"
-                  aria-checked={autosaveEnabled}
-                  onClick={() => {
-                    const next = !autosaveEnabled;
-                    setAutosaveEnabled(next);
-                    try { localStorage.setItem("cuestage_autosave", next ? "1" : "0"); } catch {}
-                  }}
-                >
-                  <Save className="w-4 h-4" />
-                  <span>
-                    <strong>Автосохранение</strong>
-                    <small>Сохранять правки через 4 секунды</small>
-                  </span>
-                  <b className="le-menu-pill" data-on={autosaveEnabled}>{autosaveEnabled ? "Вкл" : "Выкл"}</b>
-                </button>
                 <button
                   type="button"
                   role="menuitem"
@@ -1827,9 +1585,9 @@ export function DeckStudioView() {
           }}>Сохранить и выйти</button>
         </>}>
         <p>В презентации «{draft.title}» есть несохранённые изменения.</p>
-        {errorMsg && <p role="alert">{errorMsg}</p>}
+        {sync.error && <p role="alert">{sync.error}</p>}
       </EditorDialog>}
-      <div inert={saving} data-outline={outline} className="le-studio-grid grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+      <div data-outline={outline} className="le-studio-grid grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
         {/* LEFT SIDEBAR: Section Settings + Nested Product -> Slides Tree */}
         <aside className="lg:col-span-4 space-y-4">
           <div className="le-studio-nav">
@@ -1915,7 +1673,6 @@ export function DeckStudioView() {
             <TransitionEditor scope="deck" value={draft.transitionMs} change={transitionMs => {
               pushHistory("meta:transition");
               setDraft({ ...draft, transitionMs });
-              queueMetaPatch({ transitionMs });
             }}/>
             <select
               title="Фон презентации по умолчанию"
@@ -1924,7 +1681,6 @@ export function DeckStudioView() {
                 const bgStyle = e.target.value as BgStyle;
                 pushHistory("meta:bg");
                 setDraft({ ...draft, bgStyle });
-                queueMetaPatch({ bgStyle });
               }}
               className="rounded-lg bg-white/5 border border-white/15 px-2.5 py-1 text-xs text-white"
             >
@@ -1943,7 +1699,6 @@ export function DeckStudioView() {
                   const zoomCleanMode = e.target.checked;
                   pushHistory("meta:zoom");
                   setDraft({ ...draft, zoomCleanMode });
-                  queueMetaPatch({ zoomCleanMode });
                 }}
               />
               <span>Упростить фон для Zoom</span>
@@ -1954,7 +1709,7 @@ export function DeckStudioView() {
                 <input type="color" value={draft.curtain.audienceColor || "#583bd2"} onChange={e => {
                   pushHistory("audience-color");
                   const curtain = { ...draft.curtain, audienceColor: e.currentTarget.value };
-                  setDraft({ ...draft, curtain }); queueMetaPatch({ curtain });
+                  setDraft({ ...draft, curtain });
                 }}/>
               </label>
               <ImageUploader authHeaders={authHeaders} label="Логотип мероприятия" uploadOnly
@@ -1962,7 +1717,6 @@ export function DeckStudioView() {
                 onChangeUrl={audienceLogoUrl => {
                   pushHistory("audience-logo");
                   setDraft(prev => prev && ({ ...prev, curtain: { ...prev.curtain, audienceLogoUrl: audienceLogoUrl || "" } }));
-                  setMetaDirty(true);
                 }} />
             </details>
           </details>
@@ -2041,7 +1795,6 @@ export function DeckStudioView() {
                         ...draft,
                         products: draft.products.map((p) => (p.id === updated.id ? updated : p))
                       });
-                      queueProductPatch(updated);
                     }}
                     placeholder="Название продукта"
                     className="rounded-lg bg-white/5 border border-white/15 px-2.5 py-1 text-xs font-semibold text-white"
@@ -2062,7 +1815,6 @@ export function DeckStudioView() {
                           ...draft,
                           products: draft.products.map((p) => (p.id === updated.id ? updated : p))
                         });
-                        queueProductPatch(updated);
                       }}
                       title="Лимит слота (мин)"
                       className="flex-1 rounded-lg bg-white/5 border border-white/15 px-1 py-1 text-[11px] text-amber-300 text-center"
@@ -2094,7 +1846,6 @@ export function DeckStudioView() {
                         ...draft,
                         products: draft.products.map((p) => (p.id === updated.id ? updated : p))
                       });
-                      queueProductPatch(updated);
                     }}
                     className="rounded-lg bg-white/5 border border-white/15 px-2 py-1 text-[11px] text-white"
                   >
@@ -2115,7 +1866,6 @@ export function DeckStudioView() {
                         ...draft,
                         products: draft.products.map((p) => (p.id === updated.id ? updated : p))
                       });
-                      queueProductPatch(updated);
                     }}
                     className="rounded-lg bg-white/5 border border-white/15 px-2 py-1 text-[11px] text-white"
                   >
@@ -2141,7 +1891,6 @@ export function DeckStudioView() {
                           ...draft,
                           products: draft.products.map((p) => (p.id === updated.id ? updated : p))
                         });
-                        queueProductPatch(updated);
                       }}
                       className={`w-4 h-4 rounded-full border transition ${
                         selectedProduct.accentOverride?.toLowerCase() === hex.toLowerCase()
@@ -2167,7 +1916,6 @@ export function DeckStudioView() {
                         ...draft,
                         products: draft.products.map((p) => (p.id === updated.id ? updated : p))
                       });
-                      queueProductPatch(updated);
                     }}
                     className="w-5 h-5 rounded bg-transparent border border-white/20 cursor-pointer p-0"
                   />
@@ -2180,7 +1928,6 @@ export function DeckStudioView() {
                           ...draft,
                           products: draft.products.map((p) => (p.id === updated.id ? updated : p))
                         });
-                        queueProductPatch(updated);
                       }}
                       className="text-[10px] text-slate-400 hover:text-white underline ml-auto"
                     >
@@ -2272,6 +2019,7 @@ export function DeckStudioView() {
                     >
                       <button
                         type="button"
+                        aria-expanded={!isCollapsed}
                         onClick={() => {
                           setFocusedProductId(product.id);
                           setCollapsedGroups((prev) => ({
@@ -2729,8 +2477,6 @@ export function DeckStudioView() {
                 pushHistory();
                 setDraft({ ...draft, polls: copy.polls, quizzes: copy.quizzes,
                   slides: draft.slides.map(s => s.id === selectedSlide.id ? copy.slide : s) });
-                queueSlidePatch(copy.slide);
-                setInteractiveDirty(true);
               }}
               onCopyStyle={(ids) => {
                 if (selectedSlide.layout !== "interactive") return;
@@ -2743,7 +2489,6 @@ export function DeckStudioView() {
                       style: structuredClone(selectedSlide.data.style) } };
                 });
                 setDraft({ ...draft, slides });
-                setDirtySlideIds(prev => new Set([...prev, ...ids]));
                 flashStatus("Оформление скопировано на слайды · " + ids.size);
               }}
               authHeaders={authHeaders}
@@ -2763,7 +2508,6 @@ export function DeckStudioView() {
                 };
                 draftRef.current = next;
                 setDraft(next);
-                queueSlidePatch(updated);
               }}
               onChangePoll={(pollId, updater) => {
                 const cur = draft.polls[pollId];
@@ -2774,7 +2518,6 @@ export function DeckStudioView() {
                   ...draft,
                   polls: { ...draft.polls, [pollId]: updated }
                 });
-                queueInteractivePatch("poll", pollId, updated);
               }}
               onChangeQuiz={(quizId, updater) => {
                 const cur = draft.quizzes[quizId];
@@ -2785,7 +2528,6 @@ export function DeckStudioView() {
                   ...draft,
                   quizzes: { ...draft.quizzes, [quizId]: updated }
                 });
-                queueInteractivePatch("quiz", quizId, updated);
               }}
             />
           )}
@@ -2838,7 +2580,6 @@ export function DeckStudioView() {
               draftRef.current = next;
               return next;
             });
-            queueSlidePatch(nextSlide);
             setShowPicker(false);
             setPickerMode("add");
             setPickerInitialCategory(undefined);
@@ -2863,8 +2604,6 @@ export function DeckStudioView() {
             draftRef.current = next;
             return next;
           });
-          setDirtySlideIds((prev) => new Set([...prev, newSlide.id]));
-          setStructureDirty(true);
           setSelectedSlideId(newSlide.id);
           setShowPicker(false);
           setPickerMode("add");
@@ -2891,9 +2630,6 @@ export function DeckStudioView() {
               draftRef.current = next;
               return next;
             });
-            queueSlidePatch(converted.slide);
-            if (converted.poll) queueInteractivePatch("poll", converted.poll.id, converted.poll);
-            if (converted.quiz) queueInteractivePatch("quiz", converted.quiz.id, converted.quiz);
             setShowPicker(false);
             setPickerMode("add");
             flashStatus("Макет изменён");
@@ -2984,12 +2720,7 @@ export function DeckStudioView() {
             const firstAdded = json.deck.slides.find((s) => !prevIds.has(s.id));
             setDraft(json.deck);
             setDeckMeta(json.meta);
-            setLoadedVersion(json.version || loadedVersion + 1);
-            setRemoteVersion(json.version || loadedVersion + 1);
-            clearDirtyState();
-            resetHistory(json.deck);
-            setErrorMsg(null);
-            setSaveConflict(false);
+            resetHistory(json.deck, json.version);
             if (json.productId) {
               setFocusedProductId(json.productId);
               setCollapsedGroups((prev) => ({ ...prev, [json.productId!]: false }));
@@ -3066,12 +2797,7 @@ export function DeckStudioView() {
             const firstAdded = json.deck.slides.find((s) => !prevIds.has(s.id));
             setDraft(json.deck);
             setDeckMeta(json.meta);
-            setLoadedVersion(json.version || loadedVersion + 1);
-            setRemoteVersion(json.version || loadedVersion + 1);
-            clearDirtyState();
-            resetHistory(json.deck);
-            setErrorMsg(null);
-            setSaveConflict(false);
+            resetHistory(json.deck, json.version);
             if (json.productId) {
               setFocusedProductId(json.productId);
               setCollapsedGroups((prev) => ({ ...prev, [json.productId!]: false }));
@@ -3145,7 +2871,6 @@ export function DeckStudioView() {
             ...draft,
             slides: draft.slides.map((s) => (s.id === updated.id ? updated : s))
           });
-          queueSlidePatch(updated);
           flashStatus("Слайд обновлён с помощью ИИ");
         }}
         onInsertSlides={({ productId, slides }) => {

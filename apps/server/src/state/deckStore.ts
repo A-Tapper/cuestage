@@ -137,6 +137,23 @@ function studioFingerprint(deck: PresentationConfig) {
 }
 
 export class DeckStore {
+  onRevision?: (deckId: string, version: number) => void;
+
+  // Keep only identifiers, never presentation contents or access decisions. A missed
+  // revision, reorder, import or restart falls back to the full authorized response.
+  private lastEdits = new Map<string, { version: number; slides: Set<string>; products: Set<string> }>();
+
+  studioUpdate(payload: StudioDeckPayload, since?: number) {
+    const { meta, deck, version } = payload;
+    const edit = this.lastEdits.get(meta.id);
+    if (!edit || edit.version !== version || since !== version - 1) return payload;
+    return { ...payload, deltaFrom: since, deck: {
+      ...deck,
+      slides: deck.slides.filter(slide => edit.slides.has(slide.id)),
+      products: deck.products.filter(product => edit.products.has(product.id))
+    } };
+  }
+
   private archivedConfig(deckId: string, version: number): PresentationConfig | undefined {
     if (!Number.isSafeInteger(version) || version < 1) return;
     const row = this.db.db.prepare("SELECT config_json FROM deck_history WHERE deck_id = ? AND version = ?")
@@ -289,6 +306,7 @@ export class DeckStore {
       this.config = config;
     }
 
+    this.onRevision?.(deckId, Number(row.version));
     return Number(row.version);
   }
 
@@ -983,7 +1001,7 @@ export class DeckStore {
     publicUrlOverride?: string
   ):
     | { ok: true; payload: StudioDeckPayload; mergedWithRemote: boolean }
-    | { ok: false; status: number; message: string } {
+    | { ok: false; status: number; message: string; currentVersion?: number } {
     const rec = this.loadDeckRecord(deckId);
     if (!rec) {
       return { ok: false, status: 404, message: "Презентация не найдена" };
@@ -993,6 +1011,9 @@ export class DeckStore {
     }
 
     const remoteVersion = rec.version;
+    if (payload.exactVersion && payload.baseVersion !== remoteVersion) {
+      return { ok: false, status: 409, currentVersion: remoteVersion, message: "Версия презентации изменилась." };
+    }
     const mergedWithRemote = Number(payload.baseVersion || 0) < remoteVersion;
     if (payload.baseVersion !== remoteVersion) {
       const archived = this.archivedConfig(deckId, payload.baseVersion);
@@ -1015,10 +1036,10 @@ export class DeckStore {
     // 1. Metadata merge
     if (payload.metaDirty && incoming) {
       if (typeof incoming.title === "string" && incoming.title.trim()) {
-        next.title = incoming.title.trim().slice(0, 120);
+        next.title = incoming.title.slice(0, 120);
       }
       if (incoming.subtitle !== undefined) {
-        next.subtitle = String(incoming.subtitle).trim().slice(0, 200);
+        next.subtitle = String(incoming.subtitle).slice(0, 200);
       }
       if (incoming.year !== undefined) {
         next.year = Number(incoming.year) || next.year;
@@ -1034,9 +1055,9 @@ export class DeckStore {
         next.curtain = {
           audienceLogoUrl: incoming.curtain.audienceLogoUrl ?? next.curtain.audienceLogoUrl,
           audienceColor: incoming.curtain.audienceColor ?? next.curtain.audienceColor,
-          badge: String(incoming.curtain.badge ?? next.curtain.badge).trim().slice(0, 80),
-          title: String(incoming.curtain.title ?? next.curtain.title).trim().slice(0, 120),
-          subtitle: String(incoming.curtain.subtitle ?? next.curtain.subtitle).trim().slice(0, 200),
+          badge: String(incoming.curtain.badge ?? next.curtain.badge).slice(0, 80),
+          title: String(incoming.curtain.title ?? next.curtain.title).slice(0, 120),
+          subtitle: String(incoming.curtain.subtitle ?? next.curtain.subtitle).slice(0, 200),
           effect: incoming.curtain.effect ?? next.curtain.effect
         };
       }
@@ -1062,7 +1083,7 @@ export class DeckStore {
     nextProducts = nextProducts.map((p) => {
       if (dirtyProductSet.has(p.id) || !mergedWithRemote) {
         const edited = localProdById.get(p.id);
-        if (edited) return { ...p, ...edited, id: p.id };
+        if (edited) return payload.exactVersion ? edited : { ...p, ...edited, id: p.id };
       }
       return p;
     });
@@ -1141,6 +1162,15 @@ export class DeckStore {
     if (error) return { ok: false, status: 409, message: error };
     const version = this.persistDeckRecord(deckId, next, remoteVersion);
     if (!version) return this.versionConflict();
+    const sameOrder = (before: { id: string }[], after: { id: string }[]) =>
+      before.length === after.length && before.every((item, i) => item.id === after[i].id);
+    if (payload.exactVersion && !payload.structureDirty &&
+        sameOrder(rec.config.slides, next.slides) && sameOrder(rec.config.products, next.products)) {
+      this.lastEdits.delete(deckId);
+      this.lastEdits.set(deckId, { version, slides: new Set(localSlides.map(s => s.id)),
+        products: new Set(localProducts.map(p => p.id)) });
+      if (this.lastEdits.size > 64) this.lastEdits.delete(this.lastEdits.keys().next().value!);
+    }
     const updatedRec = this.loadDeckRecord(deckId) ?? { ...rec, config: next, version };
     return {
       ok: true,

@@ -635,12 +635,12 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     const body = (req.body ?? {}) as StudioSavePayload;
     const saved = deckStore.saveStudioMerge(req.params.deckId, login, isDirector, body, process.env.PUBLIC_URL);
     if (!saved.ok) {
-      return reply.code(saved.status).send({ error: saved.message });
+      return reply.code(saved.status).send({ error: saved.message, currentVersion: saved.currentVersion });
     }
     syncActiveDeckIfMatched(req.params.deckId);
     return {
       ok: true,
-      ...saved.payload,
+      ...deckStore.studioUpdate(saved.payload, body.exactVersion ? body.baseVersion : undefined),
       mergedWithRemote: saved.mergedWithRemote
     };
   });
@@ -708,7 +708,7 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     return { ok: true, broadcast: info };
   });
 
-  app.get<{ Params: { deckId: string } }>("/api/studio/decks/:deckId", async (req, reply) => {
+  app.get<{ Params: { deckId: string }; Querystring: { since?: string } }>("/api/studio/decks/:deckId", async (req, reply) => {
     const login = getStudioLogin(req);
     const isDirector = isDirectorHeader(req);
     if (login.length < 2 && !isDirector) {
@@ -718,7 +718,7 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     if (!res.ok) {
       return reply.code(res.status).send({ error: res.message });
     }
-    return res.payload;
+    return deckStore.studioUpdate(res.payload, Number(req.query.since));
   });
 
   app.post("/api/studio/decks", async (req, reply) => {

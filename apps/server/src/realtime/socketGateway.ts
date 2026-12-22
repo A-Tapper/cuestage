@@ -56,6 +56,10 @@ export function attachSocketGateway(
   disconnectViewers: (deckId: string) => void;
   revokeDeckSockets: (deckId: string) => void;
 } {
+  // Only announce a revision. Reading the content still requires an authorized Studio request.
+  deckStore.onRevision = (deckId, version) => {
+    io.to(`studio:${deckId}`).emit("studio:version", { deckId, version });
+  };
   io.use((socket, next) => {
     const auth = (socket.handshake.auth ?? {}) as {
       role?: ClientRole;
@@ -328,7 +332,7 @@ export function attachSocketGateway(
     if (role === "studio") {
       socket.on("studio:join", ({ deckId }) => {
         const login = socket.data.userLogin || "";
-        if (!deckStore.canAccessDeck(deckId, login)) {
+        if (typeof deckId !== "string" || !deckStore.canAccessDeck(deckId, login)) {
           reject(socket, "STUDIO_FORBIDDEN", "Нет доступа к этой презентации");
           return;
         }
@@ -347,6 +351,8 @@ export function attachSocketGateway(
           activeSlideId: null,
           joinedAt: Date.now()
         });
+        const info = deckStore.getDeckVersionInfo(deckId);
+        if (info) socket.emit("studio:version", { deckId, version: info.version });
         emitCollaborators(deckId);
       });
 
@@ -356,6 +362,7 @@ export function attachSocketGateway(
 
       socket.on("studio:presence", ({ deckId, activeSlideId }) => {
         if (socket.data.studioDeckId !== deckId) return;
+        if (activeSlideId !== null && (typeof activeSlideId !== "string" || activeSlideId.length > 256)) return;
         const roomMap = studioRooms.get(deckId);
         const entry = roomMap?.get(socket.id);
         if (entry) {
@@ -816,6 +823,7 @@ export function attachSocketGateway(
     disconnectViewers: (deckId) => io.in(`live:${deckId}:viewers`).disconnectSockets(true),
     revokeDeckSockets,
     dispose: () => {
+      deckStore.onRevision = undefined;
       closed = true;
       for (const t of coalesceTimers.values()) {
         clearTimeout(t);

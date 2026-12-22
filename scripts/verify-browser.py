@@ -12,9 +12,15 @@ from subprocess import Popen, run
 import tempfile
 import time
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def save_studio(page):
+    # A short edit may already have been acknowledged by autosave.
+    page.keyboard.press("Control+s")
+    page.locator(".le-studio-actions").get_by_text("Сохранено", exact=True).wait_for()
 
 
 def click(page, label):
@@ -357,9 +363,7 @@ def check_quiz_appearance(page, deck_api, original):
     assert field.input_value().lower() == "#eff6ff"
     field.fill("fff4dd")
     check_live_background(page, ".le-studio-preview", "rgb(255, 244, 221)", "rgb(0, 0, 0)")
-    with page.expect_response(deck_api + "/save") as saved:
-        page.keyboard.press("Control+s")
-    assert saved.value.ok
+    save_studio(page)
     deck = page.request.get(deck_api).json()["deck"]
     assert deck["quizzes"] == original["quizzes"]
     for i, slide in enumerate(deck["slides"]):
@@ -441,9 +445,7 @@ def check_activity_studio(browser, owner, base):
             {"name": "mark.png", "mimeType": "image/png", "buffer": pixel})
     assert upload.value.ok
     page.locator(".le-studio-opts img").wait_for()
-    with page.expect_response(url + "/save") as saved:
-        page.keyboard.press("Control+s")
-    assert saved.value.ok
+    save_studio(page)
     deck = api.get(url).json()["deck"]
     data = [slide["data"] for slide in deck["slides"]]
     for i, configs in [(0, "polls"), (2, "quizzes")]:
@@ -542,9 +544,7 @@ def check_picture_background(browser, owner, base):
             capture(page, "04-picture")
             page.set_viewport_size({"width": 354, "height": 740})
             capture(page, "04-picture-mobile")
-    with page.expect_response(url + "/save") as saved:
-        page.keyboard.press("Control+s")
-    assert saved.value.ok
+    save_studio(page)
     deck = page.request.get(url).json()["deck"]
     assert deck["slides"][2]["data"] == canvas["data"]
     assert deck["slides"][3]["data"]["style"]["backgroundImageTone"] == -30
@@ -571,9 +571,7 @@ def check_picture_background(browser, owner, base):
     page.get_by_role("tab", name="Оформление", exact=True).click()
     panel.get_by_role("button", name="Удалить файл").click()
     preview.locator(picture).wait_for(state="detached")
-    with page.expect_response(url + "/save") as saved:
-        page.keyboard.press("Control+s")
-    assert saved.value.ok
+    save_studio(page)
     restored = page.request.get(url).json()["deck"]["slides"]
     assert restored[2]["data"] == canvas["data"] and not restored[2].get("backgroundImage")
     assert restored[3]["data"]["style"] == deck["slides"][3]["data"]["style"]
@@ -658,9 +656,7 @@ def check_slide_text(browser, owner, base):
     thesis.press("End")
     thesis.press("Enter")
     thesis.press_sequentially("Ещё")
-    with page.expect_response(url + "/save") as saved:
-        page.keyboard.press("Control+s")
-    assert saved.value.ok
+    save_studio(page)
     deck = page.request.get(url).json()["deck"]
     assert deck["products"][0]["name"] == "Связь"
     assert deck["slides"][0]["data"]["headline"] == "Новая\nглава"
@@ -710,9 +706,7 @@ def check_transitions(browser, owner, base):
     individual.select_option("fade")
     page.get_by_label("Длительность перехода на слайд").fill("150")
     capture(page, "04-transitions")
-    with page.expect_response(url + "/save") as saved:
-        page.keyboard.press("Control+s")
-    assert saved.value.ok
+    save_studio(page)
     page.reload()
     outline.first.click()
     deck = page.request.get(url).json()["deck"]
@@ -771,9 +765,7 @@ def check_transitions(browser, owner, base):
     outline.nth(3).click()
     page.get_by_role("tab", name="Оформление", exact=True).click()
     individual.select_option("auto")
-    with page.expect_response(url + "/save") as saved:
-        page.keyboard.press("Control+s")
-    assert saved.value.ok
+    save_studio(page)
     reset = page.request.get(url).json()["deck"]
     assert reset["transitionMs"] == 0 and "transitionMs" not in reset["slides"][3]
     outline.nth(2).click()
@@ -828,9 +820,7 @@ def check_section_order(browser, owner, base):
     rehearsal.get_by_role("button", name="Вперёд →").click()
     rehearsal.get_by_text("a1", exact=True).first.wait_for()
     page.keyboard.press("Escape")
-    with page.expect_response(url + "/save") as saved:
-        page.keyboard.press("Control+s")
-    assert saved.value.ok
+    save_studio(page)
     page.reload()
     outline.first.wait_for()
     verify(moved)
@@ -838,6 +828,137 @@ def check_section_order(browser, owner, base):
     assert page.request.delete(url).ok
     page.close()
     print("PASS: section order in Studio, undo, redo, rehearsal and reload", flush=True)
+
+
+def check_collaboration(browser, owner, member, base):
+    a, b = [browser.new_page(storage_state=user.context.storage_state(), reduced_motion="reduce",
+                            viewport={"width": 1366, "height": 768}) for user in (owner, member)]
+    for page in (a, b):
+        page.set_default_timeout(10000)
+        page.on("pageerror", lambda error: print("Studio error", error, flush=True))
+
+    def slide(key):
+        return {"id": key, "layout": "hero", "productId": key, "speakerNotes": "",
+                "data": {"headline": key, "badge": "", "lead": "", "highlights": []}}
+
+    products = [{"id": key, "name": key, "index": i, "code": f"{i:02}", "speakerIds": []}
+                for i, key in enumerate(["first", "second", "third"], 1)]
+    config = {"title": "Редакторы", "products": products, "speakers": [], "polls": {}, "quizzes": {},
+              "slides": [slide(p["id"]) for p in products]}
+    response = owner.request.post(base + "/api/studio/decks/import-json", data={"config": config})
+    assert response.ok
+    deck_id = response.json()["deck"]["id"]
+    url = base + "/api/studio/decks/" + deck_id
+    editor = base + "/studio/" + deck_id
+    assert owner.request.put(url + "/share", data={"sharedWith": ["kate"], "isPublic": False}).ok
+    a.goto(editor)
+    b.goto(editor)
+    for page in (a, b):
+        page.locator('.studio-presence[data-peers="1"]').wait_for()
+
+    def headline(page):
+        return page.locator('label:text-is("Заголовок") + textarea').first
+
+    left, right = headline(a), headline(b)
+    expect(right).to_have_value("first")
+    with a.expect_response(url + "/save") as ack:
+        left.fill("Планы")
+    delta = ack.value.json()
+    assert delta["deltaFrom"] == delta["version"] - 1
+    assert [s["id"] for s in delta["deck"]["slides"]] == ["first"]
+    expect(right).to_have_value("Планы")
+    right.focus()
+    right.evaluate("el => el.setSelectionRange(2, 2)")
+    left.fill("Наши Планы")
+    expect(right).to_have_value("Наши Планы")
+    assert right.evaluate("el => el === document.activeElement && el.selectionStart === 7")
+    # Force two POSTs based on the same revision, with edits at different offsets.
+    held = []
+    b.route(url + "/save", lambda route: held.append(route), times=1)
+    with b.expect_request(url + "/save"):
+        right.fill("Наши Планы!")
+    left.fill("Все Наши Планы")
+    expect(a.locator(".le-studio-actions")).to_contain_text("Сохранено")
+    held.pop().continue_()
+    for field in (left, right):
+        expect(field).to_have_value("Все Наши Планы!")
+    # Keeping focus and typing after submit must survive the acknowledgement.
+    a.route(url + "/save", lambda route: held.append(route), times=1)
+    with a.expect_request(url + "/save"):
+        left.fill("Промежуточный текст")
+    left.press("End")
+    left.press("!")
+    held.pop().continue_()
+    expect(right).to_have_value("Промежуточный текст!")
+    expect(left).to_have_value("Промежуточный текст!")
+    # Commit the next POST, then drop just its response after another keystroke.
+    a.route(url + "/save", lambda route: held.append(route), times=1)
+    with a.expect_request(url + "/save"):
+        left.fill("Промежуточный текст! 12")
+    left.press("End")
+    left.press("3")
+    lost = held.pop()
+    assert lost.fetch().ok
+    lost.abort()
+    expect(right).to_have_value("Промежуточный текст! 123", timeout=10000)
+    expect(left).to_have_value("Промежуточный текст! 123")
+    # Overlapping replacements must not silently overwrite the first writer.
+    b.route(url + "/save", lambda route: held.append(route), times=1)
+    with b.expect_request(url + "/save"):
+        right.fill("Вариант Б")
+    left.fill("Вариант А")
+    expect(a.locator(".le-studio-actions")).to_contain_text("Сохранено")
+    held.pop().continue_()
+    expect(b.locator(".studio-conflict")).to_contain_text("Вариант А")
+    b.locator(".studio-conflict button").last.click()
+    expect(right).to_have_value("Вариант А")
+    # Use a second tab's edit in the same slide, then undo only the local badge.
+    badge = a.locator('label:text-is("Бейдж") + textarea').first
+    badge.fill("Тест отмены")
+    expect(b.locator('label:text-is("Бейдж") + textarea').first).to_have_value("Тест отмены")
+    right.fill("Внешнее изменение")
+    expect(left).to_have_value("Внешнее изменение")
+    a.get_by_role("button", name="Отменить (Ctrl+Z)", exact=True).click()
+    expect(badge).to_have_value("")
+    expect(left).to_have_value("Внешнее изменение")
+    expect(a.locator(".le-studio-actions")).to_contain_text("Сохранено")
+    b.locator(".le-slide-jump").nth(1).click()
+    right.fill("Второй слайд")
+    left.fill("Первый слайд")
+    expect(a.locator(".le-slide-jump").nth(1)).to_contain_text("Второй слайд")
+    expect(b.locator(".le-slide-jump").first).to_contain_text("Первый слайд")
+    expect(left).to_have_value("Первый слайд")
+    expect(right).to_have_value("Второй слайд")
+    b.locator(".cs-section-head > button").first.click()
+    expect(b.locator(".le-slide-jump")).to_have_count(2)
+    a.get_by_title("Опустить раздел", exact=True).first.click()
+    expect(b.locator(".cs-section-head").first).to_contain_text("second")
+    b.reload()
+    expect(right).to_have_value("Второй слайд")
+    expect(b.locator(".le-slide-jump")).to_have_count(2)
+    expect(a.locator(".le-slide-jump")).to_have_count(3)
+    a.reload()
+    expect(left).to_have_value("Первый слайд")
+    expect(a.locator(".le-slide-jump")).to_have_count(3)
+    b.context.set_offline(True)
+    right.fill("Сохранится после подключения")
+    expect(b.locator(".le-studio-name")).to_contain_text("Нет связи")
+    left.fill("Правка в сети")
+    expect(a.locator(".le-studio-actions")).to_contain_text("Сохранено")
+    b.context.set_offline(False)
+    expect(b.locator(".studio-presence")).to_have_attribute("data-peers", "1", timeout=15000)
+    expect(a.locator(".le-slide-jump").first).to_contain_text("Сохранится после подключения", timeout=10000)
+    expect(right).to_have_value("Сохранится после подключения")
+    expect(left).to_have_value("Правка в сети")
+    stored = owner.request.get(url).json()["deck"]["slides"]
+    assert [s["data"]["headline"] for s in stored[:2]] == ["Сохранится после подключения", "Правка в сети"]
+    assert owner.request.put(url + "/share", data={"sharedWith": [], "isPublic": False}).ok
+    a.locator('.studio-presence[data-peers="0"]').wait_for()
+    assert member.request.get(url).status == 403
+    a.close()
+    b.close()
+    assert owner.request.delete(url).ok
+    print("PASS: live editing, concurrent text, caret, in-flight typing, independent slides, reload and ACL", flush=True)
 
 
 def check_team(browser, base, entry):
@@ -853,12 +974,14 @@ def check_team(browser, base, entry):
     owner.get_by_role("button", name="Посмотреть, как соберутся 6 слайдов").wait_for()
     owner.goto(base + "/studio")
     onboard(owner)
-    check_agent(owner, base)
-    check_slide_text(browser, owner, base)
-    check_transitions(browser, owner, base)
-    check_picture_background(browser, owner, base)
-    check_section_order(browser, owner, base)
-    check_activity_studio(browser, owner, base)
+    only_collaboration = os.getenv("CUESTAGE_TEST_COLLAB") == "1"
+    if not only_collaboration:
+        check_agent(owner, base)
+        check_slide_text(browser, owner, base)
+        check_transitions(browser, owner, base)
+        check_picture_background(browser, owner, base)
+        check_section_order(browser, owner, base)
+        check_activity_studio(browser, owner, base)
     if os.getenv("CUESTAGE_TEST_ORIGINALS") == "1":
         check_live_originals(browser, owner, base)
     if os.getenv("CUESTAGE_TEST_IMPORT") == "1":
@@ -880,6 +1003,9 @@ def check_team(browser, base, entry):
     member.goto(base + "/admin")
     member.wait_for_url(base + "/")
     assert member.get_by_role("button", name="Пригласить").count() == 0
+    check_collaboration(browser, owner, member, base)
+    if only_collaboration:
+        return
 
     check_admin(owner, member, base)
 

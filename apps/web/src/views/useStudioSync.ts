@@ -1,0 +1,199 @@
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import type { DeckSummary, PublicPresentationConfig as Deck, StudioDeckPayload, StudioSavePayload } from "@annual/shared";
+import { expandUpdate, hasChanges, mapSelection, mergeStudio, studioChanges } from "./studioMerge";
+
+type TextControl = HTMLInputElement | HTMLTextAreaElement;
+type Params = {
+  deckId?: string;
+  login: string;
+  draft: Deck | null;
+  draftRef: RefObject<Deck | null>;
+  paused: boolean;
+  apply: (next: Deck, meta: DeckSummary, remoteBase?: Deck, remote?: Deck) => void;
+};
+
+export function useStudioSync({ deckId, login, draft, draftRef, paused, apply }: Params) {
+  const [base, setBase] = useState<Deck | null>(null);
+  const [version, setVersion] = useState(1);
+  const [remoteVersion, setRemoteVersion] = useState(1);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [collision, setCollision] = useState<{ mine: Deck; theirs: Deck; meta: DeckSummary;
+    preview?: { mine: string; theirs: string } }>();
+  const [blocked, setBlocked] = useState<Deck>();
+  const [retryAt, setRetryAt] = useState(0);
+  const generation = useRef(0);
+  const posting = useRef(false);
+  const uncertain = useRef<Deck | null>(null);
+  const selection = useRef<{ el: TextControl; value: string; start: number; end: number } | null>(null);
+  const announce = useCallback((v: number) => setRemoteVersion(prev => Math.max(prev, v)), []);
+  const reset = useCallback((deck: Deck | null, v = 1) => {
+    generation.current++;
+    posting.current = false;
+    uncertain.current = null;
+    setSaving(false);
+    setBase(deck);
+    setVersion(v);
+    setRemoteVersion(v);
+    setCollision(undefined);
+    setBlocked(undefined);
+    setRetryAt(0);
+    setError("");
+  }, []);
+  useEffect(() => () => { generation.current++; }, [deckId, login]);
+
+  const changes = useMemo(() => base && draft && studioChanges(base, draft), [base, draft]);
+  const dirty = !!changes && hasChanges(changes);
+  const pending = remoteVersion > version;
+  const url = "/api/studio/decks/" + encodeURIComponent(deckId ?? "");
+
+  useLayoutEffect(() => {
+    const saved = selection.current;
+    selection.current = null;
+    if (saved && saved.el === document.activeElement && saved.el.value !== saved.value) {
+      const { el, value, start, end } = saved;
+      el.setSelectionRange(mapSelection(value, el.value, start), mapSelection(value, el.value, end));
+    }
+  }, [draft]);
+
+  const receive = useCallback((payload: StudioDeckPayload, ancestor: Deck, own: boolean) => {
+    const local = draftRef.current;
+    if (!local || !base || payload.meta.id !== deckId) return false;
+    const remote = expandUpdate(payload, base, version);
+    // The server can commit a POST whose response is lost. Replaying a later
+    // keystroke against the pre-POST text would insert the sent prefix twice.
+    if (!own && uncertain.current && !hasChanges(studioChanges(uncertain.current, remote))) {
+      ancestor = uncertain.current;
+      own = true;
+    }
+    uncertain.current = null;
+    const result = mergeStudio(ancestor, local, remote);
+    if (!own && result.conflict) {
+      const theirs = mergeStudio(ancestor, local, remote, true).deck;
+      setCollision({ mine: result.deck, theirs, meta: payload.meta, preview: result.preview });
+    }
+    const el = document.activeElement;
+    if ((el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) &&
+        el.selectionStart !== null && el.selectionEnd !== null) {
+      selection.current = { el, value: el.value, start: el.selectionStart, end: el.selectionEnd };
+    }
+    apply(result.deck, payload.meta, own ? undefined : ancestor, remote);
+    setBase(remote);
+    setVersion(payload.version);
+    announce(payload.version);
+    setBlocked(undefined);
+    setError("");
+    setRetryAt(0);
+    return !result.conflict && local === ancestor;
+  }, [draftRef, deckId, announce, apply, base, version]);
+
+  // A socket event may arrive before the POST acknowledgement, or while another GET is in flight.
+  // Never apply it to a newer baseline, or count our own edit twice.
+  useEffect(() => {
+    if (!pending || saving || !base || paused || collision || !deckId) return;
+    const controller = new AbortController();
+    const epoch = generation.current;
+    const alive = () => !controller.signal.aborted && epoch === generation.current && !posting.current;
+    let timer: number;
+    async function pull() {
+      try {
+        const res = await fetch(url + "?since=" + version, {
+          signal: AbortSignal.any?.([controller.signal, AbortSignal.timeout(20000)]) ?? controller.signal,
+          cache: "no-store", headers: { "x-user-login": login }
+        });
+        const data = await res.json();
+        if (!alive()) return;
+        if (!res.ok) {
+          setError(data.error || "Не удалось получить изменения коллег");
+          if (res.status === 403 || res.status === 401 || res.status === 404) return;
+        } else if (data.version > version && data.meta.id === deckId) {
+          receive(data, base!, false);
+          return;
+        }
+      } catch {
+        if (!alive()) return;
+        setError("Нет связи с сервером. Повторяем синхронизацию…");
+      }
+      timer = window.setTimeout(pull, 2500);
+    }
+    void pull();
+    return () => { controller.abort(); window.clearTimeout(timer); };
+  }, [base, pending, saving, paused, collision, deckId, url, login, receive, version]);
+
+  const save = useCallback(async () => {
+    if (collision || posting.current || !deckId || !draft || !changes || !login || draft !== draftRef.current) return false;
+    if (!dirty) return !pending;
+    if (pending) return false;
+    if (changes.metaDirty && !draft.title.trim()) {
+      setError("Укажите название презентации для сохранения");
+      setBlocked(draft);
+      return false;
+    }
+    posting.current = true;
+    const epoch = generation.current;
+    setSaving(true);
+    setError("");
+    try {
+      const { dirtySlideIds, dirtyProductIds, structureDirty, interactiveDirty } = changes;
+      const payload: StudioSavePayload = {
+        ...changes, baseVersion: version, exactVersion: true,
+        deck: {
+          ...draft, transitionMs: draft.transitionMs ?? "auto",
+          slides: structureDirty ? draft.slides : draft.slides.filter(s => dirtySlideIds.includes(s.id)),
+          products: structureDirty ? draft.products : draft.products.filter(p => dirtyProductIds.includes(p.id)),
+          polls: interactiveDirty ? draft.polls : {}, quizzes: interactiveDirty ? draft.quizzes : {}
+        }
+      };
+      const res = await fetch(url + "/save", {
+        method: "POST", headers: { "Content-Type": "application/json", "x-user-login": login },
+        body: JSON.stringify(payload), signal: AbortSignal.timeout?.(30000)
+      });
+      const data = await res.json();
+      if (epoch !== generation.current) return false;
+      if (res.status === 409 && data.currentVersion > version) {
+        announce(data.currentVersion);
+        return false;
+      }
+      if (!res.ok || !data.deck) {
+        setError(data.error || "Не удалось сохранить изменения");
+        if (res.status >= 500 || res.status === 429) setRetryAt(Date.now() + 4000);
+        else setBlocked(draft);
+        return false;
+      }
+      return receive(data, draft, true);
+    } catch {
+      if (epoch === generation.current) {
+        uncertain.current = draft;
+        setError("Нет связи с сервером. Повторяем сохранение…");
+        setRetryAt(Date.now() + 3000);
+      }
+      return false;
+    } finally {
+      if (epoch === generation.current) {
+        posting.current = false;
+        setSaving(false);
+      }
+    }
+  }, [deckId, login, url, draft, draftRef, changes, dirty, pending, version, collision, announce, receive]);
+
+  const firstEdit = useRef(0);
+  useEffect(() => {
+    if (!dirty) firstEdit.current = 0;
+    if (!dirty || paused || pending || saving || collision || blocked === draft) return;
+    const now = Date.now();
+    firstEdit.current ||= now;
+    const delay = Math.max(retryAt - now, Math.min(230, firstEdit.current + 700 - now));
+    const timer = window.setTimeout(() => {
+      firstEdit.current = 0;
+      void save();
+    }, delay);
+    return () => window.clearTimeout(timer);
+  }, [dirty, draft, save, pending, saving, paused, collision, blocked, retryAt]);
+
+  function resolve(useMine: boolean) {
+    if (!collision || !draft) return;
+    if (!useMine) apply(mergeStudio(collision.mine, draft, collision.theirs, true).deck, collision.meta);
+    setCollision(undefined);
+  }
+  return { version, saving, dirty, save, error, reset, announce, collision, resolve, blocked: !!blocked };
+}

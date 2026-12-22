@@ -594,6 +594,8 @@ export interface BroadcastInfo {
 
 export interface StudioSavePayload {
   baseVersion: number;
+  /** Live editors rebase pending changes on the client before retrying. */
+  exactVersion?: boolean;
   deck: PublicPresentationConfig;
   dirtySlideIds: string[];
   deletedSlideIds: string[];

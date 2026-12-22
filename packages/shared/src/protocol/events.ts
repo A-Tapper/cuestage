@@ -119,6 +119,7 @@ export interface ServerToClientEvents {
 
   // Collaborative Studio broadcasts
   "studio:collaborators": (payload: { deckId: string; collaborators: StudioCollaborator[] }) => void;
+  "studio:version": (payload: { deckId: string; version: number }) => void;
   "studio:slidePatched": (payload: { deckId: string; slideId: string; slide: Slide; byLogin: string; version: number }) => void;
   "studio:productPatched": (payload: { deckId: string; productId: string; product: Product; byLogin: string; version: number }) => void;
   "studio:metaPatched": (payload: {
