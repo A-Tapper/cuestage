@@ -83,7 +83,7 @@ export interface ClientToServerEvents {
   "studio:patchProduct": (payload: { deckId: string; productId: string; product: Product }) => void;
   "studio:patchMeta": (payload: {
     deckId: string;
-    patch: Partial<Pick<PublicPresentationConfig, "title" | "subtitle" | "year" | "bgStyle" | "zoomCleanMode" | "curtain">>;
+    patch: Partial<Pick<PublicPresentationConfig, "title" | "subtitle" | "year" | "bgStyle" | "zoomCleanMode" | "transitionMs" | "curtain">>;
   }) => void;
   "studio:patchInteractive": (payload: {
     deckId: string;
@@ -123,7 +123,7 @@ export interface ServerToClientEvents {
   "studio:productPatched": (payload: { deckId: string; productId: string; product: Product; byLogin: string; version: number }) => void;
   "studio:metaPatched": (payload: {
     deckId: string;
-    patch: Partial<Pick<PublicPresentationConfig, "title" | "subtitle" | "year" | "bgStyle" | "zoomCleanMode" | "curtain">>;
+    patch: Partial<Pick<PublicPresentationConfig, "title" | "subtitle" | "year" | "bgStyle" | "zoomCleanMode" | "transitionMs" | "curtain">>;
     byLogin: string;
     version: number;
   }) => void;

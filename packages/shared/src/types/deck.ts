@@ -72,6 +72,14 @@ export interface BentoData {
 
 export type ImageFitMode = "contain" | "cover" | "fill";
 
+/** Unset slides inherit the deck. Zero cuts instantly, "auto" keeps the layout's entrance. */
+export type TransitionTime = "auto" | number;
+
+export function transitionTime(value: unknown): TransitionTime {
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) return "auto";
+  return value === 0 ? 0 : Math.max(100, Math.min(2000, Math.round(value)));
+}
+
 export interface SlideBackgroundImage {
   url: string;
   fit?: ImageFitMode;
@@ -486,6 +494,7 @@ export interface BaseSlide<L extends SlideLayout, D> {
   bgStyle?: BgStyle;
   /** Non-destructive override. Canvas and imported PPTX assets stay in data. */
   backgroundImage?: SlideBackgroundImage;
+  transitionMs?: number;
   speakerNotes: string;
   durationSec?: number;
   data: D;
@@ -523,6 +532,7 @@ export interface PresentationConfig {
   subtitle: string;
   bgStyle?: BgStyle;
   zoomCleanMode?: boolean;
+  transitionMs?: TransitionTime;
   curtain: CurtainConfig;
   directorPin: string;
   stageKey: string;

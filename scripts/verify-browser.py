@@ -582,6 +582,118 @@ def check_picture_background(browser, owner, base):
     print("PASS: uploaded backgrounds in Studio and playback, fitting, tone and reset", flush=True)
 
 
+def check_transitions(browser, owner, base):
+    session = owner.context.storage_state()
+    page = browser.new_page(storage_state=session, reduced_motion="no-preference",
+                            viewport={"width": 1366, "height": 768})
+    page.set_default_timeout(10000)
+    def hero(key):
+        return {"id": key, "layout": "hero", "productId": None, "speakerNotes": "",
+                "data": {"headline": key, "badge": "", "lead": "", "highlights": []}}
+    quiz = {"id": "q", "question": "Столица Италии?", "options": ["Рим", "Милан"],
+            "correctIndex": 0, "durationSec": 30, "productId": None}
+    activity = dict(hero("quiz"), layout="interactive",
+                    data={"interactiveType": "quiz", "interactiveId": "q", "headline": "Квиз"})
+    slides = [hero("Intro"), activity, dict(hero("Cut"), design="juicy"), hero("Fast")]
+    config = {"title": "Переходы", "products": [], "speakers": [], "polls": {},
+              "quizzes": {"q": quiz}, "slides": slides}
+    response = page.request.post(base + "/api/studio/decks/import-json", data={"config": config})
+    assert response.ok
+    deck_id = response.json()["deck"]["id"]
+    url = base + "/api/studio/decks/" + deck_id
+    page.goto(base + "/studio/" + deck_id)
+    page.get_by_text("Настройки презентации", exact=True).click()
+    default = page.get_by_label("Переходы между слайдами")
+    assert default.input_value() == "auto"
+    default.select_option("fade")
+    page.get_by_label("Длительность переходов").fill("1400")
+    outline = page.locator(".le-slide-jump")
+    outline.nth(2).click()
+    page.get_by_role("tab", name="Оформление", exact=True).click()
+    individual = page.get_by_label("Переход на этот слайд")
+    individual.select_option("off")
+    outline.nth(3).click()
+    page.get_by_role("tab", name="Оформление", exact=True).click()
+    individual.select_option("fade")
+    page.get_by_label("Длительность перехода на слайд").fill("150")
+    capture(page, "04-transitions")
+    with page.expect_response(url + "/save") as saved:
+        page.keyboard.press("Control+s")
+    assert saved.value.ok
+    page.reload()
+    outline.first.click()
+    deck = page.request.get(url).json()["deck"]
+    assert deck["transitionMs"] == 1400
+    assert [s.get("transitionMs") for s in deck["slides"]] == [None, None, 0, 150]
+    click(page, "Ещё действия")
+    page.get_by_role("menuitem", name=re.compile("Репетиция")).click()
+    rehearsal = page.get_by_role("dialog", name="Репетиция презентации")
+    forward = rehearsal.get_by_role("button", name="Вперёд →")
+    def check_fade(container):
+        pair = container.locator('[data-transition-ms="1400"]')
+        pair.locator("> [inert]").wait_for()
+        assert pair.evaluate("""el => {
+            const [old, next] = el.children;
+            return el.children.length === 2 && getComputedStyle(old).opacity === "1" &&
+                next.getAnimations().some(a => a.effect.getTiming().duration === 1400)
+        }""")
+    forward.click()
+    check_fade(rehearsal)
+    forward.click()
+    rehearsal.locator('[data-transition-ms="0"] .ho-frame[data-static]').wait_for()
+    assert not rehearsal.locator("[inert]").count()
+    forward.click()
+    rehearsal.locator('[data-transition-ms="150"]').wait_for()
+    rehearsal.locator("[inert]").wait_for(state="detached")
+    page.keyboard.press("Escape")
+    assert page.request.post(url + "/broadcast/start", data={}).ok
+    stage = browser.new_page(reduced_motion="no-preference")
+    stage.goto(base + "/stage/" + deck_id)
+    reduced = create_page(browser)
+    reduced.goto(base + "/stage/" + deck_id)
+    director = browser.new_page(storage_state=session, reduced_motion="no-preference")
+    director.goto(base + "/director/" + deck_id)
+    click(director, "Показать")
+    for screen in [stage, reduced]:
+        screen.locator(".show-slide").get_by_text("Intro", exact=True).first.wait_for()
+        screen.locator(".show-welcome").wait_for(state="detached")
+    director.locator(".dc-thumb").nth(1).click()
+    check_fade(stage.locator(".show-slide"))
+    reduced.locator('.show-slide [data-transition-ms="0"] .act-style').wait_for()
+    assert not reduced.locator(".show-slide [inert]").count()
+    reduced.emulate_media(reduced_motion="no-preference")
+    reduced.locator('.show-slide [data-transition-ms="1400"] .act-style').wait_for()
+    assert not reduced.locator(".show-slide [inert]").count()
+    stage.locator(".show-slide [inert]").wait_for(state="detached")
+    stage.locator(".show-slide .act-style").wait_for()
+    director.locator(".dc-thumb").nth(2).click()
+    stage.locator('.show-slide [data-transition-ms="0"] .ho-frame[data-static]').wait_for()
+    assert not stage.locator(".show-slide [inert]").count()
+    assert page.request.post(url + "/broadcast/stop", data={}).ok
+    for screen in [stage, reduced, director]:
+        screen.close()
+    page.reload()
+    page.get_by_text("Настройки презентации", exact=True).click()
+    default.select_option("off")
+    outline.nth(3).click()
+    page.get_by_role("tab", name="Оформление", exact=True).click()
+    individual.select_option("auto")
+    with page.expect_response(url + "/save") as saved:
+        page.keyboard.press("Control+s")
+    assert saved.value.ok
+    reset = page.request.get(url).json()["deck"]
+    assert reset["transitionMs"] == 0 and "transitionMs" not in reset["slides"][3]
+    outline.nth(2).click()
+    click(page, "Ещё действия")
+    page.get_by_role("menuitem", name=re.compile("Репетиция")).click()
+    forward.click()
+    rehearsal.locator('[data-transition-ms="0"]').get_by_text("Fast", exact=True).first.wait_for()
+    assert not rehearsal.locator("[inert]").count()
+    assert page.request.delete(url).ok
+    page.close()
+    print("PASS: inherited transitions, instant cuts, custom timings, interrupted fades and reduced motion", flush=True)
+
+
 def check_section_order(browser, owner, base):
     page = browser.new_page(storage_state=owner.context.storage_state(), reduced_motion="reduce",
                             viewport={"width": 1366, "height": 768})
@@ -649,6 +761,7 @@ def check_team(browser, base, entry):
     owner.goto(base + "/studio")
     onboard(owner)
     check_agent(owner, base)
+    check_transitions(browser, owner, base)
     check_picture_background(browser, owner, base)
     check_section_order(browser, owner, base)
     check_activity_studio(browser, owner, base)

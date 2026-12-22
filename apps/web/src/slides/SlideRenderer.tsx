@@ -1,4 +1,6 @@
-import { motion, useReducedMotion } from "framer-motion";
+import { motion } from "framer-motion";
+import { useStageReducedMotion } from "../design-system/useStageReducedMotion";
+import { transitionTime } from "@annual/shared";
 import type { CanvasElement, PresentationSnapshot, PublicPresentationConfig, Slide } from "@annual/shared";
 import { sectionOrdinal } from "../handoff/HandoffParts";
 import { HandoffSlide, usesHandoff } from "../handoff/HandoffSlide";
@@ -122,17 +124,19 @@ export function SlideRenderer({
   onDeleteCanvasElement,
   onDuplicateCanvasElement
 }: SlideRendererProps) {
-  const reducedMotion = useReducedMotion();
+  const reducedMotion = useStageReducedMotion();
   const slide = overrideSlide ?? deck.slides[snapshot.currentSlideIndex] ?? deck.slides[0];
   if (!slide) return null;
   const stepIndex = overrideStepIndex ?? snapshot.currentStepIndex;
+  const layoutEntrance = animate && !reducedMotion &&
+    transitionTime(slide.transitionMs ?? deck.transitionMs) === "auto";
 
   if (slide.design && usesHandoff(slide)) {
     const product = deck.products.find((p) => p.id === slide.productId);
     return <HandoffSlide key={slide.id} slide={slide} design={slide.design} stepIndex={stepIndex}
       ordinal={slide.designLayout === "section" ? sectionOrdinal(deck.slides, overrideSlide
         ? deck.slides.findIndex(s => s.id === slide.id) : snapshot.currentSlideIndex) : undefined}
-      product={product} staticFrame={!animate} showAllSteps={!animate && !overrideSlide && overrideStepIndex === undefined} />;
+      product={product} staticFrame={!layoutEntrance} showAllSteps={!animate && !overrideSlide && overrideStepIndex === undefined} />;
   }
 
   const content = renderLayout(slide, deck, snapshot, stepIndex, {
@@ -146,7 +150,7 @@ export function SlideRenderer({
   const frame = "flex-1 flex flex-col h-full min-h-0 overflow-hidden";
   // These layouts paint their own backgrounds. Fading the whole frame would
   // reveal the stage underneath. Keep their internal animations independent.
-  if (!animate || reducedMotion || slide.layout === "interactive" ||
+  if (!layoutEntrance || slide.layout === "interactive" ||
       slide.layout === "canvas" || slide.layout === "sandbox") {
     return <div key={slide.id} className={frame}>{content}</div>;
   }

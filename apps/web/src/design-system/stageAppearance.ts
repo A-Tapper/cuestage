@@ -21,7 +21,7 @@ export function pictureTone(picture: SlideBackgroundImage, slide?: Slide, ink?: 
 }
 
 export function hasAppearanceOverride(slide: Slide) {
-  return Boolean(slide.themeOverride || slide.bgStyle || slide.accentOverride || slidePicture(slide) ||
+  return Boolean(slide.transitionMs !== undefined || slide.themeOverride || slide.bgStyle || slide.accentOverride || slidePicture(slide) ||
     (slide.layout === "interactive" && (slide.data.backgroundColor || hasActivityStyle(slide.data.style))));
 }
 

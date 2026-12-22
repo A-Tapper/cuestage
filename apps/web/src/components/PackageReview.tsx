@@ -40,7 +40,7 @@ async function review(file: File, deck: PublicPresentationConfig) {
   // Sections and interactive slides have cross-references. Only let users
   // cherry-pick slides if their surrounding structure and settings are unchanged.
   const context = (d: PublicPresentationConfig) => JSON.stringify([
-    d.title, d.subtitle, d.year, d.bgStyle, d.zoomCleanMode, d.curtain, d.products, d.polls, d.quizzes,
+    d.title, d.subtitle, d.year, d.bgStyle, d.zoomCleanMode, d.transitionMs, d.curtain, d.products, d.polls, d.quizzes,
     d.slides.map(s => [s.id, s.productId])
   ]);
   const selectable = context(deck) === context(next) && incoming.size === next.slides.length;

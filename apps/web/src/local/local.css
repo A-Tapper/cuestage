@@ -1091,6 +1091,13 @@ body:has(.le-dialog[open]) {overflow:hidden}
 .cs-fields input[type=color] {width:40px;height:34px;background:white;padding:2px;border-radius:8px;border:1px solid #dedbe8;cursor:pointer}
 .cs-fields .cs-check {line-height:1.45;cursor:pointer;overflow-wrap:anywhere}
 .cs-fields .cs-picture {margin-top:0}
+.cs-transition {gap:8px}
+.cs-transition select {background:white;border:1px solid #dedbe8;min-width:0;color:#29233b}
+.cs-transition label {min-width:0}
+.cs-transition label>span {display:flex;align-items:center;justify-content:space-between;font-size:12px}
+.cs-transition strong {color:#5532cf;font-variant-numeric:tabular-nums}
+.cs-transition small {font-size:inherit}
+.cs-transition input[type=range] {min-height:20px!important;padding:0!important;cursor:pointer}
 .cs-picture [role=button] {flex-wrap:wrap}
 .cs-picture [role=button]>div:last-child {flex-basis:130px}
 .cs-picture [role=button]+div>div {flex-wrap:wrap;max-width:100%}

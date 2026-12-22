@@ -97,7 +97,9 @@ import { PptxImportModal } from "../components/PptxImportModal";
 import { SectionImportModal, type SectionImportPayload } from "../components/SectionImportModal";
 import { ShareDeckModal } from "../components/ShareDeckModal";
 import { SlideEditorPanel } from "../components/SlideEditorPanel";
+import { TransitionEditor } from "../components/TransitionEditor";
 import { StageCanvas } from "../design-system/StageCanvas";
+import { PlaybackStage } from "../design-system/PlaybackStage";
 import { SlideRenderer } from "../slides/SlideRenderer";
 
 const STUDIO_LOGIN_STORAGE = "annual_user_login";
@@ -473,7 +475,8 @@ export function DeckStudioView() {
     try {
       const payload: StudioSavePayload = {
         baseVersion: loadedVersion,
-        deck: draft,
+        // Undo can restore an older draft with no field. Send an explicit reset.
+        deck: { ...draft, transitionMs: draft.transitionMs ?? "auto" },
         dirtySlideIds: Array.from(dirtySlideIds),
         deletedSlideIds: Array.from(deletedSlideIds),
         dirtyProductIds: Array.from(dirtyProductIds),
@@ -783,7 +786,7 @@ export function DeckStudioView() {
 
   const queueMetaPatch = (
     _patch: Partial<
-      Pick<PublicPresentationConfig, "title" | "subtitle" | "year" | "bgStyle" | "zoomCleanMode" | "curtain">
+      Pick<PublicPresentationConfig, "title" | "subtitle" | "year" | "bgStyle" | "zoomCleanMode" | "transitionMs" | "curtain">
     >
   ) => {
     setMetaDirty(true);
@@ -1910,6 +1913,11 @@ export function DeckStudioView() {
           </div>
           <details className="le-studio-opts aurora-card">
             <summary>Настройки презентации</summary>
+            <TransitionEditor scope="deck" value={draft.transitionMs} change={transitionMs => {
+              pushHistory("meta:transition");
+              setDraft({ ...draft, transitionMs });
+              queueMetaPatch({ transitionMs });
+            }}/>
             <select
               title="Фон презентации по умолчанию"
               value={draft.bgStyle || "glow"}
@@ -2715,6 +2723,7 @@ export function DeckStudioView() {
           {selectedSlide && (
             <SlideEditorPanel
               slide={selectedSlide}
+              deckTransition={draft.transitionMs}
               product={draft.products.find(p => p.id === selectedSlide.productId)}
               allSlides={draft.slides}
               onSeparate={() => {
@@ -3163,7 +3172,7 @@ export function DeckStudioView() {
           aria-label="Репетиция презентации"
         >
           <div className="w-full max-w-[min(100vw-32px,calc((100vh-96px)*16/9))] shadow-2xl rounded-xl overflow-hidden">
-            <StageCanvas
+            <PlaybackStage
               deck={draft}
               snapshot={{ ...previewSnapshot, currentStepIndex: rehearsalStep }}
               overrideSlide={selectedSlide}
@@ -3177,7 +3186,7 @@ export function DeckStudioView() {
                 overrideStepIndex={rehearsalStep}
                 animate
               />
-            </StageCanvas>
+            </PlaybackStage>
           </div>
           <div className="mt-4 flex items-center gap-3 bg-white/10 border border-white/15 rounded-full px-4 py-2 text-xs text-white backdrop-blur">
             <button

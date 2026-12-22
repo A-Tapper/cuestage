@@ -1,6 +1,6 @@
 import type { PresentationSnapshot, PublicPresentationConfig } from "@annual/shared";
 import { QRCodeSVG } from "qrcode.react";
-import { StageCanvas } from "../design-system/StageCanvas";
+import { PlaybackStage } from "../design-system/PlaybackStage";
 import { SlideRenderer } from "../slides/SlideRenderer";
 import { usePresentationStore } from "../store/presentationStore";
 import { QaStageOverlay } from "./modules/qa/QaStageOverlay";
@@ -18,7 +18,7 @@ export function ShowScreen({deck,snapshot,safe}: {
   const featured = interactive.qa.find(q => q.id === interactive.featuredQaId && !q.hidden);
   const url = audienceLink(deck);
   const title = deck.curtain.title || deck.title;
-  const slide = <StageCanvas deck={deck} snapshot={snapshot} enableCurtain={false} showZoomSafe={safe}
+  const slide = <PlaybackStage deck={deck} snapshot={snapshot} enableCurtain={false} showZoomSafe={safe}
     qaOverlay={<>
       {!curtainOpen && <section className="show-welcome" data-effect={curtainEffect}>
         <div>
@@ -55,7 +55,7 @@ export function ShowScreen({deck,snapshot,safe}: {
       )}
     </>}>
       <SlideRenderer deck={deck} snapshot={snapshot}/>
-  </StageCanvas>;
+  </PlaybackStage>;
   return <>
     <div className="show-slide">{slide}</div>
     <QaStageOverlay question={featured} products={deck.products}/>

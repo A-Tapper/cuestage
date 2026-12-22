@@ -22,6 +22,7 @@ export function viewerDeck(config: PublicPresentationConfig, screen: "phone" | "
   return {
     id: config.id, title: config.title, subtitle: config.subtitle, year: config.year,
     bgStyle: config.bgStyle, zoomCleanMode: config.zoomCleanMode, publicUrl: config.publicUrl,
+    transitionMs: config.transitionMs,
     curtain: config.curtain, stageKey: "", products: config.products,
     speakers: screen === "phone" ? [] : config.speakers.map(({ id, name, role, initials, productIds }) => ({
       id, name, role, initials, productIds, token: ""

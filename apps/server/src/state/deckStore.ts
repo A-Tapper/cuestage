@@ -1,4 +1,4 @@
-import { currentSlide, duplicateSlide, inStudioOrder } from "@annual/shared";
+import { currentSlide, duplicateSlide, inStudioOrder, transitionTime } from "@annual/shared";
 import { viewerDeck } from "./audience.js";
 import type { TeamUploads } from "../team/uploads.js";
 import crypto from "node:crypto";
@@ -131,7 +131,7 @@ function studioFingerprint(deck: PresentationConfig) {
     slides: items(deck.slides ?? []),
     products: items(deck.products ?? []),
     order: hash([(deck.slides ?? []).map(s => s.id), (deck.products ?? []).map(p => p.id)]),
-    metadata: hash([deck.title, deck.subtitle, deck.year, deck.bgStyle, deck.zoomCleanMode, deck.curtain]),
+    metadata: hash([deck.title, deck.subtitle, deck.year, deck.bgStyle, deck.zoomCleanMode, deck.curtain, deck.transitionMs]),
     interactive: hash([deck.polls, deck.quizzes]),
   };
 }
@@ -596,6 +596,7 @@ export class DeckStore {
       directorPin: base.directorPin,
       title: (titleOverride || rawConfig.title || "Импортированная презентация").trim().slice(0, 100),
       curtain: rawConfig.curtain ?? base.curtain,
+      transitionMs: transitionTime(rawConfig.transitionMs),
       products: Array.isArray(rawConfig.products) ? rawConfig.products : base.products,
       slides: Array.isArray(rawConfig.slides) && rawConfig.slides.length > 0 ? rawConfig.slides : base.slides,
       stageKey: this.teamDesigns ? "" : rawConfig.stageKey ?? base.stageKey,
@@ -667,6 +668,7 @@ export class DeckStore {
       year: rawConfig.year !== undefined ? Number(rawConfig.year) || rec.config.year : rec.config.year,
       bgStyle: rawConfig.bgStyle !== undefined ? rawConfig.bgStyle : rec.config.bgStyle,
       zoomCleanMode: rawConfig.zoomCleanMode !== undefined ? Boolean(rawConfig.zoomCleanMode) : rec.config.zoomCleanMode,
+      transitionMs: transitionTime(rawConfig.transitionMs ?? rec.config.transitionMs),
       curtain: rawConfig.curtain ? { ...rec.config.curtain, ...rawConfig.curtain } : rec.config.curtain,
       products: Array.isArray(rawConfig.products) ? rawConfig.products : rec.config.products,
       slides,
@@ -718,7 +720,7 @@ export class DeckStore {
 
   patchMeta(
     deckId: string,
-    patch: Partial<Pick<PublicPresentationConfig, "title" | "subtitle" | "year" | "bgStyle" | "zoomCleanMode" | "curtain">>
+    patch: Partial<Pick<PublicPresentationConfig, "title" | "subtitle" | "year" | "bgStyle" | "zoomCleanMode" | "transitionMs" | "curtain">>
   ): { ok: true; version: number } | { ok: false; message: string } {
     const rec = this.loadDeckRecord(deckId);
     if (!rec) return { ok: false, message: "Презентация не найдена" };
@@ -738,6 +740,7 @@ export class DeckStore {
     if (patch.zoomCleanMode !== undefined) {
       rec.config.zoomCleanMode = Boolean(patch.zoomCleanMode);
     }
+    if (patch.transitionMs !== undefined) rec.config.transitionMs = transitionTime(patch.transitionMs);
     if (patch.curtain) {
       rec.config.curtain = { ...rec.config.curtain, ...patch.curtain, audienceLogoUrl: rec.config.curtain.audienceLogoUrl };
     }
@@ -1026,6 +1029,7 @@ export class DeckStore {
       if (incoming.zoomCleanMode !== undefined) {
         next.zoomCleanMode = Boolean(incoming.zoomCleanMode);
       }
+      if (incoming.transitionMs !== undefined) next.transitionMs = transitionTime(incoming.transitionMs);
       if (incoming.curtain) {
         next.curtain = {
           audienceLogoUrl: incoming.curtain.audienceLogoUrl ?? next.curtain.audienceLogoUrl,

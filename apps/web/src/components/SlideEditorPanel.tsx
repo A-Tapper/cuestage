@@ -2,6 +2,8 @@ import { CanvasCells, CanvasProperties, applyCanvasStyle } from "./CanvasPropert
 import { patchCanvasText } from "../slides/layouts/CanvasText";
 import { useState } from "react";
 import { hasAppearanceOverride, slidePicture, stageAppearance } from "../design-system/stageAppearance";
+import { TransitionEditor } from "./TransitionEditor";
+import type { TransitionTime } from "@annual/shared";
 import { confirmSlotReset, restyle } from "../local/StylePicker";
 import { ActivityStyleEditor } from "./ActivityStyleEditor";
 import { BackgroundImageEditor } from "./BackgroundImageEditor";
@@ -143,6 +145,7 @@ function ScreenElementToggle({
 }
 
 interface SlideEditorPanelProps {
+  deckTransition?: TransitionTime;
   onSeparate: () => void;
   onCopyStyle: (ids:Set<string>) => void;
   product?: Product;
@@ -159,6 +162,7 @@ interface SlideEditorPanelProps {
 }
 
 export function SlideEditorPanel({
+  deckTransition,
   onSeparate,
   onCopyStyle,
   slide,
@@ -306,6 +310,8 @@ export function SlideEditorPanel({
             </label>}
           </div>
 
+          <TransitionEditor scope="slide" value={slide.transitionMs} inherited={deckTransition}
+            change={transitionMs => onChangeSlide(s => ({ ...s, transitionMs }))}/>
           {slide.layout === "interactive" ? (
             <ActivityStyleEditor key={slide.id} slide={slide} color={appearance.swatch} ink={appearance.theme.text} allSlides={allSlides}
               polls={polls} quizzes={quizzes} authHeaders={authHeaders} change={onChangeSlide} copy={onCopyStyle} />

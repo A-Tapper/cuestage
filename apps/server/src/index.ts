@@ -1338,7 +1338,7 @@ export async function startPresentationServer(options: ServerOptions = {}) {
       return reply.code(403).send({ error: "Нет доступа к презентации" });
     }
     const patch = (req.body ?? {}) as Partial<
-      Pick<PublicPresentationConfig, "title" | "subtitle" | "year" | "bgStyle" | "zoomCleanMode" | "curtain">
+      Pick<PublicPresentationConfig, "title" | "subtitle" | "year" | "bgStyle" | "zoomCleanMode" | "transitionMs" | "curtain">
     >;
     const res = deckStore.patchMeta(req.params.deckId, patch);
     if (!res.ok) {

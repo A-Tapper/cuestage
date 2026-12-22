@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import {
   getSlideMaxStep,
   type Product,
@@ -52,7 +52,7 @@ export function StageCanvas({
   const maxStep = getSlideMaxStep(slide);
   const activeStep = overrideStepIndex ?? snapshot.currentStepIndex;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = viewportRef.current;
     if (!el) return;
     const update = () => {
