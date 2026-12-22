@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
@@ -251,12 +252,12 @@ async function main() {
       headers: { "x-user-login": "bob" }
     });
     const persisted = await persistedRes.json();
-    if (
-      persisted.deck.slides[0].data.headline !== "Правка Алисы" ||
-      persisted.deck.slides[1].data.milestone !== "Правка Боба" ||
-      persisted.deck.slides.length !== 4
-    ) {
-      throw new Error("SQLite did not preserve both concurrent edits + PPTX import");
+    // Both imports are in General. Bob's chapter follows the whole General folder.
+    const expected = [slide1.id, pSlide.transformSlide.id, pSlide.canvasSlide.id, slide2.id];
+    for (const deck of [syncedDeck, persisted.deck]) {
+      assert.deepEqual(deck.slides.map(s => s.id), expected);
+      assert.equal(deck.slides[0].data.headline, "Правка Алисы");
+      assert.equal(deck.slides[3].data.milestone, "Правка Боба");
     }
 
     console.log("VERIFY_COLLAB_PPTX_OK", {
