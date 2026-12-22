@@ -1,0 +1,2 @@
+.deck-cover {position:relative; overflow:hidden; pointer-events:none; user-select:none; outline:1px solid #2015310f; outline-offset:-1px; text-align:left; font-size:16px; line-height:1.5; letter-spacing:normal}
+.deck-cover * {animation:none !important; transition:none !important}

@@ -2,7 +2,7 @@ import { originalSteps, getOriginalLayout } from "./designPacks.js";
 import type { Slide, SlideLayout } from "../types/deck.js";
 import type { PollConfig, QuizConfig } from "../types/interactive.js";
 
-export type ArchetypeCategory = "Фокус" | "Данные" | "Медиа" | "Интерактив" | "Свободный холст";
+export type ArchetypeCategory = "Фокус" | "Данные" | "Медиа" | "Интерактив" | "Холст";
 
 export interface SlideArchetypeMeta {
   layout: SlideLayout;
@@ -33,7 +33,7 @@ export const SLIDE_ARCHETYPES: SlideArchetypeMeta[] = [
   },
   {
     layout: "bento",
-    label: "Bento-сетка",
+    label: "Сетка блоков",
     category: "Данные",
     description: "1–8 карточек, которые по клику подсвечиваются эффектом прожектора"
   },
@@ -69,8 +69,8 @@ export const SLIDE_ARCHETYPES: SlideArchetypeMeta[] = [
   },
   {
     layout: "sandbox",
-    label: "Свободный холст",
-    category: "Свободный холст",
+    label: "Медиа и HTML",
+    category: "Медиа",
     description: "Зацикленное видео, iframe (Figma/дашборд), кастомный HTML или мем"
   },
   {
@@ -132,8 +132,8 @@ export const SLIDE_ARCHETYPES: SlideArchetypeMeta[] = [
   },
   {
     layout: "canvas",
-    label: "Редактируемый холст",
-    category: "Свободный холст",
+    label: "Холст",
+    category: "Холст",
     description: "Свободное размещение текстов, картинок, плашек и таблиц или импорт PPTX"
   }
 ];
@@ -193,7 +193,7 @@ export function getSlideGuardrailWarnings(slide: Slide): string[] {
   }
 
   if (slide.layout === "bento" && slide.data.items.length > 8) {
-    warnings.push("В Bento-сетке рекомендуется не более 8 карточек для высокой читаемости.");
+    warnings.push("В сетке блоков рекомендуется не более 8 карточек для высокой читаемости.");
   }
 
   if (slide.layout === "kpi" && slide.data.metrics.length > 6) {
@@ -397,7 +397,7 @@ export function createDefaultSlide(
           id,
           productId,
           layout: "sandbox",
-          speakerNotes: "Свободный холст: видео без звука, iframe или авторский HTML-блок.",
+          speakerNotes: "Медиа и HTML: видео без звука, iframe или авторский HTML-блок.",
           data: {
             headline: "Интерактивный холст",
             mode: "html",
@@ -618,7 +618,7 @@ export function createDefaultSlide(
           layout: "canvas",
           speakerNotes: "Свободно редактируемый холст: перетаскивайте и меняйте элементы прямо на слайде.",
           data: {
-            headline: "Редактируемый холст",
+            headline: "Холст",
             elements: [
               {
                 id: `el-${uid}-1`,

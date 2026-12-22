@@ -1,5 +1,13 @@
 @import "tailwindcss";
 
+/* Fallback keyboard focus ring. Layered and zero-specificity, so scoped screen rules win. */
+@layer base {
+  :where(a, button, input, select, textarea, summary, [role="button"], [tabindex]):focus-visible {
+    outline: 2px solid #7c5cf6;
+    outline-offset: 2px;
+  }
+}
+
 :root {
   --p-accent: #F59E0B;
   --p-accent-text: #FDE68A;
@@ -81,10 +89,7 @@
 }
 
 .reflect-heading {
-  background: linear-gradient(180deg, #ffffff 15%, #ddd6fe 68%, #9382ff 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  color: #f5f3ff;
 }
 
 .reflect-glass-nav {
@@ -366,4 +371,10 @@ textarea[rows="1"] {
 
 .live-dot {
   animation: livePulse 1.8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spotlight-beam-left, .spotlight-beam-right, .spotlight-beam-center,
+  .curtain-aurora-wave, .curtain-star, .curtain-prism-ray, .live-dot {animation: none}
+  .st-card, .st-card-subtle, .aurora-bg, .reflect-btn-primary {transition: none}
 }

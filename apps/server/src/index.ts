@@ -44,7 +44,9 @@ import {
   AiRequestError,
   assistSlidesWithAi,
   getDefaultLlmRouterUrl,
+  getTeamAiDefault,
   listAvailableModels,
+  resolveAiCredentials,
   sanitizeCueStageSlide
 } from "./ai/aiClient.js";
 import { createDatabase } from "./db/database.js";
@@ -527,7 +529,8 @@ export async function startPresentationServer(options: ServerOptions = {}) {
   app.get("/api/studio/capabilities", async () => {
     const caps = await detectExactCapabilities();
     const defaultAiRouterUrl = getDefaultLlmRouterUrl() || undefined;
-    return { ...caps, defaultAiRouterUrl };
+    const team = getTeamAiDefault(teamMode);
+    return { ...caps, defaultAiRouterUrl, aiTeamDefault: { available: Boolean(team), model: team?.model } };
   });
 
   app.get("/api/studio/server-templates", async (req, reply) => {
@@ -1604,12 +1607,14 @@ export async function startPresentationServer(options: ServerOptions = {}) {
       provider?: AiProviderType;
       apiKey?: string;
       baseUrl?: string;
+      useTeamDefault?: boolean;
     };
     try {
+      const ai = resolveAiCredentials(body, teamMode, body.useTeamDefault || undefined);
       const result = await listAvailableModels({
-        provider: body.provider || "llm-router",
-        apiKey: body.apiKey || "",
-        baseUrl: body.baseUrl
+        provider: ai.provider || "llm-router",
+        apiKey: ai.apiKey || "",
+        baseUrl: ai.baseUrl
       });
       return { ok: true, ...result };
     } catch (err) {
@@ -1633,6 +1638,7 @@ export async function startPresentationServer(options: ServerOptions = {}) {
       apiKey?: string;
       baseUrl?: string;
       model?: string;
+      useTeamDefault?: boolean;
       action?: "improve-slide" | "generate-slides";
       prompt?: string;
       currentSlide?: Slide;
@@ -1644,12 +1650,13 @@ export async function startPresentationServer(options: ServerOptions = {}) {
       return reply.code(400).send({ error: "Неизвестное действие ИИ" });
     }
     try {
+      const ai = resolveAiCredentials(body, teamMode, body.useTeamDefault || undefined);
       const cat = designs.catalog(login, false);
       const result = await assistSlidesWithAi({
-        provider: body.provider || "llm-router",
-        apiKey: body.apiKey || "",
-        baseUrl: body.baseUrl,
-        model: body.model || "",
+        provider: ai.provider || "llm-router",
+        apiKey: ai.apiKey || "",
+        baseUrl: ai.baseUrl,
+        model: ai.model || "",
         action: body.action,
         prompt: body.prompt || "",
         currentSlide: body.currentSlide,
@@ -1694,6 +1701,17 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     }
   };
 
+  // An import without a key means "no AI", so the team default needs an explicit flag here.
+  const importAi = (
+    f: { aiApiKey?: string; aiProvider?: string; aiBaseUrl?: string; aiModel?: string },
+    useTeamDefault: boolean
+  ) =>
+    resolveAiCredentials(
+      { apiKey: f.aiApiKey, provider: f.aiProvider as AiProviderType | undefined, baseUrl: f.aiBaseUrl, model: f.aiModel },
+      teamMode,
+      useTeamDefault
+    );
+
   app.post("/api/studio/import-pptx/preview", async (req, reply) => {
     const login = getStudioLogin(req);
     const isDirector = isDirectorHeader(req);
@@ -1733,14 +1751,15 @@ export async function startPresentationServer(options: ServerOptions = {}) {
           return reply.code(400).send({ error: "Файл не передан" });
         }
 
+        const ai = importAi(fields, fields.aiUseTeamDefault === "true");
         const preview = await importPresentation(login, {
           filename,
           filePath: tmpFilePath,
           generateExact: fields.generateExact === "true" || fields.generateExact === "1",
-          aiApiKey: fields.aiApiKey || undefined,
-          aiProvider: (fields.aiProvider as AiProviderType | undefined) || undefined,
-          aiBaseUrl: fields.aiBaseUrl || undefined,
-          aiModel: fields.aiModel || undefined,
+          aiApiKey: ai.apiKey || undefined,
+          aiProvider: ai.provider || undefined,
+          aiBaseUrl: ai.baseUrl || undefined,
+          aiModel: ai.model || undefined,
           aiCustomPrompt: fields.aiCustomPrompt || undefined,
           aiUseVision: fields.aiUseVision !== undefined ? fields.aiUseVision !== "false" : undefined,
           aiRestructureSlides:
@@ -1770,6 +1789,7 @@ export async function startPresentationServer(options: ServerOptions = {}) {
       aiProvider?: AiProviderType;
       aiBaseUrl?: string;
       aiModel?: string;
+      aiUseTeamDefault?: boolean;
       aiCustomPrompt?: string;
       aiUseVision?: boolean;
       aiRestructureSlides?: boolean;
@@ -1785,14 +1805,15 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     }
 
     try {
+      const ai = importAi(body, body.aiUseTeamDefault === true);
       const preview = await importPresentation(login, {
         filename: body.filename || "presentation.pptx",
         buffer,
         generateExact: Boolean(body.generateExact),
-        aiApiKey: body.aiApiKey,
-        aiProvider: body.aiProvider,
-        aiBaseUrl: body.aiBaseUrl,
-        aiModel: body.aiModel,
+        aiApiKey: ai.apiKey,
+        aiProvider: ai.provider,
+        aiBaseUrl: ai.baseUrl,
+        aiModel: ai.model,
         aiCustomPrompt: body.aiCustomPrompt,
         aiUseVision: body.aiUseVision,
         aiRestructureSlides: body.aiRestructureSlides,

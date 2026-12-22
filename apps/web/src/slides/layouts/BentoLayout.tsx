@@ -2,6 +2,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import type { Product, Slide } from "@annual/shared";
 import { StyledMedia } from "./StyledMedia";
 import { slideText } from "../../design-system/slideText";
+import { useStageReducedMotion } from "../../design-system/useStageReducedMotion";
 
 interface Props {
   slide: Extract<Slide, { layout: "bento" }>;
@@ -10,6 +11,7 @@ interface Props {
 }
 
 export function BentoLayout({ slide, product, stepIndex }: Props) {
+  const reduced = useStageReducedMotion();
   const items = slide.data.items;
   const count = items.length;
   const hasItemImages = items.some((it) => Boolean(it.imageUrl));
@@ -159,7 +161,7 @@ export function BentoLayout({ slide, product, stepIndex }: Props) {
                     initial={{ opacity: 0, scale: 0.94 }}
                     animate={{ opacity: 1, scale: 1 }}
                     exit={{ opacity: 0, scale: 0.94 }}
-                    transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
+                    transition={{ duration: reduced ? 0 : 0.24, ease: [0.16, 1, 0.3, 1] }}
                     className="relative flex-1 min-h-0 w-full rounded-xl overflow-hidden"
                   >
                     <StyledMedia

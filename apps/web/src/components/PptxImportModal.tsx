@@ -13,22 +13,17 @@ import {
 } from "@annual/shared";
 import {
   AlertTriangle,
+  Check,
   CheckCircle2,
   CheckSquare,
   FileUp,
-  Layers,
   Loader2,
   Sparkles,
   Square,
   Type,
-  Upload,
-  Wand2
+  Upload
 } from "lucide-react";
-import {
-  AiModelPicker,
-  loadStoredAiConfig,
-  type AiStoredConfig
-} from "./AiModelPicker";
+import { AiConnection, useAiSource } from "./AiModelPicker";
 import { useTeam } from "../team/api";
 import { extractPptxFontFamilies } from "../utils/pptxFontScanner";
 
@@ -45,11 +40,6 @@ interface PptxImportModalProps {
     newProduct?: Product;
     slides: Slide[];
   }) => void | Promise<void>;
-}
-
-interface CapabilitiesInfo {
-  exactAvailable: boolean;
-  pdfAvailable: boolean;
 }
 
 function uploadMultipartWithProgress<T>(
@@ -85,21 +75,64 @@ function uploadMultipartWithProgress<T>(
 
 const MODE_CARDS: { id: PptxImportMode; title: string; desc: string }[] = [
   {
+    id: "exact",
+    title: "Оставить как есть",
+    desc: "Каждый слайд станет точной картинкой, заметки попадут в суфлёр."
+  },
+  {
     id: "transform",
-    title: "Шаблоны CueStage",
-    desc: "Тексты, таблицы и графики займут места в подходящих макетах."
+    title: "Переверстать в стиль команды",
+    desc: "Тексты, таблицы и графики встанут в макеты команды."
   },
   {
     id: "canvas",
-    title: "Редактируемый холст",
-    desc: "Текст, фигуры и изображения останутся отдельными объектами. Проверьте результат перед импортом."
-  },
-  {
-    id: "exact",
-    title: "Изображения слайдов",
-    desc: "Каждый слайд станет картинкой. Заметки останутся в суфлёре."
+    title: "Разобрать на объекты",
+    desc: "Текст, фигуры и картинки можно будет править по отдельности."
   }
 ];
+
+function ModeArt({ id, dim }: { id: PptxImportMode; dim: boolean }) {
+  return (
+    <svg
+      viewBox="0 0 120 56"
+      aria-hidden="true"
+      className={"w-full h-12 rounded-lg " + (dim ? "opacity-40 grayscale" : "")}
+      fill="none"
+      stroke="#8e75f5"
+      strokeWidth="1.5"
+    >
+      <rect width="120" height="56" rx="8" fill="#f2efff" stroke="none" />
+      {id === "exact" && (
+        <>
+          <rect x="34" y="10" width="52" height="36" rx="3" fill="#fff" />
+          <path d="M36 42l14-15 10 10 7-7 17 14" />
+          <circle cx="73" cy="20" r="3.5" />
+        </>
+      )}
+      {id === "transform" && (
+        <>
+          <rect x="12" y="13" width="38" height="30" rx="3" fill="#fff" stroke="#b9b3cc" />
+          <path d="M17 21h19M17 27h27M17 33h12M17 38h22" stroke="#b9b3cc" />
+          <path d="M55 28h9m-4-4l4 4-4 4" />
+          <rect x="70" y="13" width="38" height="30" rx="3" fill="#5b36df" stroke="none" />
+          <path d="M75 20h18" stroke="#fff" strokeWidth="2.5" />
+          <path d="M75 26h8v11h-8zM85 26h8v11h-8zM95 26h8v11h-8z" fill="#fff" stroke="none" />
+        </>
+      )}
+      {id === "canvas" && (
+        <>
+          <rect x="24" y="8" width="72" height="40" rx="3" fill="#fff" strokeDasharray="3 3" />
+          <path d="M32 17h26M32 23h18" stroke="#5b36df" strokeWidth="2.5" />
+          <rect x="66" y="14" width="22" height="16" rx="2" fill="#d9d0ff" />
+          <circle cx="41" cy="37" r="5.5" fill="#d9d0ff" />
+          <rect x="56" y="35" width="32" height="7" rx="2" fill="#fff" />
+        </>
+      )}
+    </svg>
+  );
+}
+
+const notice = "p-3 rounded-xl bg-[#fff7e5] text-xs text-[#73420b]";
 
 export function PptxImportModal({
   open,
@@ -110,15 +143,16 @@ export function PptxImportModal({
   onClose,
   onImport
 }: PptxImportModalProps) {
-  const { catalog } = useTeam();
+  const { catalog, teamMode } = useTeam();
   const enabledPacks = catalog.packs.filter((p) => catalog.enabledPackIds.includes(p.id));
   const inputRef = useRef<HTMLInputElement>(null);
   const fontInputRef = useRef<HTMLInputElement>(null);
-  const [caps, setCaps] = useState<CapabilitiesInfo>({ exactAvailable: true, pdfAvailable: true });
-  const [defaultMode, setDefaultMode] = useState<PptxImportMode>("transform");
+  const ai = useAiSource(open);
+  const exactAvailable = ai.caps?.exactAvailable ?? true;
+  // null: nobody has chosen yet, so the recommendation for the file type applies.
+  const [choice, setChoice] = useState<PptxImportMode | null>(null);
   const [generateExactToo, setGenerateExactToo] = useState(true);
-  const [showAi, setShowAi] = useState(false);
-  const [aiConfig, setAiConfig] = useState<AiStoredConfig>(() => loadStoredAiConfig());
+  const [aiOn, setAiOn] = useState(true);
   const [aiCustomPrompt, setAiCustomPrompt] = useState("");
   const [aiDesign, setAiDesign] = useState<string>("auto");
   const [aiUseVision, setAiUseVision] = useState(true);
@@ -161,18 +195,26 @@ export function PptxImportModal({
   useEffect(() => {
     if (!open) return;
     setTargetSection(createDeck ? "__general__" : initialTargetSection || "__new__");
-    setAiConfig(loadStoredAiConfig());
-    fetch("/api/studio/capabilities")
-      .then((r) => r.json())
-      .then((d: CapabilitiesInfo) => setCaps(d))
-      .catch(() => {});
   }, [open, createDeck, initialTargetSection]);
 
   const [isPdf, setIsPdf] = useState(false);
+  const [sourceFile, setSourceFile] = useState<File | null>(null);
+  const recommendedMode: PptxImportMode = ai.ready || !exactAvailable ? "transform" : "exact";
+  const defaultMode = choice && (choice !== "exact" || exactAvailable) ? choice : recommendedMode;
   const review = useCanvasReview((previewSlides ?? []).filter(p =>
     selectedIds[p.index] && (perSlideMode[p.index] ?? defaultMode) === "canvas"));
 
   if (!open) return null;
+
+  // Without AI nobody picks the style, so the chosen pack is applied here.
+  const plainPack =
+    aiDesign === "classic" || (aiDesign === "auto" && !teamMode)
+      ? undefined
+      : enabledPacks.find((p) => p.id === (aiDesign === "auto" ? "brand" : aiDesign)) ?? enabledPacks[0];
+  const restyle = (slide: Slide): Slide =>
+    aiAppliedInfo || !plainPack || ["canvas", "sandbox", "interactive"].includes(slide.layout)
+      ? slide
+      : { ...slide, design: plainPack.id };
 
   const resetAll = () => {
     review.reset();
@@ -235,7 +277,7 @@ export function PptxImportModal({
     }
   };
 
-  const handleFile = async (file: File, opts?: { skipFontCheck?: boolean }) => {
+  const handleFile = async (file: File, opts?: { skipFontCheck?: boolean; withAi?: boolean }) => {
     if (loading || checkingFonts) return;
     setError(null);
     setFontUploadError(null);
@@ -250,13 +292,22 @@ export function PptxImportModal({
       return;
     }
 
-    const prepared=lower.endsWith(".layers.pptx");
-    const useAi = !prepared && defaultMode === "transform" && showAi && Boolean(aiConfig.apiKey.trim());
-    const wantExact =
-      defaultMode === "exact" ||
-      generateExactToo ||
-      lower.endsWith(".pdf") ||
-      (useAi && aiUseVision);
+    const pdf = lower.endsWith(".pdf");
+    const prepared = lower.endsWith(".layers.pptx");
+    // The file may arrive before the server has said what it can do.
+    setCheckingFonts(true);
+    const source = await ai.resolve();
+    setCheckingFonts(false);
+    const { caps } = source;
+    const chosen = opts?.withAi ? "transform" : choice;
+    const mode: PptxImportMode =
+      chosen && (chosen !== "exact" || pdf || caps.exactAvailable)
+        ? chosen
+        : pdf || (!source.ready && caps.exactAvailable)
+          ? "exact"
+          : "transform";
+    const useAi = !prepared && mode === "transform" && (opts?.withAi || aiOn) && source.ready;
+    const wantExact = mode === "exact" || generateExactToo || pdf || (useAi && aiUseVision);
 
     if (!prepared && lower.endsWith(".pptx") && wantExact && caps.exactAvailable && !opts?.skipFontCheck) {
       setCheckingFonts(true);
@@ -295,6 +346,7 @@ export function PptxImportModal({
     }
 
     setPendingFontCheck(null);
+    setSourceFile(file);
     setDeckTitle(file.name.replace(/\.(?:layers\.)?(pptx|pdf)$/i, "").slice(0, 100));
     setLoading(true);
     setUploadProgress(0);
@@ -305,10 +357,14 @@ export function PptxImportModal({
       const formData = new FormData();
       formData.append("generateExact", String(wantExact));
       if (useAi) {
-        formData.append("aiApiKey", aiConfig.apiKey.trim());
-        formData.append("aiProvider", aiConfig.provider);
-        if (aiConfig.baseUrl.trim()) formData.append("aiBaseUrl", aiConfig.baseUrl.trim());
-        if (aiConfig.model.trim()) formData.append("aiModel", aiConfig.model.trim());
+        if (source.useTeam) {
+          formData.append("aiUseTeamDefault", "true");
+        } else {
+          formData.append("aiApiKey", ai.config.apiKey.trim());
+          formData.append("aiProvider", ai.config.provider);
+          if (ai.config.baseUrl.trim()) formData.append("aiBaseUrl", ai.config.baseUrl.trim());
+          formData.append("aiModel", ai.config.model.trim());
+        }
         if (aiCustomPrompt.trim()) formData.append("aiCustomPrompt", aiCustomPrompt.trim());
         if (aiDesign) formData.append("aiDesign", aiDesign);
         formData.append("aiUseVision", String(aiUseVision));
@@ -325,7 +381,6 @@ export function PptxImportModal({
         aiTransformedCount?: number;
         sourceSlideCount?: number;
         preservedMediaCount?: number;
-        capabilities?: CapabilitiesInfo;
         slides?: PptxPreviewSlide[];
         aiWarning?: string;
         missingFonts?: string[];
@@ -355,7 +410,6 @@ export function PptxImportModal({
       if (json.recommendedThemeId && json.recommendedThemeId in MOOD_THEMES) {
         setNewSectionTheme(json.recommendedThemeId);
       }
-      if (json.capabilities) setCaps(json.capabilities);
       if (!newSectionName.trim() && json.suggestedProductName) {
         setNewSectionName(json.suggestedProductName.slice(0, 50));
       }
@@ -368,15 +422,15 @@ export function PptxImportModal({
           modes[s.index]="canvas";
         } else if (json.aiApplied) {
           modes[s.index] = "transform";
-        } else if (lower.endsWith(".pdf")) {
-          modes[s.index] = "exact";
-        } else if (defaultMode === "exact" && !s.exactSlide) {
+        } else if (pdf) {
+          modes[s.index] = mode === "transform" ? "transform" : "exact";
+        } else if (mode === "exact" && !s.exactSlide) {
           modes[s.index] = "canvas";
         } else {
-          modes[s.index] = defaultMode;
+          modes[s.index] = mode;
         }
       }
-      setIsPdf(lower.endsWith(".pdf"));
+      setIsPdf(pdf);
       setPreviewSlides(json.slides);
       setSelectedIds(sel);
       setPerSlideMode(modes);
@@ -440,7 +494,7 @@ export function PptxImportModal({
           ? p.exactSlide
           : mode === "canvas"
             ? review.substitute(p.canvasSlide)
-            : p.transformSlide;
+            : restyle(p.transformSlide);
       return {
         ...JSON.parse(JSON.stringify(base)),
         productId
@@ -464,14 +518,41 @@ export function PptxImportModal({
     ? previewSlides.filter((p) => selectedIds[p.index]).length
     : 0;
 
+  const modeOf = (p: PptxPreviewSlide) => perSlideMode[p.index] ?? defaultMode;
+  const canUse = (p: PptxPreviewSlide, mode: PptxImportMode) =>
+    mode === "exact" ? Boolean(p.exactSlide) : mode !== "canvas" || !(aiAppliedInfo || isPdf);
+  const plainTransform =
+    !aiAppliedInfo && (previewSlides ?? []).some((p) => selectedIds[p.index] && modeOf(p) === "transform");
+  const exactReason = ai.caps?.pdfAvailable
+    ? "Для PPTX на этом сервере недоступно. Сохраните файл в PowerPoint как PDF и загрузите его."
+    : "На этом сервере недоступно. Обратитесь к администратору.";
+
+  const stylePicker = (
+    <div role="group" aria-label="Стиль" className="flex flex-wrap items-center gap-1.5 text-xs text-slate-300">
+      <span className="mr-1">Стиль</span>
+      {[{ id: "auto", name: "Авто" }, ...enabledPacks, { id: "classic", name: "Классический" }].map((p) => (
+        <button
+          key={p.id}
+          type="button"
+          aria-pressed={aiDesign === p.id}
+          onClick={() => setAiDesign(p.id)}
+          className="min-h-9 px-3 rounded-lg border border-white/10 bg-white/5 text-xs"
+        >
+          {p.name}
+        </button>
+      ))}
+    </div>
+  );
+
   const targetSectionPicker = !createDeck ? (
     <div className="p-3.5 rounded-xl bg-white/[0.03] border border-white/10 grid grid-cols-1 md:grid-cols-3 gap-2.5">
       <div>
-        <label className="text-[11px] text-slate-400">Куда импортировать</label>
+        <label htmlFor="import-target" className="text-xs text-slate-300">Куда импортировать</label>
         <select
+          id="import-target"
           value={targetSection}
           onChange={(e) => setTargetSection(e.target.value)}
-          className="w-full mt-1 rounded-lg bg-white/5 border border-white/15 px-2.5 py-1.5 text-xs text-white"
+          className="w-full mt-1 rounded-lg bg-white/5 border border-white/15 px-2.5 py-1.5 min-h-10 text-xs text-white"
         >
           <option value="__new__" className="bg-[#0B1121]">+ Новый раздел продукта</option>
           <option value="__general__" className="bg-[#0B1121]">В общие слайды</option>
@@ -485,20 +566,22 @@ export function PptxImportModal({
       {targetSection === "__new__" && (
         <>
           <div>
-            <label className="text-[11px] text-slate-400">Название нового раздела</label>
+            <label htmlFor="import-section" className="text-xs text-slate-300">Название нового раздела</label>
             <textarea rows={1}
+              id="import-section"
               value={newSectionName}
               onChange={(e) => setNewSectionName(e.target.value)}
               placeholder="Например: Облачный шлюз"
-              className="w-full mt-1 rounded-lg bg-white/5 border border-white/15 px-2.5 py-1.5 text-xs text-white"
+              className="w-full mt-1 rounded-lg bg-white/5 border border-white/15 px-2.5 py-1.5 min-h-10 text-xs text-white"
             />
           </div>
           <div>
-            <label className="text-[11px] text-slate-400">Тема раздела</label>
+            <label htmlFor="import-theme" className="text-xs text-slate-300">Тема раздела</label>
             <select
+              id="import-theme"
               value={newSectionTheme}
               onChange={(e) => setNewSectionTheme(e.target.value as ThemeId)}
-              className="w-full mt-1 rounded-lg bg-white/5 border border-white/15 px-2.5 py-1.5 text-xs text-white"
+              className="w-full mt-1 rounded-lg bg-white/5 border border-white/15 px-2.5 py-1.5 min-h-10 text-xs text-white"
             >
               {MOOD_THEME_LIST.map((t) => (
                 <option key={t.id} value={t.id} className="bg-[#0B1121]">
@@ -513,7 +596,26 @@ export function PptxImportModal({
   ) : null;
 
   return (
-    <EditorDialog title="Импорт PowerPoint и PDF" close={() => {resetAll(); onClose()}} wide busy={loading || uploadingFonts}>
+    <EditorDialog title="Импорт PowerPoint и PDF" close={() => {resetAll(); onClose()}} wide busy={loading || uploadingFonts}
+      footer={previewSlides && <>
+        {(selectedCount === 0 || review.blocked) && (
+          <span id="import-blocked" className="mr-auto text-[13px] text-[#5b556e]">
+            {selectedCount === 0 ? "Выберите хотя бы один слайд." : "Ответьте на вопросы под списком слайдов."}
+          </span>
+        )}
+        <button type="button" className="le-button" disabled={loading} onClick={resetAll}>
+          Назад
+        </button>
+        <button
+          type="button"
+          className="le-button le-play"
+          disabled={loading || review.blocked || selectedCount === 0}
+          aria-describedby={selectedCount === 0 || review.blocked ? "import-blocked" : undefined}
+          onClick={handleConfirmImport}
+        >
+          {loading ? "Сохраняем…" : "Импортировать (" + selectedCount + ")"}
+        </button>
+      </>}>
       <div className="le-studio-tool space-y-4">
         {!previewSlides ? (
           pendingFontCheck ? (
@@ -551,7 +653,7 @@ export function PptxImportModal({
                     return (
                       <span
                         key={font}
-                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium border ${
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium border ${
                           isMissing
                             ? "bg-amber-500/20 border-amber-400/45 text-amber-200"
                             : "bg-emerald-500/15 border-emerald-400/35 text-emerald-200"
@@ -597,7 +699,7 @@ export function PptxImportModal({
                 />
                 {uploadingFonts ? (
                   <div className="flex items-center justify-center gap-2 text-xs font-semibold text-amber-300">
-                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <Loader2 className="w-4 h-4 animate-spin motion-reduce:animate-none" />
                     <span>Устанавливаем шрифты на сервер…</span>
                   </div>
                 ) : (
@@ -606,7 +708,7 @@ export function PptxImportModal({
                     <div className="text-xs font-semibold text-white">
                       Перетащите файлы шрифтов сюда или нажмите для выбора
                     </div>
-                    <div className="text-[11px] text-slate-400">
+                    <div className="text-xs text-slate-400">
                       Поддерживаются .ttf, .otf, .ttc и .zip-архивы (можно выбрать сразу все начертания, до 25 МБ)
                     </div>
                   </div>
@@ -671,8 +773,125 @@ export function PptxImportModal({
               </div>
             </div>
           ) : (
-          <div className="space-y-4">
-            {/* File Dropzone */}
+          <div className="space-y-3">
+            <div role="group" aria-label="Что сделать со слайдами" className="space-y-2">
+              <h3 className="text-[15px] font-bold">Что сделать со слайдами</h3>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                {MODE_CARDS.map((card) => {
+                  const disabled = card.id === "exact" && !exactAvailable;
+                  // Until the server has answered, the recommendation is unknown and nothing is preselected.
+                  const selected = defaultMode === card.id && Boolean(ai.caps || choice);
+                  const badge =
+                    ai.caps && card.id === recommendedMode
+                      ? card.id === "exact"
+                        ? "Рекомендуем"
+                        : "Рекомендуем для PPTX"
+                      : undefined;
+                  return (
+                    <button
+                      key={card.id}
+                      type="button"
+                      disabled={disabled || loading || checkingFonts}
+                      aria-pressed={selected}
+                      onClick={() => setChoice(card.id)}
+                      className={
+                        "relative flex flex-col gap-1 p-2.5 rounded-xl border text-left " +
+                        (disabled
+                          ? "bg-white! border-[#e4e2ed]! opacity-100! cursor-not-allowed!"
+                          : selected
+                            ? "bg-[#f4efff]! border-[#5b36df]! ring-1 ring-[#5b36df]"
+                            : "bg-white! border-[#d8d4e6]! hover:border-[#856ae4]!")
+                      }
+                    >
+                      {selected && (
+                        <span className="absolute top-1.5 right-1.5 grid place-items-center w-5 h-5 rounded-full bg-[#5b36df]">
+                          <Check aria-hidden="true" className="w-3.5 h-3.5" color="#fff" strokeWidth={3} />
+                        </span>
+                      )}
+                      <ModeArt id={card.id} dim={disabled} />
+                      <strong className={"text-sm leading-snug " + (disabled ? "text-[#6b667a]" : "text-[#28223d]")}>{card.title}</strong>
+                      <span className={"text-xs leading-snug " + (disabled ? "text-[#6b667a]" : "text-[#5b556e]")}>
+                        {disabled ? exactReason : card.desc}
+                      </span>
+                      {badge && (
+                        <span className="mt-auto self-start px-2 rounded-full border border-[#d9d0ff] bg-white text-xs text-[#5435c6]">
+                          {badge}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {defaultMode === "transform" && (
+              // Touching these settings is a choice: without it the panel would close while a key is being entered.
+              <div className="space-y-1.5 rounded-xl border border-white/10 px-3 py-2" onClickCapture={() => setChoice("transform")}>
+                {stylePicker}
+                {ai.ready ? (
+                  <>
+                    <label className="flex items-start gap-2 text-xs text-slate-300 cursor-pointer">
+                      <input type="checkbox" checked={aiOn} onChange={(e) => setAiOn(e.target.checked)} />
+                      <span>
+                        <span className="block text-white">Подобрать макеты с ИИ</span>
+                        {aiOn
+                          ? `${aiUseVision ? "Тексты и изображения" : "Тексты"} слайдов получит модель ${ai.model}.`
+                          : "Тексты встанут в макеты по порядку. Проверьте слайды перед импортом."}
+                      </span>
+                    </label>
+                    {aiOn && (
+                      <details className="text-xs text-slate-300">
+                        <summary className="cursor-pointer py-1.5">Настройки ИИ</summary>
+                        <div className="space-y-2 pt-1">
+                          <label className="block">
+                            Что изменить на слайдах
+                            <textarea
+                              rows={2}
+                              value={aiCustomPrompt}
+                              onChange={(e) => setAiCustomPrompt(e.target.value)}
+                              placeholder="Например, оставь по три тезиса, остальные детали вынеси в заметки"
+                              className="block w-full mt-1 rounded-lg border px-2.5 py-1.5 text-xs"
+                            />
+                          </label>
+                          <label className="flex items-center gap-2 min-h-9 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={aiUseVision}
+                              onChange={(e) => setAiUseVision(e.target.checked)}
+                            />
+                            Показать модели изображения слайдов
+                          </label>
+                          <label className="flex items-center gap-2 min-h-9 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={aiRestructureSlides}
+                              onChange={(e) => setAiRestructureSlides(e.target.checked)}
+                            />
+                            Разрешить объединять и разбивать слайды
+                          </label>
+                        </div>
+                      </details>
+                    )}
+                  </>
+                ) : (
+                  ai.caps && (
+                    <p className="text-xs text-slate-300">
+                      Без ИИ тексты встанут в макеты по порядку. Проверьте слайды перед импортом.
+                    </p>
+                  )
+                )}
+                <AiConnection ai={ai} authHeaders={authHeaders} />
+              </div>
+            )}
+
+            {defaultMode==="canvas" && <details className="rounded-xl border border-white/10 p-3 space-y-1 text-xs text-slate-300">
+              <summary className="cursor-pointer min-h-6 text-white">Точное оформление из PowerPoint</summary>
+              <p>В Windows с установленным PowerPoint скачайте скрипт, запустите в PowerShell и выберите свой PPTX.
+                Загрузите созданную рядом копию <b>*.layers.pptx</b>. Исходный файл останется без изменений.</p>
+              <a className="inline-block text-amber-300 hover:underline" download="Prepare-CueStage.ps1"
+                href={new URL("../utils/Prepare-CueStage.ps1",import.meta.url).href}>Скачать скрипт подготовки слоёв</a>
+              <p>Для обычного PPTX можно добавить снимки PNG при проверке слайдов. Выполняйте скрипт только с доверенными файлами.</p>
+            </details>}
             <div
               onDragOver={(e) => {
                 e.preventDefault();
@@ -680,7 +899,7 @@ export function PptxImportModal({
               }}
               onDragLeave={() => setDragOver(false)}
               onDrop={handleDrop}
-              className={`rounded-2xl border-2 border-dashed p-8 text-center transition ${
+              className={`rounded-2xl border-2 border-dashed p-4 text-center transition ${
                 dragOver
                   ? "border-amber-400 bg-amber-500/15"
                   : "border-white/15 bg-white/[0.03] hover:border-white/30"
@@ -699,10 +918,10 @@ export function PptxImportModal({
               />
               {loading || checkingFonts ? (
                 <div className="flex flex-col items-center gap-2 text-amber-300">
-                  <Loader2 className="w-8 h-8 animate-spin" />
+                  <Loader2 className="w-8 h-8 animate-spin motion-reduce:animate-none" />
                   <div className="text-sm font-semibold">
                     {checkingFonts
-                      ? "Проверяем шрифты презентации…"
+                      ? "Проверяем файл…"
                       : uploadProgress !== null && uploadProgress < 100
                         ? `Загрузка файла на сервер: ${uploadProgress}%`
                         : "Переносим слайды и заметки…"}
@@ -720,153 +939,28 @@ export function PptxImportModal({
                   </div>
                 </div>
               ) : (
-                <div className="space-y-3">
-                  <FileUp className="w-9 h-9 text-amber-300 mx-auto" />
-                  <div className="text-sm font-semibold text-white">
-                    Перетащите файл <span className="text-amber-300">.pptx</span> или{" "}
-                    <span className="text-amber-300">.pdf</span> сюда
+                <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-3">
+                  <FileUp aria-hidden="true" className="w-7 h-7 text-amber-300" />
+                  <div className="text-left">
+                    <div className="text-sm font-semibold text-white">Перетащите файл .pptx или .pdf сюда</div>
+                    <div className="text-xs text-slate-400">До 200 МБ</div>
                   </div>
-                  <div className="text-[11px] text-slate-400">
-                    До 200 МБ · файл загрузится в Studio
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => inputRef.current?.click()}
-                    className="px-5 py-2 rounded-xl text-xs font-bold aurora-accent-gradient text-slate-950"
-                  >
+                  <button type="button" onClick={() => inputRef.current?.click()} className="le-button le-play">
                     Выбрать файл
                   </button>
                 </div>
               )}
             </div>
-            {/* Step 1: Default Mode Cards */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-              {MODE_CARDS.map((card) => {
-                const disabled = card.id === "exact" && !caps.exactAvailable && !caps.pdfAvailable;
-                const active = defaultMode === card.id;
-                return (
-                  <button
-                    key={card.id}
-                    type="button"
-                    disabled={disabled}
-                    aria-pressed={active}
-                    onClick={() => setDefaultMode(card.id)}
-                    className={`p-3.5 rounded-xl border text-left space-y-1.5 transition ${
-                      active
-                        ? "border-amber-400 bg-amber-500/15 text-white"
-                        : "border-white/10 bg-white/5 text-slate-300 hover:bg-white/10"
-                    } ${disabled ? "opacity-40 cursor-not-allowed" : ""}`}
-                  >
-                    <div className="text-xs font-bold text-white flex items-center justify-between">
-                      <span>{card.title}</span>
-                      {card.id === "transform" && <Wand2 className="w-3.5 h-3.5 text-amber-300" />}
-                    </div>
-                    <p className="text-[11px] text-slate-300 leading-snug">{card.desc}</p>
-                  </button>
-                );
-              })}
-            </div>
-
-            {defaultMode==="canvas" && <div className="rounded-xl border border-white/10 p-3 space-y-1 text-xs text-slate-300">
-              <strong className="text-white">Точное оформление из PowerPoint</strong>
-              <p>В Windows с установленным PowerPoint скачайте скрипт, запустите в PowerShell и выберите свой PPTX.
-                Загрузите созданную рядом копию <b>*.layers.pptx</b>. Исходный файл останется без изменений.</p>
-              <a className="inline-block text-amber-300 hover:underline" download="Prepare-CueStage.ps1"
-                href={new URL("../utils/Prepare-CueStage.ps1",import.meta.url).href}>Скачать скрипт подготовки слоёв</a>
-              <p>Для обычного PPTX можно добавить снимки PNG при проверке слайдов. Выполняйте скрипт только с доверенными файлами.</p>
-            </div>}
-            <div className="flex flex-wrap items-center justify-between gap-3 px-1">
-              {caps.exactAvailable && defaultMode !== "exact" && (
-                <label className="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={generateExactToo}
-                    onChange={(e) => setGenerateExactToo(e.target.checked)}
-                  />
-                  <span>
-                    Также подготовить копии в виде картинок
-                  </span>
-                </label>
-              )}
-
-              {defaultMode === "transform" && <button
-                type="button"
-                onClick={() => setShowAi((v) => !v)}
-                className="text-xs text-amber-300 hover:underline inline-flex items-center gap-1 ml-auto"
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-                {showAi ? "Отключить обработку с ИИ" : "Настроить обработку с ИИ"}
-              </button>}
-            </div>
-
-            {defaultMode === "transform" && showAi && (
-              <div className="space-y-2.5">
-                <AiModelPicker
-                  value={aiConfig}
-                  onChange={setAiConfig}
-                  authHeaders={authHeaders}
-                  compact
+            {exactAvailable && defaultMode !== "exact" && (
+              <label className="flex items-center gap-2 min-h-9 text-xs text-slate-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={generateExactToo}
+                  onChange={(e) => setGenerateExactToo(e.target.checked)}
                 />
-                <div className="p-3 rounded-xl bg-white/[0.03] border border-white/10 space-y-2">
-                  <div>
-                    <label className="text-[11px] text-slate-400">
-                      Стиль оформления (для ИИ)
-                    </label>
-                    <select
-                      value={aiDesign}
-                      onChange={(e) => setAiDesign(e.target.value)}
-                      className="w-full mt-1 rounded-lg bg-white/5 border border-white/15 px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-amber-400"
-                    >
-                      <option value="auto" className="bg-[#0B1121]">
-                        Автоподбор (классика или фирменный стиль)
-                      </option>
-                      <option value="classic" className="bg-[#0B1121]">
-                        Классический CueStage (тёмные и светлые темы)
-                      </option>
-                      {enabledPacks.map((p) => (
-                        <option key={p.id} value={p.id} className="bg-[#0B1121]">
-                          {p.name} — {p.description}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="text-[11px] text-slate-400">
-                      Что изменить на слайдах
-                    </label>
-                    <textarea
-                      rows={2}
-                      value={aiCustomPrompt}
-                      onChange={(e) => setAiCustomPrompt(e.target.value)}
-                      placeholder="Например, оставь по три тезиса, остальные детали вынеси в заметки"
-                      className="w-full mt-1 rounded-lg bg-white/5 border border-white/15 px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-amber-400"
-                    />
-                  </div>
-                  <label className="inline-flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer block">
-                    <input
-                      type="checkbox"
-                      checked={aiUseVision}
-                      onChange={(e) => setAiUseVision(e.target.checked)}
-                    />
-                    <span>
-                      Отправить модели и изображения слайдов
-                    </span>
-                  </label>
-                  <label className="inline-flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer block">
-                    <input
-                      type="checkbox"
-                      checked={aiRestructureSlides}
-                      onChange={(e) => setAiRestructureSlides(e.target.checked)}
-                    />
-                    <span>
-                      Разрешить модели объединять и разбивать слайды
-                    </span>
-                  </label>
-                </div>
-              </div>
+                Также подготовить копии в виде картинок
+              </label>
             )}
-
-            {targetSectionPicker}
           </div>
           )
         ) : (
@@ -877,42 +971,103 @@ export function PptxImportModal({
                 onChange={e => setDeckTitle(e.target.value)} />
               <small>Доступ будет только у вас. Поделиться можно в редакторе.</small>
             </label>}
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-xs text-slate-300">
-                <Layers className="w-4 h-4 text-amber-300" />
-                <span>
-                  Распознано слайдов: <strong className="text-white">{previewSlides.length}</strong> ·
-                  Выбрано: <strong className="text-amber-300">{selectedCount}</strong>
-                </span>
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+              <div className="min-w-0">
+                <h3 className="text-[15px] font-bold break-words">{sourceFile?.name}</h3>
+                <p className="text-xs text-slate-300">
+                  Слайдов: {previewSlides.length} · выбрано: {selectedCount}
+                </p>
               </div>
-              <div className="flex items-center gap-2">
+              {selectedCount < previewSlides.length && (
                 <button
                   type="button"
-                  onClick={() => {
-                    const next: Record<number, boolean> = {};
-                    previewSlides.forEach((p) => {
-                      next[p.index] = true;
-                    });
-                    setSelectedIds(next);
-                  }}
-                  className="text-xs text-slate-300 hover:text-white underline"
+                  onClick={() => setSelectedIds(Object.fromEntries(previewSlides.map((p) => [p.index, true])))}
+                  className="le-link min-h-9"
                 >
                   Выбрать все
                 </button>
-                <button
-                  type="button"
-                  onClick={resetAll}
-                  className="text-xs text-amber-300 hover:underline"
-                >
-                  Загрузить другой файл
-                </button>
-              </div>
+              )}
             </div>
+
+            {previewMissingFonts.length > 0 && (
+              <div className={notice + " flex flex-wrap items-center justify-between gap-2"}>
+                <span className="min-w-0 basis-64 grow">
+                  При рендере изображений отсутствовали шрифты ({previewMissingFonts.join(", ")}). Начертание могло измениться.
+                </span>
+                {sourceFile && (
+                  <button
+                    type="button"
+                    className="le-button"
+                    onClick={() => {
+                      const missing = previewMissingFonts;
+                      resetAll();
+                      setPendingFontCheck({ file: sourceFile, allFonts: missing, available: [], missing });
+                    }}
+                  >
+                    Добавить шрифты
+                  </button>
+                )}
+              </div>
+            )}
+            {aiWarning && <p className={notice}>{aiWarning}</p>}
+            {aiAppliedInfo && (
+              <p className="text-xs text-slate-300">
+                {aiAppliedInfo.sourceCount && aiAppliedInfo.sourceCount !== aiAppliedInfo.count
+                  ? `ИИ переверстал презентацию. Было слайдов: ${aiAppliedInfo.sourceCount}, стало: ${aiAppliedInfo.count}.`
+                  : "ИИ переверстал презентацию."}
+                {aiAppliedInfo.notes && " " + aiAppliedInfo.notes}
+              </p>
+            )}
+
+            <div role="group" aria-label="Для всех слайдов" className="flex flex-wrap items-center gap-1.5 text-xs text-slate-300">
+              <span className="mr-1">Для всех слайдов</span>
+              {MODE_CARDS.map((card) => (
+                <button
+                  key={card.id}
+                  type="button"
+                  disabled={!previewSlides.some((p) => canUse(p, card.id))}
+                  aria-pressed={previewSlides.every((p) => modeOf(p) === card.id)}
+                  onClick={() =>
+                    setPerSlideMode(
+                      Object.fromEntries(previewSlides.map((p) => [p.index, canUse(p, card.id) ? card.id : modeOf(p)]))
+                    )
+                  }
+                  className="min-h-9 px-3 rounded-lg border border-white/10 bg-white/5 text-xs"
+                >
+                  {card.title}
+                </button>
+              ))}
+            </div>
+            {isPdf && choice === null && previewSlides.every((p) => modeOf(p) === "exact") && (
+              <p className="text-xs text-slate-300">PDF оставлен как есть. Переверстать его можно кнопкой выше.</p>
+            )}
+            {plainTransform && (
+              <div className="space-y-2">
+                {stylePicker}
+                <div className="flex flex-wrap items-center gap-x-3 text-xs text-slate-300">
+                  <span>Макеты подобраны без ИИ.</span>
+                  {ai.ready && sourceFile && (
+                    <button
+                      type="button"
+                      className="le-link min-h-9"
+                      onClick={() => {
+                        resetAll();
+                        setChoice("transform");
+                        void handleFile(sourceFile, { skipFontCheck: true, withAi: true });
+                      }}
+                    >
+                      Переверстать с ИИ
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
 
             <div className="space-y-2 max-h-[380px] overflow-y-auto pr-1">
               {previewSlides.map((p) => {
                 const checked = Boolean(selectedIds[p.index]);
-                const mode = perSlideMode[p.index] ?? defaultMode;
+                const mode = modeOf(p);
+                const pack = mode === "transform" ? restyle(p.transformSlide).design : undefined;
                 return (
                   <div
                     key={p.index}
@@ -925,7 +1080,7 @@ export function PptxImportModal({
                       onClick={() =>
                         setSelectedIds((prev) => ({ ...prev, [p.index]: !prev[p.index] }))
                       }
-                      aria-pressed={checked} className="flex items-start gap-2.5 text-left min-w-0 grow basis-48"
+                      aria-pressed={checked} className="flex items-start gap-2.5 min-h-9 text-left min-w-0 grow basis-48 bg-transparent!"
                     >
                       {checked ? (
                         <CheckSquare className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
@@ -937,16 +1092,16 @@ export function PptxImportModal({
                           <span className="text-xs font-bold text-white truncate">
                             {p.index + 1}. {p.sourceTitle}
                           </span>
-                          {p.transformSlide.design && (
-                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-violet-500/20 text-violet-200 border border-violet-400/30 shrink-0">
-                              {catalog.packs.find((pk) => pk.id === p.transformSlide.design)?.name ?? p.transformSlide.design}
+                          {pack && (
+                            <span className="text-xs px-1.5 py-0.5 rounded bg-violet-500/20 text-violet-200 shrink-0">
+                              {catalog.packs.find((pk) => pk.id === pack)?.name ?? pack}
                             </span>
                           )}
                         </div>
-                        <div className="text-[11px] text-slate-400 truncate">
+                        <div className="text-xs text-slate-400 truncate">
                           {p.speakerNotes
                             ? `Суфлёр: ${p.speakerNotes.slice(0, 75)}`
-                            : `Элементов на холсте: ${p.canvasSlide.data.elements.length}`}
+                            : `Объектов: ${p.canvasSlide.data.elements.length}`}
                         </div>
                       </div>
                     </button>
@@ -960,19 +1115,17 @@ export function PptxImportModal({
                           [p.index]: e.target.value as PptxImportMode
                         }))
                       }
-                      className="rounded-lg bg-white/5 border border-white/15 px-2.5 py-1.5 text-xs text-white shrink-0"
+                      className="min-h-9 max-w-full rounded-lg border px-2.5 py-1.5 text-xs"
                     >
-                      <option value="transform" className="bg-[#0B1121]">
-                        {SLIDE_ARCHETYPES.find(a => a.layout === p.transformSlide.layout)?.label ?? "Шаблон CueStage"}
+                      <option value="exact" disabled={!p.exactSlide}>
+                        Оставить как есть{p.exactSlide ? "" : " (нет картинки слайда)"}
                       </option>
-                      <option disabled={!!aiAppliedInfo || isPdf} value="canvas" className="bg-[#0B1121]">
-                        Редактируемый холст ({p.canvasSlide.data.elements.length} эл.)
+                      <option value="transform">
+                        Макет «{SLIDE_ARCHETYPES.find((a) => a.layout === p.transformSlide.layout)?.label ?? "Слайд"}»
                       </option>
-                      {p.exactSlide && (
-                        <option value="exact" className="bg-[#0B1121]">
-                          Изображение с заметками
-                        </option>
-                      )}
+                      <option value="canvas" disabled={!canUse(p, "canvas")}>
+                        Объекты ({p.canvasSlide.data.elements.length})
+                      </option>
                     </select>
                     {checked && mode === "canvas" && (
                       <PptxCanvasReview preview={p} authHeaders={authHeaders} substitute={review.substitute}
@@ -987,54 +1140,11 @@ export function PptxImportModal({
             {review.controls}
             {targetSectionPicker}
 
-            <div className="flex items-center justify-end gap-3 pt-2 border-t border-white/10">
-              <button
-                type="button"
-                onClick={resetAll}
-                className="px-4 py-2 rounded-xl text-xs font-semibold bg-white/8 text-slate-200 hover:bg-white/15"
-              >
-                Назад
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmImport}
-                disabled={review.blocked || selectedCount === 0}
-                className="disabled:opacity-50 disabled:cursor-not-allowed px-5 py-2 rounded-xl text-xs font-bold aurora-accent-gradient text-slate-950"
-              >
-                {loading ? "Сохраняем…" : "Импортировать (" + selectedCount + ")"}
-              </button>
-            </div>
           </fieldset>
         )}
 
-        {aiAppliedInfo && (
-          <div className="p-3 rounded-xl bg-emerald-500/15 border border-emerald-400/40 text-xs text-emerald-200 space-y-1">
-            <div className="font-semibold">
-              {aiAppliedInfo.sourceCount && aiAppliedInfo.sourceCount !== aiAppliedInfo.count
-                ? `ИИ пересобрал ${aiAppliedInfo.sourceCount} исходных сл. → ${aiAppliedInfo.count} сл. CueStage`
-                : `ИИ пересобрал ${aiAppliedInfo.count} сл. в нативный стиль CueStage`}
-              {aiAppliedInfo.mediaCount ? ` · перенесено медиа: ${aiAppliedInfo.mediaCount}` : ""}
-            </div>
-            {aiAppliedInfo.notes && (
-              <div className="text-[11px] text-emerald-100/90">{aiAppliedInfo.notes}</div>
-            )}
-          </div>
-        )}
-
-        {previewMissingFonts.length > 0 && (
-          <div className="p-3 rounded-xl bg-amber-500/12 border border-amber-400/35 text-xs text-amber-200">
-            При рендере изображений отсутствовали шрифты ({previewMissingFonts.join(", ")}) — возможна замена начертания. Загрузите их при следующем импорте.
-          </div>
-        )}
-
-        {aiWarning && (
-          <div className="p-3 rounded-xl bg-amber-500/15 border border-amber-400/40 text-xs text-amber-200">
-            {aiWarning}
-          </div>
-        )}
-
         {error && (
-          <div role="alert" className="p-3 rounded-xl bg-rose-500/15 border border-rose-400/40 text-xs text-rose-200">
+          <div role="alert" className="text-xs">
             {error}
           </div>
         )}

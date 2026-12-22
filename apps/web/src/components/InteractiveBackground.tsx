@@ -12,7 +12,7 @@ export function InteractiveBackground({ color, custom, onChange }: {
   const invalid = draft !== undefined && !backgroundHex(draft);
   return (
     <fieldset className="space-y-2 min-w-0">
-      <legend className="text-xs text-slate-300">Цвет фона</legend>
+      <legend className="ep-label">Цвет фона</legend>
       <div className="flex items-center flex-wrap gap-2">
         <input
           type="color"
@@ -20,7 +20,7 @@ export function InteractiveBackground({ color, custom, onChange }: {
           title="Выбрать цвет фона"
           value={color}
           onChange={event => onChange(event.currentTarget.value)}
-          className="w-10 h-9 p-0.5 cursor-pointer rounded-lg border border-white/20 bg-transparent"
+          className="ep-color"
         />
         <input
           type="text"
@@ -40,15 +40,15 @@ export function InteractiveBackground({ color, custom, onChange }: {
           onKeyDown={event => {
             if (event.key === "Enter") event.currentTarget.blur();
           }}
-          className="w-28 rounded-lg px-3 py-2 font-mono text-xs"
+          className="ep-input ep-code" style={{ width: 112 }}
         />
         {custom && (
-          <button type="button" className="text-xs underline text-slate-400" onClick={() => onChange()}>
+          <button type="button" className="ep-link" onClick={() => onChange()}>
             Сбросить фон
           </button>
         )}
       </div>
-      {invalid && <p role="status" className="text-xs text-rose-400">Введите 6 цифр или букв от A до F.</p>}
+      {invalid && <p role="status" className="ep-error">Введите 6 цифр или букв от A до F.</p>}
       <div className="flex flex-wrap gap-2">
         {colors.map(hex => (
           <button
@@ -58,7 +58,7 @@ export function InteractiveBackground({ color, custom, onChange }: {
             title={hex}
             aria-pressed={custom && color.toLowerCase() === hex}
             onClick={() => onChange(hex)}
-            className="w-6 h-6 rounded-full border border-slate-400/40 aria-pressed:ring-2 aria-pressed:ring-violet-500 aria-pressed:ring-offset-2"
+            className="ep-swatch"
             style={{ backgroundColor: hex }}
           />
         ))}

@@ -1,17 +1,15 @@
-import { useState } from "react";
 import type {
   MediaBackdropMode,
   MediaBlendMode,
   MediaTreatment,
   VideoPlaybackOptions
 } from "@annual/shared";
-import { SlidersHorizontal, Sparkles } from "lucide-react";
 
 interface MediaStyleControlsProps {
   isVideo?: boolean;
   mediaStyle?: MediaTreatment;
   videoOptions?: VideoPlaybackOptions;
-  onChangeMediaStyle: (next: MediaTreatment | undefined) => void;
+  onChangeMediaStyle?: (next: MediaTreatment | undefined) => void;
   onChangeVideoOptions?: (next: VideoPlaybackOptions | undefined) => void;
 }
 
@@ -30,7 +28,6 @@ export function MediaStyleControls({
   onChangeMediaStyle,
   onChangeVideoOptions
 }: MediaStyleControlsProps) {
-  const [expanded, setExpanded] = useState(false);
   const current = mediaStyle ?? {};
   const backdrop: MediaBackdropMode = current.backdrop ?? "none";
   const blendMode: MediaBlendMode = current.blendMode ?? "normal";
@@ -40,7 +37,7 @@ export function MediaStyleControls({
 
   const patch = (next: Partial<MediaTreatment>) => {
     const merged: MediaTreatment = { ...current, ...next };
-    onChangeMediaStyle(merged);
+    onChangeMediaStyle?.(merged);
   };
 
   const patchVideo = (next: Partial<VideoPlaybackOptions>) => {
@@ -55,63 +52,18 @@ export function MediaStyleControls({
   };
 
   return (
-    <div className="p-2 rounded-xl bg-white/[0.03] border border-white/10 space-y-2">
-      <div className="flex flex-wrap items-center justify-between gap-1.5">
-        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-300">
-          <Sparkles className="w-3 h-3 text-amber-300" />
-          Фон и края
-        </span>
-        <button
-          type="button"
-          onClick={() => setExpanded((v) => !v)}
-          className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold bg-white/5 border border-white/15 text-slate-300 hover:text-white"
-        >
-          <SlidersHorizontal className="w-3 h-3" />
-          {expanded ? "Скрыть" : "Тонкая настройка"}
-        </button>
-      </div>
-
-      <div className="flex flex-wrap gap-1">
-        {PRESETS.map((p) => {
-          const isActive =
-            p.key === "clean"
-              ? backdrop === "none" && blendMode === "normal" && edgeFeather === 0 && cropZoom <= 1
-              : p.key === "blur"
-                ? backdrop === "blur"
-                : p.key === "no-white"
-                  ? blendMode === "multiply"
-                  : p.key === "no-black"
-                    ? blendMode === "screen"
-                    : edgeFeather >= 8;
-          return (
-            <button
-              key={p.key}
-              type="button"
-              data-media-preset={p.key}
-              onClick={() => patch(p.style)}
-              className={`px-2 py-0.5 rounded-md text-[10px] font-semibold border transition ${
-                isActive
-                  ? "aurora-accent-gradient text-slate-950 border-transparent"
-                  : "bg-white/5 border-white/15 text-slate-300 hover:text-white"
-              }`}
-            >
-              {p.label}
-            </button>
-          );
-        })}
-      </div>
-
+    <>
       {isVideo && onChangeVideoOptions && (
-        <div className="flex flex-wrap gap-x-3 gap-y-1 pt-1 border-t border-white/10 text-[11px] text-slate-300">
+        <div className="ep-wrap ep-checks" role="group" aria-label="Воспроизведение">
           {(
             [
-              ["autoplay", "Автостарт", true],
-              ["loop", "Повтор", true],
+              ["autoplay", "Запускать сразу", true],
+              ["loop", "Повторять", true],
               ["muted", "Без звука", true],
-              ["controls", "Плеер", false]
+              ["controls", "Кнопки плеера", false]
             ] as const
           ).map(([key, label, def]) => (
-            <label key={key} className="inline-flex items-center gap-1 cursor-pointer">
+            <label key={key} className="ep-check">
               <input
                 type="checkbox"
                 checked={videoOptions?.[key] ?? def}
@@ -123,49 +75,78 @@ export function MediaStyleControls({
         </div>
       )}
 
-      {expanded && (
-        <div className="grid grid-cols-2 gap-2 pt-1.5 border-t border-white/10 text-[11px] text-slate-300">
-          <label className="space-y-0.5">
-            <span>Подложка</span>
-            <div className="flex items-center gap-1">
+      {onChangeMediaStyle && <details className="ep-more">
+        <summary>Обработка</summary>
+        <div className="ep-stack">
+          <div className="ep-wrap" role="group" aria-label="Фон и края">
+            {PRESETS.map((p) => {
+              const isActive =
+                p.key === "clean"
+                  ? backdrop === "none" && blendMode === "normal" && edgeFeather === 0 && cropZoom <= 1
+                  : p.key === "blur"
+                    ? backdrop === "blur"
+                    : p.key === "no-white"
+                      ? blendMode === "multiply"
+                      : p.key === "no-black"
+                        ? blendMode === "screen"
+                        : edgeFeather >= 8;
+              return (
+                <button
+                  key={p.key}
+                  type="button"
+                  data-media-preset={p.key}
+                  aria-pressed={isActive}
+                  onClick={() => patch(p.style)}
+                  className="ep-btn ep-chip"
+                >
+                  {p.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="ep-row ep-end">
+            <label className="ep-label flex-1">
+              Фон под файлом
               <select
                 value={backdrop}
                 onChange={(e) => patch({ backdrop: e.target.value as MediaBackdropMode })}
-                className="flex-1 rounded bg-white/5 border border-white/15 px-1.5 py-1 text-[11px] text-white"
+                className="ep-input"
               >
-                <option value="none" className="bg-[#0B1121]">Прозрачная</option>
-                <option value="blur" className="bg-[#0B1121]">Размыть</option>
-                <option value="dark" className="bg-[#0B1121]">Тёмная</option>
-                <option value="light" className="bg-[#0B1121]">Светлая</option>
-                <option value="custom" className="bg-[#0B1121]">Свой цвет</option>
+                <option value="none">Прозрачный</option>
+                <option value="blur">Размытый</option>
+                <option value="dark">Тёмный</option>
+                <option value="light">Светлый</option>
+                <option value="custom">Свой цвет</option>
               </select>
-              {backdrop === "custom" && (
-                <input
-                  type="color"
-                  value={current.backdropColor || "#0f172a"}
-                  onChange={(e) => patch({ backdropColor: e.target.value })}
-                  className="w-7 h-7 rounded bg-transparent border border-white/20 p-0 cursor-pointer"
-                />
-              )}
-            </div>
-          </label>
+            </label>
+            {backdrop === "custom" && (
+              <input
+                type="color"
+                aria-label="Цвет фона под файлом"
+                value={current.backdropColor || "#0f172a"}
+                onChange={(e) => patch({ backdropColor: e.target.value })}
+                className="ep-color"
+              />
+            )}
+          </div>
 
-          <label className="space-y-0.5">
-            <span>Наложение (удалить фон)</span>
+          <label className="ep-label">
+            Смешивание с фоном слайда
             <select
               value={blendMode}
               onChange={(e) => patch({ blendMode: e.target.value as MediaBlendMode })}
-              className="w-full rounded bg-white/5 border border-white/15 px-1.5 py-1 text-[11px] text-white"
+              className="ep-input"
             >
-              <option value="normal" className="bg-[#0B1121]">Обычное</option>
-              <option value="multiply" className="bg-[#0B1121]">Умножение (убрать белый)</option>
-              <option value="screen" className="bg-[#0B1121]">Экран (убрать чёрный)</option>
-              <option value="lighten" className="bg-[#0B1121]">Светлее</option>
+              <option value="normal">Нет</option>
+              <option value="multiply">Убрать белый</option>
+              <option value="screen">Убрать чёрный</option>
+              <option value="lighten">Оставить светлое</option>
             </select>
           </label>
 
-          <label className="space-y-0.5">
-            <span>Мягкие края: {edgeFeather}%</span>
+          <label className="ep-label">
+            Мягкие края · {edgeFeather}%
             <input
               type="range"
               min={0}
@@ -173,12 +154,11 @@ export function MediaStyleControls({
               step={1}
               value={edgeFeather}
               onChange={(e) => patch({ edgeFeather: Number(e.target.value) })}
-              className="w-full accent-amber-400"
             />
           </label>
 
-          <label className="space-y-0.5">
-            <span>Зум (срезать полосы): {Math.round(cropZoom * 100)}%</span>
+          <label className="ep-label">
+            Увеличить и срезать края · {Math.round(cropZoom * 100)}%
             <input
               type="range"
               min={100}
@@ -186,12 +166,11 @@ export function MediaStyleControls({
               step={1}
               value={Math.round(cropZoom * 100)}
               onChange={(e) => patch({ cropZoom: Number(e.target.value) / 100 })}
-              className="w-full accent-amber-400"
             />
           </label>
 
-          <label className="col-span-2 space-y-0.5">
-            <span>Скругление углов: {radius}px</span>
+          <label className="ep-label">
+            Скругление углов · {radius}
             <input
               type="range"
               min={0}
@@ -199,11 +178,10 @@ export function MediaStyleControls({
               step={1}
               value={radius}
               onChange={(e) => patch({ radius: Number(e.target.value) })}
-              className="w-full accent-amber-400"
             />
           </label>
         </div>
-      )}
-    </div>
+      </details>}
+    </>
   );
 }

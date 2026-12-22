@@ -134,7 +134,7 @@ export function PptxComparison({ slide, reference }: { slide: Canvas; reference?
               key={id}
               disabled={id === "diff" && (!result || result === "error")}
               aria-pressed={mode === id}
-              className="disabled:opacity-40 aria-pressed:text-amber-300 hover:underline"
+              className="min-h-9 px-2 rounded-lg disabled:opacity-40 aria-pressed:text-amber-300 hover:underline"
               onClick={() => setMode(id)}
             >
               {["Эталон", "Отдельные слои", "Различия"][i]}

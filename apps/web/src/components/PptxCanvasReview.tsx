@@ -75,7 +75,7 @@ export function useCanvasReview(slides: Preview[]) {
               <label key={name} className="flex items-center gap-2 text-amber-200">
                 {name}
                 <select
-                  className="rounded bg-slate-800 p-1"
+                  className="min-h-9 rounded-lg border px-2 py-1"
                   value={fonts.get(name) || ""}
                   onChange={(e) => setFonts(new Map(fonts).set(name, e.target.value))}
                 >
@@ -95,7 +95,7 @@ export function useCanvasReview(slides: Preview[]) {
           </p>
         )}
         {warnings.length > 0 && (
-          <label className="flex gap-2 text-amber-200">
+          <label className="flex items-center gap-2 min-h-9 text-amber-200">
             <input
               type="checkbox"
               checked={accepted === review}
@@ -201,16 +201,16 @@ export function PptxCanvasReview({
       ))}
       <button
         type="button"
-        className="text-amber-300 hover:underline"
+        className="min-h-9 text-amber-300 hover:underline"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
       >
-        {open ? "Скрыть холст" : "Посмотреть холст"}
+        {open ? "Скрыть слайд" : "Посмотреть слайд"}
       </button>
       {render?.source !== "PowerPoint" && (
         <button
           type="button"
-          className="ml-3 text-slate-200 hover:underline"
+          className="ml-3 min-h-9 text-slate-200 hover:underline"
           onClick={() => setAdding(!adding)}
         >
           {adding ? "Отмена" : "Добавить эталон PNG"}

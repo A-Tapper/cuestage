@@ -1,5 +1,5 @@
 import { currentSlide, inStudioOrder, transitionTime } from "@annual/shared";
-import { viewerDeck } from "./audience.js";
+import { stageSlide, viewerDeck } from "./audience.js";
 import { applyStudioPatch } from "./studioPatch.js";
 import type { TeamUploads } from "../team/uploads.js";
 import crypto from "node:crypto";
@@ -140,6 +140,25 @@ function studioFingerprint(deck: PresentationConfig) {
     metadata: hash([deck.title, deck.subtitle, deck.year, deck.bgStyle, deck.zoomCleanMode, deck.curtain, deck.transitionMs]),
     interactive: hash([deck.polls, deck.quizzes]),
   };
+}
+
+// List previews go to everyone who can open the deck: same projection as the hall screen,
+// without quiz answers or players, and small enough to repeat for every deck.
+function coverSlide(first: Slide | undefined): Slide | undefined {
+  if (!first || first.layout === "sandbox" || first.layout === "interactive") return undefined;
+  try {
+    let slide = stageSlide(currentSlide(first));
+    if (slide.layout === "hero" && slide.data.quizCorrectIndex != null) {
+      slide = { ...slide, data: { ...slide.data, quizCorrectIndex: -1 } };
+    } else if (slide.layout === "canvas") {
+      const { backgroundVideoUrl: _video, backgroundHtmlCode: _html, ...data } = slide.data;
+      slide = { ...slide, data: { ...data, backgroundMode: "image",
+        elements: data.elements.filter(el => el && !["video", "html", "embed"].includes(el.type)) } };
+    }
+    return JSON.stringify(slide).length > 60_000 ? undefined : slide;
+  } catch {
+    return undefined; // a malformed stored slide must not break the list
+  }
 }
 
 export class DeckStore {
@@ -346,6 +365,7 @@ export class DeckStore {
       slidesCount: rec.config.slides?.length ?? 0,
       firstSlideLayout: rec.config.slides?.[0]?.designLayout,
       firstSlideDesign: rec.config.slides?.[0]?.design,
+      coverSlide: coverSlide(rec.config.slides?.[0]),
       isActive: rec.isActive,
       updatedAt: rec.updatedAt,
       ownerLogin: rec.ownerLogin,
@@ -514,6 +534,7 @@ export class DeckStore {
       year: newConfig.year,
       productsCount: newConfig.products.length,
       slidesCount: newConfig.slides.length,
+      coverSlide: coverSlide(newConfig.slides[0]),
       isActive: false,
       updatedAt: now,
       ownerLogin: owner,
@@ -647,6 +668,7 @@ export class DeckStore {
       year: merged.year,
       productsCount: merged.products.length,
       slidesCount: merged.slides.length,
+      coverSlide: coverSlide(inStudioOrder(merged).slides[0]),
       isActive: false,
       updatedAt: now,
       ownerLogin: owner,

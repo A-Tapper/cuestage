@@ -22,6 +22,7 @@ import {
 import { toStudioDeck, type DeckSummary, type DesignId } from "@annual/shared";
 import { demo, toSlide } from "../local/project";
 import { HandoffSlide } from "../handoff/HandoffSlide";
+import { DeckCover } from "./DeckCover";
 import { downloadFile, importPackageFile, message, useTeam } from "./api";
 import { Logo, TeamHeader } from "./Logo";
 import "./studio-dashboard.css";
@@ -63,7 +64,7 @@ const filters = [
 const labels = {
   new: "Новая презентация",
   copy: "Копия презентации",
-  json: "Импорт из JSON",
+  json: "Открыть пакет",
 };
 
 const starters = [
@@ -315,7 +316,7 @@ export function StudioDashboard(props: Props) {
             />
             <button onClick={() => props.fileRef.current?.click()}>
               <Upload size={18} />
-              Импорт .zip / JSON
+              Открыть пакет
             </button>
             <button onClick={() => setParams({ import: "pptx" })}>
               <FileUp size={18} />
@@ -377,7 +378,10 @@ export function StudioDashboard(props: Props) {
             </div>
           )}
           {props.loading && !decks.length ? (
-            <p role="status">Загружаем презентации…</p>
+            <div role="status" className="sd-skeleton">
+              <span className="sr-only">Загружаем презентации…</span>
+              {[0, 1, 2].map(i => <div key={i} aria-hidden="true"><i /><span /></div>)}
+            </div>
           ) : props.listError && !decks.length ? null : !filtered.length ? (
             <div className="sd-empty">
               <img src={artworkUrl("illus/prep")} alt="" />
@@ -396,7 +400,7 @@ export function StudioDashboard(props: Props) {
               ) : (
                 <div>
                   <h3>Здесь появятся презентации Studio</h3>
-                  <p>Выберите стиль выше или импортируйте файл.</p>
+                  <button onClick={() => begin({ kind: "new" })}>Создать презентацию</button>
                 </div>
               )}
             </div>
@@ -407,20 +411,7 @@ export function StudioDashboard(props: Props) {
                 return (
                   <li key={d.id}>
                     <Link to={"/studio/" + encodeURIComponent(d.id)} title={"Открыть редактор · " + d.title}>
-                      {d.firstSlideDesign ? (
-                        <div className="sd-cover" aria-hidden="true">
-                          <HandoffSlide
-                            design={d.firstSlideDesign}
-                            slide={{ ...starter(d.title, d.firstSlideDesign).slides[0], designLayout: d.firstSlideLayout }}
-                            stepIndex={0}
-                            staticFrame
-                          />
-                        </div>
-                      ) : (
-                        <i>
-                          <Presentation size={23} />
-                        </i>
-                      )}
+                      <DeckCover slide={d.coverSlide} title={d.title} fallback={<i><Presentation size={23} /></i>} />
                       <div>
                         {index === 0 && !query && d.role !== "public" && <small className="sd-resume">Продолжить работу</small>}
                         <h3>{d.title}</h3>

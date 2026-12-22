@@ -377,7 +377,7 @@ function Lesson({session, onUser, replay, onFinish, user}: WelcomeProps & {user:
           <h1 ref={heading} tabIndex={-1}>{titles[0]}</h1>
           <p>Не нужно верстать вручную. В CueStage есть четыре способа быстро получить аккуратную презентацию:</p>
           <ul className="cw-feature-list">
-            <li><Layers size={17}/><span><strong>18 готовых макетов</strong> — цифры, Bento-сетка, таймлайн, графики и интерактивы.</span></li>
+            <li><Layers size={17}/><span><strong>18 готовых макетов</strong> — цифры, сетка блоков, таймлайн, графики и интерактивы.</span></li>
             <li><Maximize2 size={17}/><span><strong>Холст и медиа без полос</strong> — фото, видео и HTML во весь экран с мягким фоном.</span></li>
             <li><FileUp size={17}/><span><strong>Импорт PPTX/PDF</strong> — проверка шрифтов и точные снимки высокого качества.</span></li>
             <li><Sparkles size={17}/><span><strong>ИИ-помощник</strong> — сам разобьёт плотные слайды на понятные экраны в вашем стиле.</span></li>

@@ -45,7 +45,7 @@ export function SandboxLayout({ slide, product }: Props) {
       {resolvedShowHeadline && (
         <div className={`max-w-[820px] shrink-0 ${isFullBleed ? "px-10 pt-5 pb-2 relative z-10" : ""}`}>
           <span className="text-xs uppercase tracking-widest font-semibold st-accent-text">
-            {product ? `${product.code} · ${product.name} · Свободный холст` : "Свободный холст"}
+            {product ? `${product.code} · ${product.name} · Медиа и HTML` : "Медиа и HTML"}
           </span>
           <h2 className="text-[38px] font-black tracking-tight leading-tight mt-0.5 st-text">
             {headline}

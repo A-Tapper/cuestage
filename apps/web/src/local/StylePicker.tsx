@@ -325,7 +325,7 @@ export function StudioStyleButton({
       </button>
       {open && slide && (
         <EditorDialog
-          title="Оформление"
+          title="Стиль"
           close={close}
           wide
           footer={
