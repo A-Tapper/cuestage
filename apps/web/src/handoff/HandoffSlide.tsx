@@ -6,6 +6,7 @@ import { getOriginalLayout, type Slide } from "@annual/shared";
 import { Heading, delay, type Props, type Story } from "./HandoffParts";
 import { Cover, Metric } from "./HandoffHeadline";
 import { StorySlide } from "./HandoffStory";
+import { SlideBoundary } from "../slides/SlideBoundary";
 import { HandoffChart } from "./HandoffChart";
 
 // Keep custom canvases, live sessions and embedded content in their native players.
@@ -132,6 +133,10 @@ function content(props: Props): ReactNode {
 }
 
 export function HandoffSlide(props: Props) {
+  return <SlideBoundary slide={props.slide}><Handoff {...props} /></SlideBoundary>;
+}
+
+function Handoff(props: Props) {
   if (props.slide.layout === "hero" && props.slide.data.quizCorrectIndex === undefined &&
       getOriginalLayout(props.slide.designLayout)?.packId === props.design) return <OriginalSlide {...props} />;
   return <div className="ho-frame" data-static={props.staticFrame || undefined}>

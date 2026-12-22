@@ -358,6 +358,16 @@ export function attachSocketGateway(
   };
 
   io.on("connection", (socket) => {
+    // Socket.IO does not catch listener errors: one malformed packet would exit the process and drop every show.
+    const on = socket.on.bind(socket) as (event: string, listener: (...args: unknown[]) => void) => typeof socket;
+    socket.on = ((event: string, listener: (...args: unknown[]) => void) => on(event, (...args) => {
+      try {
+        listener(...args);
+      } catch (error) {
+        console.error(`Socket event ${event} failed`, error);
+        reject(socket, "EVENT_ERROR", "Не удалось выполнить действие. Обновите страницу и повторите.");
+      }
+    })) as typeof socket.on;
     const { role, deckId, speakerId, speakerName, stageFailsafe } = socket.data;
     socket.join(role);
     if (teamAccess) {
@@ -409,10 +419,6 @@ export function attachSocketGateway(
         emitCollaborators(deckId);
       });
 
-      socket.on("studio:leave", () => {
-        leaveCurrentStudioRoom(socket);
-      });
-
       socket.on("studio:presence", ({ deckId, activeSlideId }) => {
         if (socket.data.studioDeckId !== deckId) return;
         if (activeSlideId !== null && (typeof activeSlideId !== "string" || activeSlideId.length > 256)) return;
@@ -422,111 +428,6 @@ export function attachSocketGateway(
           entry.activeSlideId = activeSlideId;
           emitCollaborators(deckId);
         }
-      });
-
-      socket.on("studio:patchSlide", ({ deckId, slideId, slide }) => {
-        const login = socket.data.userLogin || "";
-        if (!deckStore.canAccessDeck(deckId, login)) {
-          reject(socket, "STUDIO_FORBIDDEN", "Нет доступа к презентации");
-          return;
-        }
-        const res = deckStore.patchSlide(deckId, slideId, slide, login);
-        if (!res.ok) {
-          reject(socket, "STUDIO_PATCH_ERROR", res.message);
-          return;
-        }
-        if (broadcastManager.syncDeckIfLoaded(deckId)) broadcastDeckAndSnapshot(deckId);
-        socket.to(`studio:${deckId}`).emit("studio:slidePatched", {
-          deckId,
-          slideId,
-          slide: res.slide,
-          byLogin: login,
-          version: res.version
-        });
-      });
-
-      socket.on("studio:patchProduct", ({ deckId, productId, product }) => {
-        const login = socket.data.userLogin || "";
-        if (!deckStore.canAccessDeck(deckId, login)) {
-          reject(socket, "STUDIO_FORBIDDEN", "Нет доступа к презентации");
-          return;
-        }
-        const res = deckStore.patchProduct(deckId, productId, product);
-        if (!res.ok) {
-          reject(socket, "STUDIO_PATCH_ERROR", res.message);
-          return;
-        }
-        if (broadcastManager.syncDeckIfLoaded(deckId)) broadcastDeckAndSnapshot(deckId);
-        socket.to(`studio:${deckId}`).emit("studio:productPatched", {
-          deckId,
-          productId,
-          product: res.product,
-          byLogin: login,
-          version: res.version
-        });
-      });
-
-      socket.on("studio:patchMeta", ({ deckId, patch }) => {
-        const login = socket.data.userLogin || "";
-        if (!deckStore.canAccessDeck(deckId, login)) {
-          reject(socket, "STUDIO_FORBIDDEN", "Нет доступа к презентации");
-          return;
-        }
-        const res = deckStore.patchMeta(deckId, patch);
-        if (!res.ok) {
-          reject(socket, "STUDIO_PATCH_ERROR", res.message);
-          return;
-        }
-        if (broadcastManager.syncDeckIfLoaded(deckId)) broadcastDeckAndSnapshot(deckId);
-        socket.to(`studio:${deckId}`).emit("studio:metaPatched", {
-          deckId,
-          patch,
-          byLogin: login,
-          version: res.version
-        });
-      });
-
-      socket.on("studio:patchInteractive", ({ deckId, kind, id, config }) => {
-        const login = socket.data.userLogin || "";
-        if (!deckStore.canAccessDeck(deckId, login)) {
-          reject(socket, "STUDIO_FORBIDDEN", "Нет доступа к презентации");
-          return;
-        }
-        const res = deckStore.patchInteractive(deckId, kind, id, config);
-        if (!res.ok) {
-          reject(socket, "STUDIO_PATCH_ERROR", res.message);
-          return;
-        }
-        const r = broadcastManager.syncDeckIfLoaded(deckId);
-        if (r) broadcastDeckAndSnapshot(deckId);
-        io.to(`studio:${deckId}`).emit("studio:interactivePatched", {
-          deckId,
-          kind,
-          id,
-          config,
-          byLogin: login,
-          version: res.version
-        });
-      });
-
-      socket.on("studio:structureOp", ({ deckId, op }) => {
-        const login = socket.data.userLogin || "";
-        if (!deckStore.canAccessDeck(deckId, login)) {
-          reject(socket, "STUDIO_FORBIDDEN", "Нет доступа к презентации");
-          return;
-        }
-        const res = deckStore.applyStructureOp(deckId, op, login);
-        if (!res.ok) {
-          reject(socket, "STUDIO_OP_ERROR", res.message);
-          return;
-        }
-        if(broadcastManager.syncDeckIfLoaded(deckId)) broadcastDeckAndSnapshot(deckId);
-        io.to(`studio:${deckId}`).emit("studio:deckSynced", {
-          deckId,
-          deck: res.deck,
-          byLogin: login,
-          version: res.version
-        });
       });
 
       socket.on("disconnect", () => {
@@ -653,18 +554,6 @@ export function attachSocketGateway(
       if (emit) broadcastSnapshotNow(deckId);
       return true;
     }
-    socket.on("slide:next", () => {
-      if (!assertCanControl()) return;
-      if (leaveQuestions()) return;
-      if (store.nextSlide()) broadcastSnapshotNow(deckId);
-    });
-
-    socket.on("slide:prev", () => {
-      if (!assertCanControl()) return;
-      if (leaveQuestions()) return;
-      if (store.prevSlide()) broadcastSnapshotNow(deckId);
-    });
-
     socket.on("slide:goto", ({ slideIndex }) => {
       if (role !== "director" && !assertCanControl()) return;
       const closed = leaveQuestions(false);
@@ -681,12 +570,6 @@ export function attachSocketGateway(
       if (!assertCanControl()) return;
       if (leaveQuestions()) return;
       if (store.prevStep()) broadcastSnapshotNow(deckId);
-    });
-
-    socket.on("step:goto", ({ stepIndex }) => {
-      if (!assertCanControl()) return;
-      const closed = leaveQuestions(false);
-      if (store.gotoStep(stepIndex) || closed) broadcastSnapshotNow(deckId);
     });
 
     socket.on("curtain:setOpen", ({ open }) => {

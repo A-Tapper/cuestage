@@ -86,7 +86,7 @@ export function DirectorView() {
       ((current.layout === "sandbox" && current.data.mode === "video" && current.data.mediaUrl) ||
         (current.layout === "canvas" &&
           ((current.data.backgroundMode === "video" && current.data.backgroundVideoUrl) ||
-            current.data.elements.some(e => e.type === "video" && !e.hidden && e.mediaUrl))) ||
+            current.data.elements.some(e => e?.type === "video" && !e.hidden && e.mediaUrl))) ||
         (current.layout === "media" && current.data.imageUrl && /\.(mp4|webm|mov|m4v)(\?|$)/i.test(current.data.imageUrl)))
   );
 

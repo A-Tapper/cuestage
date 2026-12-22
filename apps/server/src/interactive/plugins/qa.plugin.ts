@@ -3,6 +3,9 @@ import type { QaQuestion } from "@annual/shared";
 import type { AppDatabase } from "../../db/database.js";
 import type { ServerInteractivePlugin } from "../pluginTypes.js";
 
+const MAX_QUESTIONS_PER_VIEWER = 10;
+const MAX_OPEN_QUESTIONS = 500;
+
 export class QaPlugin implements ServerInteractivePlugin<QaQuestion[]> {
   readonly id = "qa";
   screenOpen = false;
@@ -18,7 +21,13 @@ export class QaPlugin implements ServerInteractivePlugin<QaQuestion[]> {
   constructor(
     private readonly db: AppDatabase,
     private readonly scopeKey = ""
-  ) {}
+  ) {
+    // The author's own upvote can be withdrawn, so it cannot identify who asked.
+    const columns = db.db.prepare("PRAGMA table_info(qa_questions)").all() as { name: string }[];
+    if (!columns.some(column => column.name === "asked_by")) {
+      db.db.exec("ALTER TABLE qa_questions ADD COLUMN asked_by TEXT");
+    }
+  }
 
   hydrate(): void {
     if (this.scopeKey) return;
@@ -65,16 +74,25 @@ export class QaPlugin implements ServerInteractivePlugin<QaQuestion[]> {
     if (cleanAuthor.length < 2) {
       return { ok: false, message: "Укажите ваше имя (минимум 2 символа)" };
     }
+    const cleanAudience = payload.audienceId.trim().slice(0, 80);
+    const counts = this.db.db
+      .prepare("SELECT COALESCE(SUM(asked_by = ?), 0) AS own, COALESCE(SUM(answered = 0 AND hidden = 0), 0) AS open FROM qa_questions WHERE deck_id = ?")
+      .get(cleanAudience, this.scopeKey) as { own: number; open: number };
+    if (cleanAudience && counts.own >= MAX_QUESTIONS_PER_VIEWER) {
+      return { ok: false, message: `Можно отправить не больше ${MAX_QUESTIONS_PER_VIEWER} вопросов` };
+    }
+    if (counts.open >= MAX_OPEN_QUESTIONS) {
+      return { ok: false, message: "Вопросов уже слишком много. Попробуйте позже" };
+    }
     const id = `qa-${crypto.randomUUID()}`;
     const now = Date.now();
 
     this.db.db
       .prepare(
-        "INSERT INTO qa_questions (id, deck_id, product_id, author, text, featured, answered, hidden, created_at) VALUES (?, ?, ?, ?, ?, 0, 0, 0, ?)"
+        "INSERT INTO qa_questions (id, deck_id, product_id, author, text, featured, answered, hidden, created_at, asked_by) VALUES (?, ?, ?, ?, ?, 0, 0, 0, ?, ?)"
       )
-      .run(id, this.scopeKey, payload.productId ?? null, cleanAuthor, cleanText, now);
+      .run(id, this.scopeKey, payload.productId ?? null, cleanAuthor, cleanText, now, cleanAudience || null);
 
-    const cleanAudience = payload.audienceId.trim().slice(0, 80);
     if (cleanAudience) {
       this.db.db
         .prepare("INSERT OR IGNORE INTO qa_upvotes (question_id, audience_id, created_at) VALUES (?, ?, ?)")

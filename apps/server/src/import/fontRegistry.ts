@@ -3,11 +3,13 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
-import JSZip from "jszip";
+import { openZipArchive, type ZipArchive } from "./archive.js";
 
 const execFileAsync = promisify(execFile);
 
 const FONT_EXTENSIONS = new Set([".ttf", ".otf", ".ttc"]);
+/** Unpacked fonts from all ZIPs of one upload. */
+const MAX_ZIP_FONT_BYTES = 50 * 1024 * 1024;
 const SYMBOL_FONTS = new Set([
   "wingdings",
   "wingdings 2",
@@ -403,30 +405,31 @@ export async function saveUploadedFonts(
   const absDir = path.resolve(fontsDir);
   const fontCandidates: Array<{ filename: string; buffer: Buffer }> = [];
   const rejected: string[] = [];
+  let zipBytesLeft = MAX_ZIP_FONT_BYTES;
 
   for (const item of files) {
     const ext = path.extname(item.filename || "").toLowerCase();
     if (ext === ".zip") {
+      let archive: ZipArchive | undefined;
       try {
-        const zip = await JSZip.loadAsync(item.buffer);
-        let zipBytes = 0;
-        const entries = Object.values(zip.files).filter((entry) => !entry.dir);
-        for (const entry of entries) {
+        archive = await openZipArchive(item.buffer, MAX_ZIP_FONT_BYTES);
+        for (const name of archive.listPaths()) {
           if (fontCandidates.length >= 40) break;
-          const base = path.basename(entry.name);
-          if (entry.name.startsWith("__MACOSX/") || base.startsWith("._")) continue;
-          const innerExt = path.extname(base).toLowerCase();
-          if (!FONT_EXTENSIONS.has(innerExt)) continue;
-          const buf = await entry.async("nodebuffer");
-          zipBytes += buf.length;
-          if (zipBytes > 50 * 1024 * 1024) {
+          const base = path.basename(name);
+          if (name.startsWith("__MACOSX/") || base.startsWith("._")) continue;
+          if (!FONT_EXTENSIONS.has(path.extname(base).toLowerCase())) continue;
+          if (archive.sizeOf(name) > zipBytesLeft) {
             rejected.push(`${item.filename}: архив превышает лимит 50 МБ`);
             break;
           }
+          const buf = (await archive.readBuffer(name, zipBytesLeft))!;
+          zipBytesLeft -= buf.length;
           fontCandidates.push({ filename: base, buffer: buf });
         }
       } catch {
         rejected.push(`${item.filename}: повреждённый ZIP-архив`);
+      } finally {
+        archive?.close();
       }
     } else if (FONT_EXTENSIONS.has(ext)) {
       fontCandidates.push(item);

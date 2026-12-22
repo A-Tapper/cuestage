@@ -1,4 +1,4 @@
-import { currentSlide, duplicateSlide, inStudioOrder, transitionTime } from "@annual/shared";
+import { currentSlide, inStudioOrder, transitionTime } from "@annual/shared";
 import { viewerDeck } from "./audience.js";
 import { applyStudioPatch } from "./studioPatch.js";
 import type { TeamUploads } from "../team/uploads.js";
@@ -27,6 +27,10 @@ import type { DesignRegistry } from "../team/designs.js";
 
 function cloneConfig(cfg: PresentationConfig): PresentationConfig {
   return JSON.parse(JSON.stringify(cfg)) as PresentationConfig;
+}
+
+export class DeckImportError extends Error {
+  readonly status = 403;
 }
 
 const DEFAULT_DECK_ID = "deck-annual-2026";
@@ -606,6 +610,8 @@ export class DeckStore {
     titleOverride?: string,
     isPublic = false
   ): DeckSummary {
+    const mediaError = this.mediaAttachmentError(rawConfig, normalizeLogin(ownerLogin));
+    if (mediaError) throw new DeckImportError(mediaError);
     const newId = `deck-${crypto.randomUUID().slice(0, 8)}`;
     const owner = normalizeLogin(ownerLogin);
     const base = cloneConfig(PRESENTATION_CONFIG);
@@ -721,23 +727,6 @@ export class DeckStore {
     return { ok: true, version, slide: updatedSlide };
   }
 
-  patchProduct(
-    deckId: string,
-    productId: string,
-    product: Product
-  ): { ok: true; version: number; product: Product } | { ok: false; message: string } {
-    const rec = this.loadDeckRecord(deckId);
-    if (!rec) return { ok: false, message: "Презентация не найдена" };
-
-    const idx = rec.config.products.findIndex((p) => p.id === productId);
-    if (idx === -1) return { ok: false, message: "Раздел не найден" };
-
-    const updatedProduct: Product = { ...product, id: productId };
-    rec.config.products[idx] = updatedProduct;
-    const version = this.persistDeckRecord(deckId, rec.config);
-    return { ok: true, version, product: updatedProduct };
-  }
-
   patchMeta(
     deckId: string,
     patch: Partial<Pick<PublicPresentationConfig, "title" | "subtitle" | "year" | "bgStyle" | "zoomCleanMode" | "transitionMs" | "curtain">>
@@ -792,7 +781,7 @@ export class DeckStore {
 
   applyStructureOp(
     deckId: string,
-    op: StudioStructureOp,
+    op: Extract<StudioStructureOp, { type: "deleteSlide" | "addProduct" | "importSlides" }>,
     login = ""
   ): { ok: true; version: number; deck: PublicPresentationConfig } | { ok: false; message: string } {
     const rec = this.loadDeckRecord(deckId);
@@ -802,24 +791,6 @@ export class DeckStore {
     const previousSlides = [...cfg.slides];
 
     switch (op.type) {
-      case "addSlide": {
-        const after = op.afterSlideId ? cfg.slides.findIndex(s => s.id === op.afterSlideId) : -1;
-        cfg.slides.splice(after < 0 ? cfg.slides.length : after + 1, 0, op.slide);
-        if (op.newPoll) cfg.polls[op.newPoll.id] = op.newPoll;
-        if (op.newQuiz) cfg.quizzes[op.newQuiz.id] = op.newQuiz;
-        break;
-      }
-
-      case "duplicateSlide": {
-        const idx = cfg.slides.findIndex((s) => s.id === op.slideId);
-        if (idx === -1) return { ok: false, message: "Слайд не найден" };
-        const copy = duplicateSlide(cfg, cfg.slides[idx], op.newSlideId);
-        cfg.polls = copy.polls;
-        cfg.quizzes = copy.quizzes;
-        cfg.slides.splice(idx + 1, 0, copy.slide);
-        break;
-      }
-
       case "deleteSlide": {
         if (cfg.slides.length <= 1) {
           return { ok: false, message: "Нельзя удалить последний слайд презентации" };
@@ -829,25 +800,6 @@ export class DeckStore {
           return { ok: false, message: "Нельзя удалить последний слайд презентации" };
         }
         cfg.slides = next;
-        break;
-      }
-
-      case "moveSlide": {
-        const fromIdx = cfg.slides.findIndex((s) => s.id === op.slideId);
-        const toIdx = cfg.slides.findIndex((s) => s.id === op.targetSlideId);
-        if (fromIdx === -1 || toIdx === -1) {
-          return { ok: false, message: "Слайд не найден для перемещения" };
-        }
-        const tmp = cfg.slides[fromIdx];
-        cfg.slides[fromIdx] = cfg.slides[toIdx];
-        cfg.slides[toIdx] = tmp;
-        break;
-      }
-
-      case "reassignSlide": {
-        const slide = cfg.slides.find((s) => s.id === op.slideId);
-        if (!slide) return { ok: false, message: "Слайд не найден" };
-        slide.productId = op.productId;
         break;
       }
 
@@ -862,40 +814,6 @@ export class DeckStore {
           cfg.products.push(prod);
           cfg.slides.push({ ...op.initialSlide, productId: prod.id });
         }
-        break;
-      }
-
-      case "moveProduct": {
-        const productIdx = cfg.products.findIndex((p) => p.id === op.productId);
-        const targetIdx = productIdx + op.direction;
-        if (productIdx === -1 || targetIdx < 0 || targetIdx >= cfg.products.length) {
-          return { ok: false, message: "Невозможно переместить раздел" };
-        }
-        const reordered = [...cfg.products];
-        const [moved] = reordered.splice(productIdx, 1);
-        reordered.splice(targetIdx, 0, moved);
-        cfg.products = reordered.map((p, i) => ({
-          ...p,
-          index: i + 1,
-          code: String(i + 1).padStart(2, "0")
-        }));
-
-        break;
-      }
-
-      case "deleteProduct": {
-        const remainingSlides = cfg.slides.filter((s) => s.productId !== op.productId);
-        if (remainingSlides.length === 0) {
-          return { ok: false, message: "Нельзя удалить последний раздел, если не останется слайдов" };
-        }
-        cfg.products = cfg.products
-          .filter((p) => p.id !== op.productId)
-          .map((p, i) => ({
-            ...p,
-            index: i + 1,
-            code: String(i + 1).padStart(2, "0")
-          }));
-        cfg.slides = remainingSlides;
         break;
       }
 

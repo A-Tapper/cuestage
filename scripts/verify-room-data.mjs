@@ -141,7 +141,11 @@ const presenting = broadcasts.startBroadcast(ordered.id);
 presenting.store.setCurtainOpen(true);
 presenting.store.gotoSlide(5);
 assert.equal(presenting.store.getCurrentSlide().id, "s1-0");
-assert.ok(decks.applyStructureOp(ordered.id, {type:"moveProduct", productId:"p1", direction:1}, "owner").ok);
+const { deck: outline, version: outlineVersion } = decks.getDeckForStudio(ordered.id, "owner").payload;
+assert.ok(decks.saveStudioMerge(ordered.id, "owner", false, {
+  baseVersion: outlineVersion, structureDirty: true,
+  deck: { ...outline, products: [0, 2, 1, 3, 4, 5, 6].map(i => outline.products[i]) }
+}).ok);
 broadcasts.syncDeckIfLoaded(ordered.id);
 assert.equal(presenting.store.getCurrentSlide().id, "s1-0");
 assert.equal(presenting.store.getSnapshot().currentSlideIndex, 25);

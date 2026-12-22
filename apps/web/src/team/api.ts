@@ -122,16 +122,23 @@ export async function importPackageFile(
     deck?: { id: string; title?: string };
     updated?: boolean;
     importedMedia?: number;
+    skippedMedia?: string[];
   } | null;
   if (!resp.ok || !payload?.ok || !payload.deck?.id) {
     throw new Error(payload?.error || "Не удалось импортировать пакет .cuestage.zip");
   }
+  // shortcut: every caller navigates away right after import, so a blocking notice is the one place the author sees this; move to an in-page notice if callers gain one
+  if (payload.skippedMedia?.length) {
+    window.alert(`Не перенесены вложения: ${payload.skippedMedia.join(", ")}. Поддерживаются PNG, JPEG, WebP, GIF, MP4, WebM и MOV. Добавьте их в слайды заново.`);
+  }
   return payload as { ok: true; deck: { id: string; title?: string }; updated?: boolean; importedMedia?: number };
 }
-export function downloadFile(blob: Blob, name: string) {
+export function downloadFile(blob: Blob, name: string, revokeAfterMs = 30000) {
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
   a.download = name;
+  document.body.append(a);
   a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), revokeAfterMs);
 }

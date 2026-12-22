@@ -8,6 +8,8 @@ import {
 } from "@annual/shared";
 import { usesHandoff } from "../handoff/HandoffSlide";
 import { StyledMedia } from "../slides/layouts/StyledMedia";
+import { SlideBoundary } from "../slides/SlideBoundary";
+import { embedSrc, EMBED_SANDBOX } from "../slides/embed";
 import { StageCurtain } from "./StageCurtain";
 import { titleAttributes } from "./slideText";
 import { pictureTone, slidePicture, stageAppearance } from "./stageAppearance";
@@ -26,7 +28,12 @@ interface StageCanvasProps {
   qaOverlay?: ReactNode;
 }
 
-export function StageCanvas({
+export function StageCanvas(props: StageCanvasProps) {
+  const slide = props.overrideSlide ?? props.deck.slides[props.snapshot.currentSlideIndex] ?? props.deck.slides[0];
+  return <SlideBoundary slide={slide} className="relative w-full aspect-video"><Stage {...props} /></SlideBoundary>;
+}
+
+function Stage({
   deck,
   snapshot,
   overrideSlide,
@@ -123,7 +130,7 @@ export function StageCanvas({
     !Boolean(slide.data.showHeadline) &&
     slide.data.showBackground !== false &&
     canvasHasBgContent &&
-    slide.data.elements.every((el) => Boolean(el.hidden));
+    slide.data.elements.every((el) => !el || Boolean(el.hidden));
 
   const sandboxShowFrame =
     slide?.layout === "sandbox" ? slide.data.showFrame ?? !Boolean(slide.data.fullBleed) : true;
@@ -141,7 +148,7 @@ export function StageCanvas({
       ? Boolean(slide.data.mediaUrl)
       : slide.data.mode === "html"
         ? Boolean(slide.data.htmlCode)
-        : Boolean(slide.data.embedUrl));
+        : Boolean(embedSrc(slide.data.embedUrl)));
   const isNativeSandboxFullscreen =
     slide?.layout === "sandbox" &&
     !picture &&
@@ -249,10 +256,12 @@ export function StageCanvas({
               className="absolute inset-0 w-full h-full border-0 bg-transparent"
             />
           )}
-          {slide.data.mode === "embed" && slide.data.embedUrl && (
+          {slide.data.mode === "embed" && embedSrc(slide.data.embedUrl) && (
             <iframe
               key={slide.id}
-              src={slide.data.embedUrl}
+              src={embedSrc(slide.data.embedUrl)}
+              sandbox={EMBED_SANDBOX}
+              referrerPolicy="no-referrer"
               title={slide.data.headline || "Встроенный фрейм"}
               allow="fullscreen"
               className="absolute inset-0 w-full h-full border-0 bg-white"

@@ -216,7 +216,8 @@ export class TeamAccess {
     this.db.exec("BEGIN IMMEDIATE");
     try {
       const result = this.db.prepare(`
-        UPDATE team_users SET password = NULL, invite_digest = ?, invite_expires = ?
+        UPDATE team_users SET password = NULL, invite_digest = ?, invite_expires = ?,
+          mcp_digest = NULL, mcp_created_at = NULL, mcp_last_used_at = NULL
         WHERE login = ? AND active = 1 AND (role = 'member' OR password IS NULL OR EXISTS (
           SELECT 1 FROM team_users
           WHERE login <> ? AND role = 'admin' AND active = 1 AND password IS NOT NULL AND step = 3

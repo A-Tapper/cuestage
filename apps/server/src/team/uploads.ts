@@ -68,13 +68,15 @@ function uploadNames(config: Partial<Pick<PresentationConfig, "slides" | "curtai
 }
 
 export class TeamUploads {
-  private readonly deckUploadsCache = new Map<string, { updatedAt: number; names: Set<string> }>();
+  private readonly deckUploads = new Map<string, { version: number; names: Set<string> }>();
 
   constructor(private readonly db: AppDatabase) {
     db.db.exec(`CREATE TABLE IF NOT EXISTS upload_owners (
       filename TEXT PRIMARY KEY,
       owner_login TEXT NOT NULL
     )`);
+    // Without a covering index SQLite walks the whole config_json of each deck to reach its version.
+    db.db.exec("CREATE INDEX IF NOT EXISTS decks_id_version ON decks(id, version)");
   }
 
   register(filename: string, login: string): void {
@@ -89,28 +91,23 @@ export class TeamUploads {
     if (login && this.db.db.prepare("SELECT 1 FROM upload_owners WHERE filename = ? AND owner_login = ?")
       .get(filename, login)) return true;
 
-    // Check ACL before loading or parsing full deck JSON, and memoize parsed upload names per deck revision.
-    const rows = this.db.db.prepare("SELECT id, updated_at FROM decks WHERE instr(config_json, ?) > 0")
-      .all(filename) as { id: string; updated_at: number }[];
-    for (const row of rows) {
-      if (!canAccessDeck(row.id)) continue;
-      let cached = this.deckUploadsCache.get(row.id);
-      if (!cached || cached.updatedAt !== row.updated_at) {
-        const full = this.db.db.prepare("SELECT config_json FROM decks WHERE id = ?").get(row.id) as
-          | { config_json: string }
-          | undefined;
-        if (!full) continue;
-        const names = uploadNames(JSON.parse(full.config_json) as PresentationConfig);
-        if (this.deckUploadsCache.size >= 500) {
-          const oldest = this.deckUploadsCache.keys().next().value;
-          if (oldest) this.deckUploadsCache.delete(oldest);
-        }
-        cached = { updatedAt: row.updated_at, names };
-        this.deckUploadsCache.set(row.id, cached);
-      }
-      if (cached.names.has(filename)) return true;
+    // Every content change bumps the version, so the index alone tells which decks to parse again.
+    const rows = this.db.db.prepare("SELECT id, version FROM decks INDEXED BY decks_id_version").all() as
+      { id: string; version: number }[];
+    if (this.deckUploads.size > rows.length) {
+      const ids = new Set(rows.map(row => row.id));
+      for (const id of this.deckUploads.keys()) if (!ids.has(id)) this.deckUploads.delete(id);
     }
-    return false;
+    return rows.some(({ id, version }) => this.namesIn(id, version).has(filename) && canAccessDeck(id));
+  }
+
+  private namesIn(id: string, version: number): Set<string> {
+    const cached = this.deckUploads.get(id);
+    if (cached?.version === version) return cached.names;
+    const row = this.db.db.prepare("SELECT config_json FROM decks WHERE id = ?").get(id) as { config_json: string };
+    const names = uploadNames(JSON.parse(row.config_json) as PresentationConfig);
+    this.deckUploads.set(id, { version, names });
+    return names;
   }
 
   attachmentError(
