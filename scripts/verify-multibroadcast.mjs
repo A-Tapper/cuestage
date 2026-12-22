@@ -250,6 +250,34 @@ async function run() {
     assert.equal(stage1.getConfig().slides[0].speakerNotes, "");
     assert.equal(controlStage.getConfig().slides[0].speakerNotes, "ALICE_CONCURRENT_EDIT");
 
+    const soundLog = [];
+    for (const [name,client] of Object.entries({ stage1, stage2, aud1, aud2, controlStage, dir2 })) {
+      client.socket.on("sound:command", command => soundLog.push([name,command]));
+    }
+    const enabled = onceEvent(dir1.socket, "sound:outputs", n => n === 1);
+    stage1.socket.emit("sound:ready", true);
+    await enabled;
+    const cue = { action:"play", id:"fanfare", volume:.4 };
+    aud1.socket.emit("sound:ready", true);
+    aud1.socket.emit("sound:command", cue);
+    controlStage.socket.emit("sound:command", cue);
+    dir1.socket.emit("sound:command", {...cue, id:"not-a-sound"});
+    dir1.socket.emit("sound:command", {...cue, volume:2});
+    const stopped = onceEvent(stage1.socket, "sound:command", c => c.action === "stop");
+    dir1.socket.emit("sound:command", cue);
+    dir1.socket.emit("sound:command", {action:"volume",volume:.2});
+    dir1.socket.emit("sound:command", {action:"stop"});
+    await stopped;
+    const disabled = onceEvent(dir1.socket, "sound:outputs", n => n === 0);
+    stage1.socket.emit("sound:ready", false);
+    await disabled;
+    dir1.socket.emit("sound:command", cue);
+    const checked = onceEvent(dir1.socket, "sound:outputs");
+    dir1.socket.emit("sound:check");
+    assert.equal(await checked, 0);
+    assert.deepEqual(soundLog, [["stage1",cue],["stage1",{action:"volume",volume:.2}],["stage1",{action:"stop"}]]);
+    console.log("PASS: sound commands require a director and only reach enabled outputs in the same room");
+
     const studio = io(baseUrl, { transports: ["websocket"], auth: { role: "studio", login: "alice" } });
     socketsToClose.push(studio);
     await onceEvent(studio, "connect");

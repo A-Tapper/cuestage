@@ -3,6 +3,7 @@ import { Navigate, useParams } from "react-router-dom";
 import { Clock, Keyboard, Maximize2, Minimize2, Monitor, RefreshCw, Scan, X } from "lucide-react";
 import { getSocket } from "../app/socketClient";
 import { ShowScreen } from "../interactive/ShowScreen";
+import { StageSound } from "../interactive/modules/sounds/StageSound";
 import { readPin, savePin, useRoom } from "../interactive/useRoom";
 import { AssetPreloader } from "../slides/AssetPreloader";
 import { usePresentationStore } from "../store/presentationStore";
@@ -123,6 +124,7 @@ export function StageView() {
       <span data-live={ready && snapshot.broadcastLive}><Monitor/>{!ready ? "Нет связи" : snapshot.broadcastLive ? "В эфире" : "Репетиция"}</span>
       <button aria-pressed={safe} onClick={()=>setSafe(v=>!v)}><Scan/>Зона Zoom <kbd>Z</kbd></button>
       <button aria-pressed={timer} onClick={()=>setTimer(v=>!v)}><Clock/>Таймер <kbd>T</kbd></button>
+      <StageSound key={deckId} connected={ready} live={!!snapshot.broadcastLive}/>
       {(permitted || canUnlock) && <button disabled={!ready} aria-pressed={keys && permitted}
         title="Листать стрелками или пробелом" onClick={() => {
           if (!permitted && !keys) {

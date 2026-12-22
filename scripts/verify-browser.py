@@ -96,6 +96,68 @@ def capture(page, name):
         page.screenshot(path=target / (name + ".png"), full_page=True)
 
 
+def check_sounds(director, stage):
+    # Observe the actual decoded buffers, preserving the browser's audio graph.
+    for page in [director, stage]:
+        page.evaluate("""() => {
+            window.clipsStarted = [];
+            window.clipsStopped = 0;
+            const proto = AudioBufferSourceNode.prototype;
+            const start = proto.start, stop = proto.stop;
+            const connect = proto.connect;
+            proto.connect = function(target,...args) {
+                if (target instanceof GainNode) window.soundGain = target.gain;
+                return connect.call(this,target,...args);
+            };
+            proto.start = function(...args) {
+                if (this.buffer && this.context.state === "running" &&
+                    this.buffer.getChannelData(0).some(v => Math.abs(v) > .05))
+                    window.clipsStarted.push(this.buffer.duration);
+                return start.apply(this,args);
+            };
+            proto.stop = function(...args) {
+                window.clipsStopped++;
+                return stop.apply(this,args);
+            };
+        }""")
+    click(director, "Звуки")
+    pads = director.locator(".dc-pad-main")
+    expect(pads).to_have_count(10)
+    expect(pads.first).to_be_disabled()
+    click(director, "Прослушать · Смех зала")
+    director.wait_for_function("clipsStarted.length === 1")
+    assert stage.evaluate("clipsStarted.length") == 0
+    click(director, "Стоп")
+    assert director.evaluate("clipsStopped") == 1
+    stage.mouse.move(400, 400)
+    click(stage, "Включить звуки")
+    expect(pads.first).to_be_enabled()
+    capture(director, "05-sounds")
+    original = director.viewport_size
+    director.set_viewport_size({"width": 354, "height": 740})
+    capture(director, "05-sounds-mobile")
+    director.set_viewport_size(original)
+    volume = director.get_by_role("slider", name="Громкость звуков")
+    for i in range(10):
+        pads.nth(i).click()
+        stage.wait_for_function("(n) => clipsStarted.length === n", arg=i+1)
+        if i == 0:
+            stage.wait_for_function("Math.abs(soundGain.value - .7) < .01")
+            volume.press("Home")
+            stage.wait_for_function("soundGain.value < .01")
+            volume.press("End")
+            stage.wait_for_function("soundGain.value > .99")
+    assert director.evaluate("clipsStarted.length") == 1
+    assert stage.evaluate("new Set(clipsStarted).size") == 10
+    click(director, "Стоп")
+    stage.wait_for_function("clipsStopped === 10")
+    stage.mouse.move(410, 410)
+    click(stage, "Звуки включены")
+    expect(pads.first).to_be_disabled()
+    click(director, "Заметки")
+    print("PASS: ten decoded sound cues, local preview, stage output, replacement and stop")
+
+
 def check_starters(page, base):
     page.goto(base + "/studio", wait_until="networkidle")
     dialog = page.get_by_role("dialog")
@@ -1144,6 +1206,8 @@ def check_team(browser, base, entry):
     stage = browser.new_page(viewport={"width":1512, "height":982}, device_scale_factor=2, reduced_motion="reduce")
     stage.set_default_timeout(10000)
     stage.goto(base + "/stage/" + deck_id)
+    stage.locator(".show-toolbar").wait_for()
+    check_sounds(product, stage)
     # A dropped first GET should recover without waiting for the 10 s offline timer.
     preview = base + "/api/decks/" + deck_id + "/public"
     guest.route(preview, lambda route: route.abort("connectionreset"), times=1)

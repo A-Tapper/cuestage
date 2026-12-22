@@ -1,4 +1,4 @@
-import { QA_PAGE_SIZE } from "@annual/shared";
+import { QA_PAGE_SIZE, SOUND_IDS } from "@annual/shared";
 import { isDeepStrictEqual } from "node:util";
 import type {
   ActivityAck,
@@ -544,6 +544,36 @@ export function attachSocketGateway(
 
     socket.join(`live:${deckId}`);
     socket.join(`live:${deckId}:${role}`);
+    // Audio is opt-in per projector. Commands are never stored in snapshots
+    // or replayed when a screen reconnects. Directors receive UI feedback only.
+    const outputs = `live:${deckId}:sound`;
+    const directors = `live:${deckId}:director`;
+    const outputCount = () => io.sockets.adapter.rooms.get(outputs)?.size ?? 0;
+    if (role === "stage") {
+      let enabled = false;
+      socket.on("sound:ready", ready => {
+        if (typeof ready !== "boolean" || ready === enabled) return;
+        enabled = ready;
+        if (ready) socket.join(outputs);
+        else socket.leave(outputs);
+        io.to(directors).emit("sound:outputs", outputCount());
+      });
+      socket.on("disconnect", () => {
+        if (enabled && !closed) io.to(directors).emit("sound:outputs", outputCount());
+      });
+    } else if (role === "director") {
+      socket.on("sound:check", () => socket.emit("sound:outputs", outputCount()));
+      socket.on("sound:command", command => {
+        if (!outputCount()) return;
+        const recipients = io.to(outputs).to(directors);
+        if (command?.action === "stop") return recipients.emit("sound:command", {action:"stop"});
+        if (command?.action !== "play" && command?.action !== "volume") return;
+        const {volume} = command;
+        if (!Number.isFinite(volume) || volume < 0 || volume > 1) return;
+        if (command.action === "volume") recipients.emit("sound:command", {action:"volume",volume});
+        else if (SOUND_IDS.includes(command.id)) recipients.emit("sound:command", {action:"play",id:command.id,volume});
+      });
+    }
     socket.emit("session:access", {stageCanControl:Boolean(stageFailsafe),stageCanUnlock: !teamAccess && role==="stage",participantId:socket.data.audienceId ?? ""});
     const privileged = teamAccess
       ? Boolean(socket.data.teamSessionDigest)

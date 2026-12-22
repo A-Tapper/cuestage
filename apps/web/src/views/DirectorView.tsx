@@ -5,7 +5,7 @@ import { QRCodeSVG } from "qrcode.react";
 import { checkPresentation, getSlideMaxStep } from "@annual/shared";
 import {
   BarChart3, ChevronLeft, ChevronRight, Clock as ClockIcon, Copy, ExternalLink, EyeOff, MessageCircle,
-  Monitor, MonitorOff, MousePointer2, Pause, Pencil, Play, QrCode,
+  Monitor, MonitorOff, MousePointer2, Pause, Pencil, Play, QrCode, AudioLines,
   Radio, RefreshCw, RotateCcw, Settings2, Square, StickyNote, Type, Users, X
 } from "lucide-react";
 import { getSocket } from "../app/socketClient";
@@ -16,6 +16,7 @@ import { ShowScreen } from "../interactive/ShowScreen";
 import { audienceLink, needsLocalViewer } from "../interactive/audienceLink";
 import { readPin, savePin, useRoom } from "../interactive/useRoom";
 import { QaDirectorControls } from "../interactive/modules/qa/QaDirectorControls";
+import { Soundboard } from "../interactive/modules/sounds/Soundboard";
 import { renderDirectorInteractiveControls } from "../interactive/registry";
 import { StageCanvas } from "../design-system/StageCanvas";
 import { SlideRenderer } from "../slides/SlideRenderer";
@@ -50,7 +51,7 @@ export function DirectorView() {
   const [pin,setPin] = useState(()=>teamMode?"":readPin());
   const credentials = Boolean(login || directorKey || pin);
   const {deck,snapshot,ready,retry,phase,error,notice} = useRoom({role:"director",deckId,login,directorKey,pin},credentials);
-  const [tab,setTab] = useState<"notes"|"qa"|"settings">("notes");
+  const [tab,setTab] = useState<"notes"|"qa"|"sounds"|"settings">("notes");
   const [large,setLarge] = useState(false);
   const [safe,setSafe] = useState(false);
   const [laserMode,setLaserMode] = useState(false);
@@ -342,6 +343,7 @@ export function DirectorView() {
         <nav aria-label="Панель ведущего">
           <button aria-pressed={tab==="notes"} onClick={()=>setTab("notes")}><StickyNote/>Заметки</button>
           <button aria-pressed={tab==="qa"} onClick={()=>setTab("qa")}><MessageCircle/>Вопросы{waiting>0 && <b>{waiting}</b>}</button>
+          <button aria-pressed={tab==="sounds"} onClick={()=>setTab("sounds")}><AudioLines/>Звуки</button>
           <button aria-label="Настройки" title="Настройки" aria-pressed={tab==="settings"} onClick={()=>setTab("settings")}><Settings2/></button>
         </nav>
         <section key={current.id} className="dc-pane dc-notes" hidden={tab!=="notes"}>
@@ -422,6 +424,7 @@ export function DirectorView() {
         </section>
         <section className="dc-pane" hidden={tab!=="qa"}><QaDirectorControls questions={interactive.qa}
           screen={!!interactive.qaScreenOpen} ticker={interactive.qaTickerEnabled !== false} products={deck.products}/></section>
+        <Soundboard key={deckId} active={tab==="sounds"} connected={ready} live={live}/>
         <section className="dc-pane" hidden={tab!=="settings"}>
           <div className="dc-prefs">{toggle}<button className="dc-btn" onClick={()=>setModal("shortcuts")}>Горячие клавиши</button></div>
           <DirectorSettings deck={deck} snapshot={snapshot} headers={headers} safe={safe} toggleSafe={()=>setSafe(!safe)}/>

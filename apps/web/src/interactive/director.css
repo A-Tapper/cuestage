@@ -72,7 +72,8 @@
 .dc-thumb[aria-current] {color:#5131c9; font-weight:500}
 .dc-thumb[aria-current] .dc-mini {outline:2px solid var(--violet); outline-offset:2px}
 .dc-aside {border:1px solid var(--line); background:white; border-radius:22px; overflow:hidden; box-shadow:0 3px 10px #28134403}
-.dc-aside>nav {display:grid; grid-template-columns:1fr 1.2fr 40px; gap:4px; margin:14px; padding:4px; border-radius:14px; background:#f4f3f8; flex:none}
+.dc-aside {container-type:inline-size}
+.dc-aside>nav {display:grid; grid-template-columns:1fr 1.3fr 1fr 36px; gap:3px; margin:12px; padding:4px; border-radius:14px; background:#f4f3f8; flex:none}
 .dc-aside>nav button {display:flex; align-items:center; justify-content:center; border-radius:11px; min-height:40px; gap:7px; font-size:14px; font-weight:500; color:var(--muted)}
 .dc-aside>nav [aria-pressed=true] {color:#5232c6; background:white; box-shadow:0 1px 4px #25213013}
 .dc-aside>nav b {background:var(--violet); color:white; font-size:12px; border-radius:14px; min-width:20px; padding:2px 5px}
@@ -173,9 +174,17 @@
   .dc-aside {border-radius:18px}
   .dc-pane {padding-inline:16px}
   .dc-round {padding:12px}
-  .dc-aside>nav {margin:10px; grid-template-columns:1fr 1.16fr 36px}
+  .dc-aside>nav {margin:10px}
   .dc-aside>nav button {gap:4px; font-size:13px}
   .dc-aside>nav svg {width:16px}
+}
+@container (max-width:413px) {
+  .dc-aside>nav button {gap:3px; font-size:13px}
+  .dc-aside>nav button:not([aria-label]) svg {display:none}
+}
+@container (max-width:320px) {
+  .dc-aside>nav button {font-size:12px}
+  .dc-aside>nav b {font-size:10px; min-width:16px; padding:1px 3px}
 }
 .dc-strip {scroll-snap-type:x proximity}
 .dc-thumb {scroll-snap-align:start}

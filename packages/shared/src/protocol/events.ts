@@ -21,6 +21,12 @@ export type OriginalMaster = { masks?: string[]; nodes: OriginalNode[]; slots: O
 export type OriginalCatalog = Record<string, OriginalMaster>;
 
 export type ActivityAck = (result: { ok: boolean; message?: string }) => void;
+export const SOUND_IDS = ["laughter", "applause", "fanfare", "drumroll", "rimshot", "crickets", "correct", "buzzer", "trombone", "boing"] as const;
+export type SoundId = typeof SOUND_IDS[number];
+export type SoundCommand =
+  | { action: "play"; id: SoundId; volume: number }
+  | { action: "volume"; volume: number }
+  | { action: "stop" };
 export type AudienceChoices = {
   qaVotes?: string[];
   polls: Record<string, number>;
@@ -38,6 +44,9 @@ export interface StageMirrorSlidePayload {
   slide: Slide | null;
 }
 export interface ClientToServerEvents {
+  "sound:ready": (ready: boolean) => void;
+  "sound:check": () => void;
+  "sound:command": (command: SoundCommand) => void;
   "slide:next": () => void;
   "slide:prev": () => void;
   "slide:goto": (payload: { slideIndex: number }) => void;
@@ -111,6 +120,8 @@ export interface ErrorNoticePayload {
 }
 
 export interface ServerToClientEvents {
+  "sound:outputs": (count: number) => void;
+  "sound:command": (command: SoundCommand) => void;
   "session:access": (access: { stageCanControl: boolean; stageCanUnlock:boolean; participantId: string }) => void;
   "audience:choices": (choices: AudienceChoices) => void;
   "session:snapshot": (snapshot: PresentationSnapshot) => void;
