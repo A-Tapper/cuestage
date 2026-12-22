@@ -162,12 +162,28 @@ export function DeckStudioView() {
   const importJsonRef = useRef<HTMLInputElement>(null);
 
   const [draft, setOrderedDraft] = useState<PublicPresentationConfig | null>(null);
-  const setDraft = useCallback((update: SetStateAction<PublicPresentationConfig | null>) => {
+  const replaceDraft = useCallback((update: SetStateAction<PublicPresentationConfig | null>) => {
     setOrderedDraft(prev => {
       const next = typeof update === "function" ? update(prev) : update;
       return next && inStudioOrder(next);
     });
   }, []);
+  // Delayed editors (AI, media, styles) can finish after a colleague removed
+  // a slide. Only structural commands and explicit history actions may add IDs.
+  const setDraft = useCallback((update: SetStateAction<PublicPresentationConfig | null>) => {
+    replaceDraft(prev => {
+      if (!prev || !draft || prev.id !== draft.id) return prev;
+      const next = typeof update === "function" ? update(prev)
+        : update && prev !== draft ? mergeStudio(draft, update, prev, true).deck : update;
+      if (!next) return prev;
+      function existing<T extends { id: string }>(current: T[], edited: T[]) {
+        if (current === edited) return current;
+        const byId = new Map(edited.map(item => [item.id, item]));
+        return current.map(item => byId.get(item.id) ?? item);
+      }
+      return { ...next, slides: existing(prev.slides, next.slides), products: existing(prev.products, next.products) };
+    });
+  }, [draft, replaceDraft]);
   const [deckMeta, setDeckMeta] = useState<DeckSummary | null>(null);
   const [deckLoading, setDeckLoading] = useState(false);
   const [deckError, setDeckError] = useState<string | null>(null);
@@ -213,6 +229,10 @@ export function DeckStudioView() {
   const [styleOpenReq, setStyleOpenReq] = useState<{ scope: "one" | "section" | "all"; productId?: string | null; nonce: number } | null>(null);
 
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const flashStatus = useCallback((msg: string) => {
+    setStatusMsg(msg);
+    window.setTimeout(() => setStatusMsg(prev => prev === msg ? null : prev), 3000);
+  }, []);
 
   const [dragSlideId, setDragSlideId] = useState<string | null>(null);
   const [dropTargetKey, setDropTargetKey] = useState<string | null>(null);
@@ -241,12 +261,13 @@ export function DeckStudioView() {
     }
     if (!next.slides.some(s => s.id === id)) {
       const index = current?.slides.findIndex(s => s.id === id) ?? 0;
+      if (ancestor && index >= 0 && id) flashStatus("Коллега удалил открытый слайд. Перешли к соседнему.");
       setSelectedSlideId(next.slides[Math.min(Math.max(0, index), next.slides.length - 1)]?.id ?? null);
     }
     document.title = next.title + " · Studio";
-    setDraft(next);
+    replaceDraft(next);
     setDeckMeta(meta);
-  }, [setDraft]);
+  }, [replaceDraft, flashStatus]);
 
   const sync = useStudioSync({ deckId, login: userLogin, draft, draftRef, apply: applyStudioUpdate,
     paused: deckLoading || showHistory || !!packageFile });
@@ -278,11 +299,6 @@ export function DeckStudioView() {
     if (userLogin) h["x-user-login"] = userLogin;
     return h;
   }, [userLogin]);
-
-  const flashStatus = useCallback((msg: string) => {
-    setStatusMsg(msg);
-    window.setTimeout(() => setStatusMsg((prev) => (prev === msg ? null : prev)), 3000);
-  }, []);
 
   const fetchDecksList = useCallback(async () => {
     if(!userLogin) return;
@@ -348,7 +364,7 @@ export function DeckStudioView() {
         }
         if(payload.meta.id!==deckId)throw new Error("Выберите презентацию заново из списка Studio.");
         document.title=payload.deck.title+" · Studio";
-        setDraft(payload.deck);
+        replaceDraft(payload.deck);
         setDeckMeta(payload.meta);
         resetHistory(payload.deck, payload.version);
         const position = readPosition(userLogin, deckId, payload.deck);
@@ -365,7 +381,7 @@ export function DeckStudioView() {
         if(request===latestDeck.current)setDeckLoading(false);
       }
     },
-    [userLogin, deckId, resetHistory, setDraft]
+    [userLogin, deckId, resetHistory, replaceDraft]
   );
 
   useEffect(() => {
@@ -379,7 +395,7 @@ export function DeckStudioView() {
   // Load selected deck when in /studio/:deckId
   useEffect(() => {
     if (!userLogin || !deckId) {
-      setDraft(null);
+      replaceDraft(null);
       setDeckMeta(null);
       setDeckError(null);
       setEditorBroadcastInfo(null);
@@ -389,7 +405,7 @@ export function DeckStudioView() {
     setBroadcastModalTarget(null);
     setShareTargetDeck(null);
     setEditorBroadcastInfo(null);
-    setDraft(null);
+    replaceDraft(null);
     resetHistory(null);
     let alive=true;
     void loadStudioDeck(false);
@@ -403,7 +419,7 @@ export function DeckStudioView() {
       })
       .catch(() => undefined);
     return ()=>{alive=false; latestDeck.current++};
-  }, [userLogin, deckId, loadStudioDeck, resetHistory, setDraft]);
+  }, [userLogin, deckId, loadStudioDeck, resetHistory, replaceDraft]);
 
   const applyHistory = useCallback(
     (direction: "undo" | "redo") => {
@@ -419,7 +435,7 @@ export function DeckStudioView() {
       h.lastAt = 0;
 
       const restored = entry.draft;
-      setDraft(restored);
+      replaceDraft(restored);
       setSelectedSlideId(
         entry.selectedSlideId && restored.slides.some((s) => s.id === entry.selectedSlideId)
           ? entry.selectedSlideId
@@ -428,7 +444,7 @@ export function DeckStudioView() {
 
       setHistoryVersion((v) => v + 1);
     },
-    [setDraft]
+    [replaceDraft]
   );
 
   // Ctrl+S / Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y / Ctrl+D shortcuts
@@ -622,7 +638,7 @@ export function DeckStudioView() {
     if (op.type === "deleteSlide" && !window.confirm("Удалить слайд из презентации?")) return;
     pushHistory();
 
-    setDraft((prev) => {
+    replaceDraft((prev) => {
       if (!prev) return prev;
       const slides = [...prev.slides];
       const products = [...prev.products];
@@ -963,7 +979,8 @@ export function DeckStudioView() {
         nextSlides.push(moved);
       }
     }
-    setDraft({ ...draft, slides: nextSlides });
+    replaceDraft(prev => prev && (prev === draft ? { ...draft, slides: nextSlides }
+      : mergeStudio(draft, { ...draft, slides: nextSlides }, prev, true).deck));
     setFocusedProductId(targetProductId);
     setCollapsedGroups((prev) => ({ ...prev, [targetProductId ?? "__general__"]: false }));
   };
@@ -2595,7 +2612,7 @@ export function DeckStudioView() {
             productId: targetProductId
           };
           pushHistory("slide:add-tpl");
-          setDraft((prev) => {
+          replaceDraft((prev) => {
             if (!prev) return prev;
             const insertAt = selectedSlide ? prev.slides.findIndex((s) => s.id === selectedSlide.id) + 1 : prev.slides.length;
             const slides = [...prev.slides];
@@ -2718,7 +2735,7 @@ export function DeckStudioView() {
             }
             const prevIds = new Set(draft.slides.map((s) => s.id));
             const firstAdded = json.deck.slides.find((s) => !prevIds.has(s.id));
-            setDraft(json.deck);
+            replaceDraft(json.deck);
             setDeckMeta(json.meta);
             resetHistory(json.deck, json.version);
             if (json.productId) {
@@ -2795,7 +2812,7 @@ export function DeckStudioView() {
             }
             const prevIds = new Set(draft.slides.map((s) => s.id));
             const firstAdded = json.deck.slides.find((s) => !prevIds.has(s.id));
-            setDraft(json.deck);
+            replaceDraft(json.deck);
             setDeckMeta(json.meta);
             resetHistory(json.deck, json.version);
             if (json.productId) {

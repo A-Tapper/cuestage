@@ -36,6 +36,7 @@ import {
   type ClientToServerEvents,
   type Slide,
   type StudioSavePayload,
+  type StudioPatchPayload,
   type ThemeId
 } from "@annual/shared";
 import {
@@ -632,7 +633,7 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     if (login.length < 2 && !isDirector) {
       return reply.code(401).send({ error: "Введите логин" });
     }
-    const body = (req.body ?? {}) as StudioSavePayload;
+    const body = (req.body ?? {}) as StudioSavePayload | StudioPatchPayload;
     const saved = deckStore.saveStudioMerge(req.params.deckId, login, isDirector, body, process.env.PUBLIC_URL);
     if (!saved.ok) {
       return reply.code(saved.status).send({ error: saved.message, currentVersion: saved.currentVersion });

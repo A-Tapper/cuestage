@@ -592,6 +592,24 @@ export interface BroadcastInfo {
   joinUrl: string;
 }
 
+export type StudioCollection = "slides" | "products";
+export type StudioPath = (string | number)[];
+export type StudioMutation =
+  | { op: "set"; path: StudioPath; value: unknown }
+  | { op: "unset"; path: StudioPath }
+  | { op: "splice"; path: StudioPath; index: number; count: number; values: unknown[] }
+  | { op: "add"; list: "slides"; item: Slide; after: string | null }
+  | { op: "add"; list: "products"; item: Product; after: string | null }
+  | { op: "remove"; list: StudioCollection; id: string }
+  | { op: "move"; list: StudioCollection; id: string; after: string | null };
+
+export interface StudioPatchPayload {
+  baseVersion: number;
+  exactVersion: true;
+  patch: StudioMutation[];
+}
+
+/** Snapshot requests from existing integrations and older editors. */
 export interface StudioSavePayload {
   baseVersion: number;
   /** Live editors rebase pending changes on the client before retrying. */

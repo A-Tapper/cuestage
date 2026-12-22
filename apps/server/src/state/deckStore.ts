@@ -1,5 +1,6 @@
 import { currentSlide, duplicateSlide, inStudioOrder, transitionTime } from "@annual/shared";
 import { viewerDeck } from "./audience.js";
+import { applyStudioPatch } from "./studioPatch.js";
 import type { TeamUploads } from "../team/uploads.js";
 import crypto from "node:crypto";
 import {
@@ -17,6 +18,7 @@ import {
   type Slide,
   type StudioDeckPayload,
   type StudioSavePayload,
+  type StudioPatchPayload,
   type StudioStructureOp,
   type ThemeId
 } from "@annual/shared";
@@ -997,7 +999,7 @@ export class DeckStore {
     deckId: string,
     login: string,
     isDirector: boolean,
-    payload: StudioSavePayload,
+    payload: StudioSavePayload | StudioPatchPayload,
     publicUrlOverride?: string
   ):
     | { ok: true; payload: StudioDeckPayload; mergedWithRemote: boolean }
@@ -1011,9 +1013,23 @@ export class DeckStore {
     }
 
     const remoteVersion = rec.version;
-    if (payload.exactVersion && payload.baseVersion !== remoteVersion) {
+    if (!payload || typeof payload !== "object") return { ok: false, status: 400, message: "Некорректная правка." };
+    if ((payload.exactVersion || "patch" in payload) && payload.baseVersion !== remoteVersion) {
       return { ok: false, status: 409, currentVersion: remoteVersion, message: "Версия презентации изменилась." };
     }
+    if ("patch" in payload) {
+      let result: ReturnType<typeof applyStudioPatch>;
+      try {
+        result = applyStudioPatch(rec.config, payload);
+      } catch {
+        return { ok: false, status: 400, message: "Правка не соответствует текущему содержимому презентации." };
+      }
+      return this.commitStudio(rec, result.next, login, false, publicUrlOverride,
+        result.structure ? undefined : result.changed);
+    }
+
+    // Older clients may send a whole stale outline even for one change.
+    // An ID appearing in the outline alone never authorizes an insert or update.
     const mergedWithRemote = Number(payload.baseVersion || 0) < remoteVersion;
     if (payload.baseVersion !== remoteVersion) {
       const archived = this.archivedConfig(deckId, payload.baseVersion);
@@ -1081,7 +1097,7 @@ export class DeckStore {
     const localProdById = new Map(localProducts.map((p) => [p.id, p]));
 
     nextProducts = nextProducts.map((p) => {
-      if (dirtyProductSet.has(p.id) || !mergedWithRemote) {
+      if (dirtyProductSet.has(p.id)) {
         const edited = localProdById.get(p.id);
         if (edited) return payload.exactVersion ? edited : { ...p, ...edited, id: p.id };
       }
@@ -1090,7 +1106,8 @@ export class DeckStore {
 
     const remoteProdIds = new Set(nextProducts.map((p) => p.id));
     for (const lp of localProducts) {
-      if (!remoteProdIds.has(lp.id) && (dirtyProductSet.has(lp.id) || !mergedWithRemote)) {
+      if (!remoteProdIds.has(lp.id) && dirtyProductSet.has(lp.id) && !deletedProductSet.has(lp.id)) {
+        if (payload.exactVersion || !payload.structureDirty) return this.legacyInsertConflict();
         nextProducts.push(lp);
         remoteProdIds.add(lp.id);
       }
@@ -1121,7 +1138,7 @@ export class DeckStore {
     const localSlideById = new Map(localSlides.map((s) => [s.id, s]));
 
     nextSlides = nextSlides.map((s) => {
-      if (dirtySlideSet.has(s.id) || (!mergedWithRemote && payload.structureDirty)) {
+      if (dirtySlideSet.has(s.id)) {
         const edited = localSlideById.get(s.id);
         if (edited) return { ...edited, id: s.id };
       }
@@ -1131,9 +1148,10 @@ export class DeckStore {
     // Append new slides added locally
     const existingSlideIds = new Set(nextSlides.map((s) => s.id));
     const addedSlides = localSlides.filter(
-      (ls) => !existingSlideIds.has(ls.id) && (dirtySlideSet.has(ls.id) || !mergedWithRemote)
+      (ls) => !existingSlideIds.has(ls.id) && dirtySlideSet.has(ls.id) && !deletedSlideSet.has(ls.id)
     );
     if (addedSlides.length > 0) {
+      if (payload.exactVersion || !payload.structureDirty) return this.legacyInsertConflict();
       nextSlides = [...nextSlides, ...addedSlides];
     }
 
@@ -1150,30 +1168,38 @@ export class DeckStore {
       nextSlides = [...reordered, ...byId.values()];
     }
 
-    if (nextSlides.length > 0) {
-      next.slides = nextSlides;
-    }
+    if (!nextSlides.length) return { ok: false, status: 400, message: "Нужно оставить хотя бы один слайд." };
+    next.slides = nextSlides;
+    return this.commitStudio(rec, next, login, mergedWithRemote, publicUrlOverride,
+      payload.exactVersion && !payload.structureDirty ? { slides: dirtySlideSet, products: dirtyProductSet } : undefined);
+  }
 
+  private legacyInsertConflict() {
+    return { ok: false as const, status: 409, message: "Обновите вкладку Studio перед добавлением слайдов и разделов." };
+  }
+
+  private commitStudio(rec: ParsedDeckRecord, next: PresentationConfig, login: string, mergedWithRemote: boolean,
+    publicUrlOverride?: string, changes?: { slides: Set<string>; products: Set<string> }) {
+    const { id: deckId, version: remoteVersion } = rec;
     const mediaError = this.mediaAttachmentError(next, login);
-    if (mediaError) return { ok: false, status: 403, message: mediaError };
+    if (mediaError) return { ok: false as const, status: 403, message: mediaError };
     const designError = this.teamDesigns?.validateChanges(next.slides, rec.config.slides);
-    if (designError) return { ok: false, status: 400, message: designError };
+    if (designError) return { ok: false as const, status: 400, message: designError };
     const error = this.interactiveChangeError(deckId, next);
-    if (error) return { ok: false, status: 409, message: error };
+    if (error) return { ok: false as const, status: 409, message: error };
     const version = this.persistDeckRecord(deckId, next, remoteVersion);
     if (!version) return this.versionConflict();
     const sameOrder = (before: { id: string }[], after: { id: string }[]) =>
       before.length === after.length && before.every((item, i) => item.id === after[i].id);
-    if (payload.exactVersion && !payload.structureDirty &&
+    if (changes &&
         sameOrder(rec.config.slides, next.slides) && sameOrder(rec.config.products, next.products)) {
       this.lastEdits.delete(deckId);
-      this.lastEdits.set(deckId, { version, slides: new Set(localSlides.map(s => s.id)),
-        products: new Set(localProducts.map(p => p.id)) });
+      this.lastEdits.set(deckId, { version, ...changes });
       if (this.lastEdits.size > 64) this.lastEdits.delete(this.lastEdits.keys().next().value!);
     }
     const updatedRec = this.loadDeckRecord(deckId) ?? { ...rec, config: next, version };
     return {
-      ok: true,
+      ok: true as const,
       mergedWithRemote,
       payload: {
         deck: this.toPublicConfig(updatedRec.config, deckId, publicUrlOverride),

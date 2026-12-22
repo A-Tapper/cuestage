@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
-import type { DeckSummary, PublicPresentationConfig as Deck, StudioDeckPayload, StudioSavePayload } from "@annual/shared";
-import { expandUpdate, hasChanges, mapSelection, mergeStudio, studioChanges } from "./studioMerge";
+import type { DeckSummary, PublicPresentationConfig as Deck, StudioDeckPayload, StudioPatchPayload } from "@annual/shared";
+import { expandUpdate, mapSelection, mergeStudio, studioChanges } from "./studioMerge";
 
 type TextControl = HTMLInputElement | HTMLTextAreaElement;
 type Params = {
@@ -43,7 +43,7 @@ export function useStudioSync({ deckId, login, draft, draftRef, paused, apply }:
   useEffect(() => () => { generation.current++; }, [deckId, login]);
 
   const changes = useMemo(() => base && draft && studioChanges(base, draft), [base, draft]);
-  const dirty = !!changes && hasChanges(changes);
+  const dirty = !!changes?.length;
   const pending = remoteVersion > version;
   const url = "/api/studio/decks/" + encodeURIComponent(deckId ?? "");
 
@@ -62,7 +62,7 @@ export function useStudioSync({ deckId, login, draft, draftRef, paused, apply }:
     const remote = expandUpdate(payload, base, version);
     // The server can commit a POST whose response is lost. Replaying a later
     // keystroke against the pre-POST text would insert the sent prefix twice.
-    if (!own && uncertain.current && !hasChanges(studioChanges(uncertain.current, remote))) {
+    if (!own && uncertain.current && !studioChanges(uncertain.current, remote).length) {
       ancestor = uncertain.current;
       own = true;
     }
@@ -124,7 +124,7 @@ export function useStudioSync({ deckId, login, draft, draftRef, paused, apply }:
     if (collision || posting.current || !deckId || !draft || !changes || !login || draft !== draftRef.current) return false;
     if (!dirty) return !pending;
     if (pending) return false;
-    if (changes.metaDirty && !draft.title.trim()) {
+    if (!draft.title.trim() && changes.some(op => "path" in op && op.path[0] === "title")) {
       setError("Укажите название презентации для сохранения");
       setBlocked(draft);
       return false;
@@ -134,16 +134,7 @@ export function useStudioSync({ deckId, login, draft, draftRef, paused, apply }:
     setSaving(true);
     setError("");
     try {
-      const { dirtySlideIds, dirtyProductIds, structureDirty, interactiveDirty } = changes;
-      const payload: StudioSavePayload = {
-        ...changes, baseVersion: version, exactVersion: true,
-        deck: {
-          ...draft, transitionMs: draft.transitionMs ?? "auto",
-          slides: structureDirty ? draft.slides : draft.slides.filter(s => dirtySlideIds.includes(s.id)),
-          products: structureDirty ? draft.products : draft.products.filter(p => dirtyProductIds.includes(p.id)),
-          polls: interactiveDirty ? draft.polls : {}, quizzes: interactiveDirty ? draft.quizzes : {}
-        }
-      };
+      const payload: StudioPatchPayload = { baseVersion: version, exactVersion: true, patch: changes };
       const res = await fetch(url + "/save", {
         method: "POST", headers: { "Content-Type": "application/json", "x-user-login": login },
         body: JSON.stringify(payload), signal: AbortSignal.timeout?.(30000)
@@ -182,13 +173,14 @@ export function useStudioSync({ deckId, login, draft, draftRef, paused, apply }:
     if (!dirty || paused || pending || saving || collision || blocked === draft) return;
     const now = Date.now();
     firstEdit.current ||= now;
-    const delay = Math.max(retryAt - now, Math.min(230, firstEdit.current + 700 - now));
+    const removing = changes?.some(op => op.op === "remove");
+    const delay = Math.max(retryAt - now, removing ? 0 : Math.min(230, firstEdit.current + 700 - now));
     const timer = window.setTimeout(() => {
       firstEdit.current = 0;
       void save();
     }, delay);
     return () => window.clearTimeout(timer);
-  }, [dirty, draft, save, pending, saving, paused, collision, blocked, retryAt]);
+  }, [dirty, draft, changes, save, pending, saving, paused, collision, blocked, retryAt]);
 
   function resolve(useMine: boolean) {
     if (!collision || !draft) return;

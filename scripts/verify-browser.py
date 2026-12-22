@@ -864,6 +864,9 @@ def check_collaboration(browser, owner, member, base):
     with a.expect_response(url + "/save") as ack:
         left.fill("Планы")
     delta = ack.value.json()
+    edit = ack.value.request.post_data_json
+    assert "deck" not in edit and edit["patch"] == [
+        {"op": "set", "path": ["slides", "first", "data", "headline"], "value": "Планы"}]
     assert delta["deltaFrom"] == delta["version"] - 1
     assert [s["id"] for s in delta["deck"]["slides"]] == ["first"]
     expect(right).to_have_value("Планы")
@@ -952,6 +955,38 @@ def check_collaboration(browser, owner, member, base):
     expect(left).to_have_value("Правка в сети")
     stored = owner.request.get(url).json()["deck"]["slides"]
     assert [s["data"]["headline"] for s in stored[:2]] == ["Сохранится после подключения", "Правка в сети"]
+    # Keep B's edit in flight while A deletes that very slide. An unrelated
+    # edit on B must survive, even after undo/redo and a fresh load on both tabs.
+    b.locator(".le-slide-jump").last.click()
+    expect(right).to_have_value("third")
+    b.route(url + "/save", lambda route: held.append(route), times=1)
+    with b.expect_request(url + "/save"):
+        right.fill("Старая вкладка")
+    b.get_by_label("Название презентации", exact=True).fill("Название от второго редактора")
+    a.locator(".le-slide-jump").last.click()
+    expect(left).to_have_value("third")
+    a.once("dialog", lambda dialog: dialog.accept())
+    with a.expect_response(url + "/save") as removed:
+        a.locator('.le-studio-grid aside button[title="Удалить слайд"]').last.click()
+    assert removed.value.ok
+    deletion = removed.value.request.post_data_json
+    assert "deck" not in deletion and deletion["patch"] == [{"op": "remove", "list": "slides", "id": "third"}]
+    held.pop().continue_()
+    expect(a.get_by_label("Название презентации", exact=True)).to_have_value("Название от второго редактора")
+    expect(b.locator(".studio-conflict")).to_have_count(0)
+    expect(b.locator(".le-studio-nav option")).to_have_count(2)
+    b.get_by_role("button", name="Отменить (Ctrl+Z)", exact=True).click()
+    expect(b.locator(".le-studio-nav option")).to_have_count(2)
+    b.get_by_role("button", name="Повторить (Ctrl+Shift+Z)", exact=True).click()
+    expect(b.locator(".le-studio-actions")).to_contain_text("Сохранено")
+    for page in (a, b):
+        page.reload()
+        expect(page.locator(".le-studio-nav option")).to_have_count(2)
+        expect(page.get_by_label("Название презентации", exact=True)).to_have_value("Название от второго редактора")
+    final = owner.request.get(url).json()["deck"]
+    assert [s["id"] for s in final["slides"]] == ["second", "first"]
+    assert final["slides"] == stored[:2]
+    print("PASS: field-only edits, explicit removal, stale save, undo and reload without resurrection", flush=True)
     assert owner.request.put(url + "/share", data={"sharedWith": [], "isPublic": False}).ok
     a.locator('.studio-presence[data-peers="0"]').wait_for()
     assert member.request.get(url).status == 403

@@ -3,6 +3,7 @@ import { createDatabase } from "../apps/server/src/db/database.ts";
 import { DeckStore } from "../apps/server/src/state/deckStore.ts";
 import { localDraftProjectSchema, localProjectSchema, toStudioDeck, type StudioSavePayload } from "@annual/shared";
 import { checkProjectImages, projectImageSize } from "../apps/web/src/local/images.ts";
+import { mergeStudio, studioChanges } from "../apps/web/src/views/studioMerge.ts";
 
 const partial = {
   format: "cuestage-local-1", title: "Draft", theme: "royal-violet", design: "brand",
@@ -47,6 +48,94 @@ const resultSlide = quizDeck.slides[1];
 assert.equal(resultSlide.layout, "interactive");
 assert(resultSlide.layout === "interactive" && resultSlide.data.interactiveType === "quiz-results");
 assert.equal(resultSlide.data.interactiveId, round.quizGroupId);
+
+const patchDb = createDatabase(":memory:");
+try {
+  const store = new DeckStore(patchDb);
+  const id = "deck-annual-2026";
+  const load = () => {
+    const result = store.getDeckForStudio(id, "alice");
+    assert(result.ok);
+    return result.payload;
+  };
+  const initial = load();
+  const { deck } = initial;
+  const victim = deck.slides[1].id;
+  const savePatch = (baseVersion: number, patch: ReturnType<typeof studioChanges>) =>
+    store.saveStudioMerge(id, "alice", false, { baseVersion, exactVersion: true, patch });
+  const local = structuredClone(deck);
+  local.slides[1].speakerNotes = "stale";
+  local.slides[0].speakerNotes = "keep";
+  const deleted = { ...deck, slides: deck.slides.filter(s => s.id !== victim) };
+  const removal = studioChanges(deck, deleted);
+  assert.deepEqual(removal, [{ op: "remove", list: "slides", id: victim }]);
+  assert(savePatch(initial.version, removal).ok);
+  const after = load();
+  const stale = savePatch(initial.version, studioChanges(deck, local));
+  assert(!stale.ok && stale.currentVersion === after.version);
+  const merged = mergeStudio(deck, local, after.deck);
+  assert(!merged.conflict);
+  assert(!merged.deck.slides.some(s => s.id === victim));
+  assert(!mergeStudio(deck, deleted, local).deck.slides.some(s => s.id === victim));
+  const edits = studioChanges(after.deck, merged.deck);
+  assert.deepEqual(edits, [{ op: "set", path: ["slides", deck.slides[0].id, "speakerNotes"], value: "keep" }]);
+  assert(savePatch(after.version, edits).ok);
+  const current = load();
+  assert.equal(current.deck.slides[0].speakerNotes, "keep");
+  assert.deepEqual(current.deck.slides.slice(1), deck.slides.slice(2));
+  // Invalid operations are atomic and cannot turn an edit into an insertion.
+  for (const path of [["slides", victim, "speakerNotes"], ["slides", deck.slides[0].id, "id"],
+    ["slides"], ["stageKey"], ["curtain", "__proto__", "title"]]) {
+    assert(!savePatch(current.version, [{ op: "set", path: ["title"], value: "Rejected" },
+      { op: "set", path, value: "Rejected" }]).ok);
+  }
+  assert.equal(load().version, current.version);
+  assert.equal(load().deck.title, deck.title);
+  const legacy = { baseVersion: current.version, deck: local, exactVersion: true, structureDirty: true,
+    dirtySlideIds: [], deletedSlideIds: [], dirtyProductIds: [], deletedProductIds: [], metaDirty: false };
+  assert(!store.saveStudioMerge(id, "alice", false, { ...legacy, dirtySlideIds: [victim] }).ok);
+  assert(store.saveStudioMerge(id, "alice", false, legacy).ok);
+  const clean = load();
+  assert.deepEqual(clean.deck.slides, current.deck.slides);
+  // The deleting editor can explicitly undo the removal.
+  const restored = structuredClone(clean.deck);
+  restored.slides.splice(1, 0, deck.slides[1]);
+  const addition = studioChanges(clean.deck, restored);
+  assert.equal(addition.length, 1);
+  assert.equal(addition[0].op, "add");
+  assert(savePatch(clean.version, addition).ok);
+  assert.deepEqual(load().deck.slides, restored.slides);
+  const changed = structuredClone(restored);
+  changed.title = "Renamed";
+  changed.products[0].name = "Edited section";
+  changed.slides[0].speakerNotes = "Again";
+  changed.slides[0].accentOverride = "#112233";
+  const change = studioChanges(restored, changed);
+  assert.equal(change.length, 4);
+  assert(savePatch(load().version, change).ok);
+  assert.deepEqual(load().deck, changed);
+  assert(savePatch(load().version, studioChanges(changed, restored)).ok);
+  assert.deepEqual(load().deck, restored);
+  const grouped = restored.slides.filter(s => s.productId === restored.slides[1].productId);
+  assert(grouped.length > 1);
+  const moved = structuredClone(restored);
+  const from = moved.slides.findIndex(s => s.id === grouped[1].id);
+  const to = moved.slides.findIndex(s => s.id === grouped[0].id);
+  moved.slides.splice(to, 0, ...moved.slides.splice(from, 1));
+  const move = studioChanges(restored, moved);
+  assert.deepEqual(move, [{ op: "move", list: "slides", id: grouped[1].id, after: moved.slides[to - 1]?.id ?? null }]);
+  assert(savePatch(load().version, move).ok);
+  assert.deepEqual(load().deck, moved);
+  const options = structuredClone(moved);
+  options.polls.example = { id: "example", question: "Test", productId: null, options: ["a", "b"] };
+  assert(savePatch(load().version, studioChanges(moved, options)).ok);
+  const more = structuredClone(options);
+  more.polls.example.options.splice(1, 0, "new");
+  const splice = studioChanges(options, more);
+  assert.deepEqual(splice, [{ op: "splice", path: ["polls", "example", "options"], index: 1, count: 0, values: ["new"] }]);
+  assert(savePatch(load().version, splice).ok);
+  assert.deepEqual(load().deck.polls.example, more.polls.example);
+} finally { patchDb.close(); }
 
 const db = createDatabase(":memory:");
 try {

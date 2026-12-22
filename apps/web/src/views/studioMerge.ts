@@ -1,4 +1,5 @@
-import { inStudioOrder, type PublicPresentationConfig as Deck, type StudioDeckPayload } from "@annual/shared";
+import { inStudioOrder, type PublicPresentationConfig as Deck, type StudioDeckPayload,
+  type StudioCollection, type StudioPath, type StudioMutation } from "@annual/shared";
 
 export function expandUpdate(payload: StudioDeckPayload & { deltaFrom?: number }, base: Deck, version: number) {
   if (payload.deltaFrom === undefined) return payload.deck;
@@ -107,38 +108,78 @@ export function mergeStudio(base: Deck, local: Deck, remote: Deck, preferRemote 
       if (pos >= 0) anchor = pos;
       else order.splice(++anchor, 0, id);
     }
-    return order.map(id => merge(bm.get(id), lm.get(id), rm.get(id), id)).filter(Boolean);
+    // For an existing item, deletion wins over an edit or a move. An editor
+    // undoing their own deletion after it was saved has no item in the base.
+    return order.filter(id => !bm.has(id) || (lm.has(id) && rm.has(id)))
+      .map(id => merge(bm.get(id), lm.get(id), rm.get(id), id)).filter(Boolean);
   }
 
   const deck = inStudioOrder(merge(base, local, remote, "") as Deck);
   // Never send an empty presentation, even if both users deleted different remaining slides.
-  if (!deck.slides.length) return { deck: preferRemote ? remote : local, conflict: true, preview };
+  if (!deck.slides.length) return { deck: { ...deck, slides: remote.slides }, conflict, preview };
   return { deck, conflict, preview };
 }
 
-export function studioChanges(base: Deck, next: Deck) {
-  function diff(before: {id: string}[], after: {id: string}[]) {
-    const old = new Map(before.map(item => [item.id, item]));
-    const ids = new Set(after.map(item => item.id));
-    return {
-      dirty: after.filter(item => !same(old.get(item.id), item)).map(item => item.id),
-      deleted: before.filter(item => !ids.has(item.id)).map(item => item.id),
-      reordered: before.length !== after.length || before.some((item, i) => item.id !== after[i].id)
-    };
+// Top-level lists are addressed by stable ID. A change to a field or the
+// position of an existing item must never be interpreted as an insertion.
+export function studioChanges(base: Deck, next: Deck): StudioMutation[] {
+  const patch: StudioMutation[] = [];
+  function fields(path: StudioPath, before: unknown, after: unknown) {
+    if (before === after) return;
+    if (object(before) && object(after)) {
+      for (const k of new Set([...Object.keys(before), ...Object.keys(after)])) {
+        fields([...path, k], before[k], after[k]);
+      }
+    } else if (Array.isArray(before) && Array.isArray(after)) {
+      if (before.length === after.length) {
+        after.forEach((v, i) => fields([...path, i], before[i], v));
+      } else {
+        let start = 0, end = before.length, tail = after.length;
+        while (start < end && start < tail && same(before[start], after[start])) start++;
+        while (end > start && tail > start && same(before[end - 1], after[tail - 1])) { end--; tail--; }
+        patch.push({ op: "splice", path, index: start, count: end - start, values: after.slice(start, tail) });
+      }
+    } else if (after === undefined) {
+      patch.push({ op: "unset", path });
+    } else {
+      patch.push({ op: "set", path, value: after });
+    }
   }
-  const slides = diff(base.slides, next.slides), products = diff(base.products, next.products);
-  const meta = ({ title, subtitle, year, bgStyle, zoomCleanMode, transitionMs, curtain }: Deck) =>
-    ({ title, subtitle, year, bgStyle, zoomCleanMode, transitionMs, curtain });
-  return {
-    dirtySlideIds: slides.dirty, deletedSlideIds: slides.deleted,
-    dirtyProductIds: products.dirty, deletedProductIds: products.deleted,
-    structureDirty: slides.reordered || products.reordered,
-    interactiveDirty: !same(base.polls, next.polls) || !same(base.quizzes, next.quizzes),
-    metaDirty: !same(meta(base), meta(next))
-  };
-}
 
-export function hasChanges(changes: ReturnType<typeof studioChanges>) {
-  return Boolean(changes.dirtyProductIds.length || changes.dirtySlideIds.length ||
-    changes.structureDirty || changes.metaDirty || changes.interactiveDirty);
+  function list(key: StudioCollection) {
+    const before = base[key], after = next[key];
+    if (before === after) return;
+    const ids = new Set(after.map(item => item.id));
+    const old = new Map(before.map(item => [item.id, item] as const));
+    const order: string[] = [];
+    for (const item of before) {
+      if (!ids.has(item.id)) patch.push({ op: "remove", list: key, id: item.id });
+      else order.push(item.id);
+    }
+    const grouped = key === "slides" && next.products !== base.products &&
+      inStudioOrder({ products: next.products, slides: base.slides }).slides;
+    const implicit = grouped && grouped.length === after.length && grouped.every((s, i) => s.id === after[i].id);
+    after.forEach((item, i) => {
+      const id = item.id, anchor = i ? after[i - 1].id : null;
+      const previous = old.get(id);
+      if (!previous) {
+        patch.push(key === "slides"
+          ? { op: "add", list: key, item: next.slides[i], after: anchor }
+          : { op: "add", list: key, item: next.products[i], after: anchor });
+        order.splice(i, 0, id);
+      } else {
+        fields([key, id], previous, item);
+        if (!implicit && order[i] !== id) {
+          patch.push({ op: "move", list: key, id, after: anchor });
+          order.splice(order.indexOf(id), 1);
+          order.splice(i, 0, id);
+        }
+      }
+    });
+  }
+  list("products");
+  list("slides");
+  for (const k of ["title", "subtitle", "year", "bgStyle", "zoomCleanMode", "transitionMs",
+    "curtain", "polls", "quizzes"] as const) fields([k], base[k], next[k]);
+  return patch;
 }
