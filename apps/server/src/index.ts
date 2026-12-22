@@ -638,7 +638,7 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     if (!saved.ok) {
       return reply.code(saved.status).send({ error: saved.message, currentVersion: saved.currentVersion });
     }
-    syncActiveDeckIfMatched(req.params.deckId);
+    syncActiveDeckIfMatched(req.params.deckId, "patch" in body);
     return {
       ok: true,
       ...deckStore.studioUpdate(saved.payload, body.exactVersion ? body.baseVersion : undefined),
@@ -1105,9 +1105,9 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     };
   }
 
-  function syncActiveDeckIfMatched(deckId: string) {
+  function syncActiveDeckIfMatched(deckId: string, coalesce = false) {
     if (broadcastManager.syncDeckIfLoaded(deckId)) {
-      broadcastDeckAndSnapshot(deckId);
+      broadcastDeckAndSnapshot(deckId, coalesce);
     }
   }
 

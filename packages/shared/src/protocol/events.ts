@@ -22,6 +22,7 @@ export type OriginalCatalog = Record<string, OriginalMaster>;
 
 export type ActivityAck = (result: { ok: boolean; message?: string }) => void;
 export type AudienceChoices = {
+  qaVotes?: string[];
   polls: Record<string, number>;
   quizzes: Record<string, number>;
   pollWords?: Record<string, string[]>;
@@ -64,6 +65,9 @@ export interface ClientToServerEvents {
   "qa:submit": (payload: { productId: string | null; author: string; text: string; audienceId: string }, ack?: ActivityAck) => void;
   "qa:upvote": (payload: { questionId: string; audienceId: string }, ack?: ActivityAck) => void;
   "qa:feature": (payload: { questionId: string | null }) => void;
+  "qa:screen": (payload: { open: boolean }) => void;
+  "qa:ticker": (payload: { enabled: boolean }) => void;
+  "qa:page": (payload: { page: number }) => void;
   "qa:markAnswered": (payload: { questionId: string; answered: boolean }) => void;
   "qa:hide": (payload: { questionId: string; hidden: boolean }) => void;
 

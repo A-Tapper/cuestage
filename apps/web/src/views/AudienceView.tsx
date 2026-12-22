@@ -1,4 +1,5 @@
 import { artworkUrl } from "../handoff/artwork";
+import { getSocket } from "../app/socketClient";
 import { useEffect, useState, type CSSProperties } from "react";
 import { backgroundHex, inkOn, uploadedMedia } from "../design-system/stageAppearance";
 import { Navigate, useParams } from "react-router-dom";
@@ -39,6 +40,9 @@ export function AudienceView() {
   }, [ready, joining, deckId]);
 
   const interactive = snapshot?.interactive;
+  useEffect(() => {
+    if (ready) getSocket()?.emit("qa:page", { page: tab === "qa" ? 0 : -1 });
+  }, [ready, tab, deckId]);
   const activeId = interactive?.activeQuizId || interactive?.activePollId;
   const round = activeId && (interactive?.quizzes[activeId] ?? interactive?.polls[activeId]);
   const currentSlide = deck?.slides[snapshot?.currentSlideIndex ?? 0];
@@ -125,7 +129,7 @@ export function AudienceView() {
           <BarChart3 size={18} />{hasOpen ? "Голосование" : results ? "Итоги" : "Участие"}{hasOpen && <i aria-label="Идёт голосование" />}
         </button>
         <button aria-pressed={tab === "qa"} onClick={() => selectTab("qa")}>
-          <MessageCircle size={18} />Вопросы {live.qa.filter(q => !q.hidden).length}
+          <MessageCircle size={18} />Вопросы {live.qaTotal ?? live.qa.length}
         </button>
         {snapshot.phoneFollowEnabled && mirrorSlide?.slide && (
           <button aria-pressed={tab === "slide"} onClick={() => selectTab("slide")}>
@@ -148,7 +152,8 @@ export function AudienceView() {
         </section>}
       </div>
       <div hidden={tab !== "qa"}>
-        <QaAudienceWidget draft={question} onDraft={setQuestion} questions={live.qa} products={deck.products} currentProductId={current?.productId ?? null} />
+        <QaAudienceWidget draft={question} onDraft={setQuestion} questions={live.qa} page={live.qaPage}
+          total={live.qaTotal} products={deck.products} currentProductId={current?.productId ?? null} />
       </div>
       {snapshot.phoneFollowEnabled && mirrorSlide?.slide && (
         <div hidden={tab !== "slide"}>

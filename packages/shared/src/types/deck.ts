@@ -606,6 +606,7 @@ export type StudioMutation =
 export interface StudioPatchPayload {
   baseVersion: number;
   exactVersion: true;
+  allowIndependentSlides?: boolean;
   patch: StudioMutation[];
 }
 

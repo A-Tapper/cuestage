@@ -83,6 +83,9 @@ export interface LeaderboardEntry {
 export type ReactionEmoji = "👏" | "🔥" | "🚀" | "❤️" | "✨";
 
 export const REACTION_EMOJIS: ReactionEmoji[] = ["👏", "🔥", "🚀", "❤️", "✨"];
+export const MAX_VISIBLE_REACTIONS = 4;
+export const REACTION_LIFETIME_MS = 2000;
+export const QA_PAGE_SIZE = 15;
 
 export interface InteractiveSnapshot {
   activePollId: string | null;
@@ -92,6 +95,10 @@ export interface InteractiveSnapshot {
   leaderboard: LeaderboardEntry[];
   leaderboardsByGroup?: Record<string, QuizGroupLeaderboard>;
   qa: QaQuestion[];
+  qaScreenOpen?: boolean;
+  qaTickerEnabled?: boolean;
+  qaTotal?: number;
+  qaPage?: number;
   featuredQaId: string | null;
   reactionsEnabled: boolean;
 }

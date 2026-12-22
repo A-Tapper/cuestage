@@ -56,7 +56,7 @@ export function useStudioSync({ deckId, login, draft, draftRef, paused, apply }:
     }
   }, [draft]);
 
-  const receive = useCallback((payload: StudioDeckPayload, ancestor: Deck, own: boolean) => {
+  const receive = useCallback((payload: StudioDeckPayload & { mergedWithRemote?: boolean }, ancestor: Deck, own: boolean) => {
     const local = draftRef.current;
     if (!local || !base || payload.meta.id !== deckId) return false;
     const remote = expandUpdate(payload, base, version);
@@ -77,7 +77,7 @@ export function useStudioSync({ deckId, login, draft, draftRef, paused, apply }:
         el.selectionStart !== null && el.selectionEnd !== null) {
       selection.current = { el, value: el.value, start: el.selectionStart, end: el.selectionEnd };
     }
-    apply(result.deck, payload.meta, own ? undefined : ancestor, remote);
+    apply(result.deck, payload.meta, own && !payload.mergedWithRemote ? undefined : ancestor, remote);
     setBase(remote);
     setVersion(payload.version);
     announce(payload.version);
@@ -134,7 +134,7 @@ export function useStudioSync({ deckId, login, draft, draftRef, paused, apply }:
     setSaving(true);
     setError("");
     try {
-      const payload: StudioPatchPayload = { baseVersion: version, exactVersion: true, patch: changes };
+      const payload: StudioPatchPayload = { baseVersion: version, exactVersion: true, allowIndependentSlides: true, patch: changes };
       const res = await fetch(url + "/save", {
         method: "POST", headers: { "Content-Type": "application/json", "x-user-login": login },
         body: JSON.stringify(payload), signal: AbortSignal.timeout?.(30000)

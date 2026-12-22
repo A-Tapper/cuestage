@@ -995,6 +995,29 @@ export class DeckStore {
     return this.toPublicConfig(rec.config, deckId, publicUrlOverride);
   }
 
+  // Only edits to existing, unchanged slides can skip a round trip. All
+  // structural operations and same-slide conflicts still rebase in Studio.
+  private independentSlides(rec: ParsedDeckRecord, request: StudioPatchPayload) {
+    if (!request.allowIndependentSlides || request.baseVersion >= rec.version || !Array.isArray(request.patch)) return false;
+    const ids = new Set<string>();
+    for (const op of request.patch) {
+      if (!op || typeof op !== "object" || !("path" in op) || !Array.isArray(op.path) ||
+          op.path[0] !== "slides" || typeof op.path[1] !== "string" || op.path[2] === "productId") return false;
+      ids.add(op.path[1]);
+    }
+    const old = this.archivedConfig(rec.id, request.baseVersion);
+    if (!old || old.slides.length !== rec.config.slides.length || !ids.size) return false;
+    for (const [i, slide] of old.slides.entries()) {
+      const current = rec.config.slides[i];
+      if (current.id !== slide.id) return false;
+      if (ids.has(slide.id)) {
+        if (JSON.stringify(slide) !== JSON.stringify(current)) return false;
+        ids.delete(slide.id);
+      }
+    }
+    return !ids.size;
+  }
+
   saveStudioMerge(
     deckId: string,
     login: string,
@@ -1014,7 +1037,8 @@ export class DeckStore {
 
     const remoteVersion = rec.version;
     if (!payload || typeof payload !== "object") return { ok: false, status: 400, message: "Некорректная правка." };
-    if ((payload.exactVersion || "patch" in payload) && payload.baseVersion !== remoteVersion) {
+    if ((payload.exactVersion || "patch" in payload) && payload.baseVersion !== remoteVersion &&
+        !("patch" in payload && this.independentSlides(rec, payload))) {
       return { ok: false, status: 409, currentVersion: remoteVersion, message: "Версия презентации изменилась." };
     }
     if ("patch" in payload) {
@@ -1024,7 +1048,7 @@ export class DeckStore {
       } catch {
         return { ok: false, status: 400, message: "Правка не соответствует текущему содержимому презентации." };
       }
-      return this.commitStudio(rec, result.next, login, false, publicUrlOverride,
+      return this.commitStudio(rec, result.next, login, payload.baseVersion !== remoteVersion, publicUrlOverride,
         result.structure ? undefined : result.changed);
     }
 

@@ -126,6 +126,9 @@
 }
 .audience nav {position:sticky; top:env(safe-area-inset-top,0px); z-index:2; box-shadow:0 -8px 0 8px #f5f4f9}
 .aud-reactions {z-index:3}
+.aud-pages {justify-content:space-between; margin-block:12px}
+.aud-pages button {padding:8px 14px; color:#5335c5; background:#fff; border-radius:12px}
+.aud-pages button:disabled {opacity:.45}
 .audience article,.audience textarea,.audience .aud-options button {scroll-margin:65px 0 90px}
 .audience .aud-form small {flex-shrink:0}
 

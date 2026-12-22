@@ -344,13 +344,20 @@ textarea[rows="1"] {
 @keyframes floatReaction {
   0% { opacity: 0; transform: translateY(18px) scale(0.7); }
   18% { opacity: 1; transform: translateY(-10px) scale(1.12); }
-  100% { opacity: 0; transform: translateY(-195px) scale(0.96); }
+  100% { opacity: 0; transform: translateY(-10cqw) scale(0.96); }
 }
 
 .reaction-float {
-  animation: floatReaction 2s ease-out forwards;
-  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.45));
+  animation: floatReaction var(--reaction-duration,2s) ease-out both;
+  filter:none; text-shadow:none; box-shadow:none;
+  position:absolute; bottom:.5cqw; font-size:1.9cqw; line-height:1;
+  width:2.7cqw; text-align:center; margin-left:-1.35cqw;
 }
+.stage-reactions {position:absolute; right:1.2cqw; bottom:2.9cqw; width:12cqw; height:13.3cqw;
+  pointer-events:none; user-select:none; z-index:34; background:none}
+.stage-reactions[data-qr=true] {right:15.2cqw}
+.stage-reactions:has(+ .qa-ticker) {bottom:4.8cqw}
+@media(prefers-reduced-motion:reduce) {.reaction-float {animation:none}}
 
 @keyframes livePulse {
   0%, 100% { opacity: 1; transform: scale(1); }

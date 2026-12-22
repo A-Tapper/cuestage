@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { REACTION_EMOJIS, type ReactionBurstPayload, type ReactionEmoji } from "@annual/shared";
+import { MAX_VISIBLE_REACTIONS, REACTION_LIFETIME_MS, REACTION_EMOJIS, type ReactionBurstPayload, type ReactionEmoji } from "@annual/shared";
 import type { AppDatabase } from "../../db/database.js";
 import type { ServerInteractivePlugin } from "../pluginTypes.js";
 
@@ -8,7 +8,7 @@ export class ReactionsPlugin implements ServerInteractivePlugin<{ enabled: boole
   private enabled = true;
   private counts: Partial<Record<ReactionEmoji, number>> = {};
   private rateMap = new Map<string, number[]>();
-  private globalTimestamps: number[] = [];
+  private lanes = Array<number>(MAX_VISIBLE_REACTIONS).fill(0);
 
   constructor(
     private readonly db: AppDatabase,
@@ -38,7 +38,7 @@ export class ReactionsPlugin implements ServerInteractivePlugin<{ enabled: boole
     if (!REACTION_EMOJIS.includes(emoji)) return null;
 
     const now = Date.now();
-    const recent = (this.rateMap.get(socketId) ?? []).filter((ts) => now - ts < 2000);
+    const recent = (this.rateMap.get(socketId) ?? []).filter((ts) => now - ts < REACTION_LIFETIME_MS);
     if (recent.length >= 4) {
       return null;
     }
@@ -47,17 +47,15 @@ export class ReactionsPlugin implements ServerInteractivePlugin<{ enabled: boole
     this.counts[emoji] = (this.counts[emoji] ?? 0) + 1;
     this.db.setKv(this.kvKey() + ":counts", this.counts);
 
-    // Global cap: max 20 visual bursts per 1000ms across all viewers to avoid overwhelming Stage/Directors
-    this.globalTimestamps = this.globalTimestamps.filter((ts) => now - ts < 1000);
-    if (this.globalTimestamps.length >= 20) {
-      return null;
-    }
-    this.globalTimestamps.push(now);
+    // Count accepted reactions above, but never queue a backlog for the stage.
+    const lane = this.lanes.findIndex(until => until <= now);
+    if (lane < 0) return null;
+    this.lanes[lane] = now + REACTION_LIFETIME_MS;
 
     return {
       id: crypto.randomUUID().slice(0, 8),
       emoji,
-      xPercent: 10 + Math.floor(Math.random() * 80),
+      xPercent: (lane + 0.5) * 100 / MAX_VISIBLE_REACTIONS,
       createdAt: now
     };
   }

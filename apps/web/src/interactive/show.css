@@ -65,6 +65,36 @@
 
 /* Both previews fit the entire 16:9 slide above the question, regardless of its length. */
 .show-slide {display:contents}
+.show-frame {position:relative; isolation:isolate; container-type:inline-size; width:100%; aspect-ratio:16/9}
+.qa-board {
+  position:absolute; inset:0; display:flex; flex-direction:column; padding:3.3cqw 5cqw 5cqw;
+  background:#f3f1fa; color:#211c32; font:500 1.7cqw/1.26 "T-Sans",system-ui,sans-serif;
+}
+.qa-board header,.qa-board article,.qa-board b {display:flex; align-items:center; gap:1.4cqw}
+.qa-board header>svg {width:3.7cqw; height:3.7cqw; color:#5f3cd4}
+.qa-board h1 {font-size:3.5cqw; font-weight:700; letter-spacing:-.04em}
+.qa-board header span {margin-left:auto; background:#e5defc; border-radius:3cqw; color:#4c2eaa; padding:.7cqw 1.4cqw}
+.qa-cards {display:grid; grid-auto-rows:minmax(0,1fr); gap:1.2cqw; flex:1; min-height:0; margin:2.5cqw 0 1.7cqw}
+.qa-cards article {padding:1.5cqw 2.4cqw; border-radius:1.8cqw; background:white; gap:2.3cqw}
+.qa-cards b {flex:none; justify-content:center; padding:.6cqw 1cqw; min-width:6.3cqw; border-radius:1.2cqw;
+  background:#ede9ff; color:#5331c9; font-size:1.9cqw; gap:.3cqw}
+.qa-cards b svg {width:2.1cqw; height:2.1cqw}
+.qa-cards p {font-size:2cqw; line-height:1.19; letter-spacing:-.02em; overflow-wrap:anywhere}
+.qa-cards[data-single=false] p {display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden}
+.qa-cards[data-single=true] article {background:#532fc1; color:white; align-items:flex-start; flex-direction:column; justify-content:center}
+.qa-cards h2 {align-self:center; font-size:4cqw; text-align:center}
+.qa-board footer {font-size:1.46cqw; color:#605a72; max-width:76cqw}
+.qa-ticker {position:absolute; z-index:36; inset:auto 0 0; pointer-events:none; display:flex; align-items:center;
+  background:#211b37; color:#fff; font:500 1.65cqw/1.25 "T-Sans",system-ui,sans-serif}
+.qa-ticker strong {flex:none; display:flex; align-items:center; align-self:stretch; padding:1cqw 1.6cqw;
+  background:#ffdf46; color:#1e1733; font-weight:600; font-size:1.44cqw}
+.qa-ticker>div {flex:1; min-width:0; overflow:hidden}
+.qa-ticker>div>div {display:flex; width:max-content; white-space:nowrap; will-change:transform}
+.qa-ticker span {padding:0 2.5cqw; border-right:.16cqw solid #a48deb}
+@media(prefers-reduced-motion:reduce) {
+  .qa-ticker>div>div {width:auto; white-space:normal; overflow-wrap:anywhere; padding:.7cqw 0}
+  .qa-ticker span:not(:first-child) {display:none}
+}
 .show-question {white-space:pre-line}
 .show-question p {max-height:30cqh; overflow-y:auto; pointer-events:auto}
 :is(.show-window,.dc-screen):has(> .show-question) {

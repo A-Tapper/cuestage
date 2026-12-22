@@ -1,5 +1,6 @@
 import { replaceOriginals } from "../handoff/originals";
 import { io, type Socket } from "socket.io-client";
+import { REACTION_LIFETIME_MS } from "@annual/shared";
 import type {
   ClientRole,
   ClientToServerEvents,
@@ -39,6 +40,7 @@ export function connectPresentationSocket(opts: ConnectSocketOptions): () => voi
     transports: ["websocket", "polling"],
     auth: {
       role: opts.role,
+      qaPaging: opts.role === "audience",
       deckId: opts.deckId,
       token: opts.token,
       pin: opts.pin,
@@ -51,7 +53,7 @@ export function connectPresentationSocket(opts: ConnectSocketOptions): () => voi
 
   activeSocket = socket;
   usePresentationStore.setState({
-    choices: null, snapshot: null, participantId: "", stageCanControl: false, stageCanUnlock:false,
+    choices: null, snapshot: null, reactions: [], participantId: "", stageCanControl: false, stageCanUnlock:false,
     laser: null, mirrorSlide: null,
     deck: store.deck?.id === opts.deckId ? store.deck : null, lastNotice: null, connectionError: null
   });
@@ -92,7 +94,7 @@ export function connectPresentationSocket(opts: ConnectSocketOptions): () => voi
     usePresentationStore.getState().pushReaction(burst);
     window.setTimeout(() => {
       usePresentationStore.getState().removeReaction(burst.id);
-    }, 2100);
+    }, REACTION_LIFETIME_MS);
   });
 
   socket.on("stage:laser", (laser) => {

@@ -82,6 +82,7 @@ export function createDatabase(dbFilePath: string): AppDatabase {
     );
 
     CREATE INDEX IF NOT EXISTS idx_poll_words_poll ON poll_words(poll_id, audience_id);
+    CREATE INDEX IF NOT EXISTS idx_qa_upvotes_viewer ON qa_upvotes(audience_id, question_id);
   `);
 
   const deckCols = db.prepare("PRAGMA table_info(decks)").all() as { name: string }[];

@@ -135,6 +135,8 @@ export class BroadcastManager {
     const room = this.getOrCreateRoom(deckId);
     if (!room) return null;
     room.interactive.lockOthers();
+    if (room.interactive.qa.screenOpen) room.interactive.qa.setFeatured(null);
+    room.interactive.qa.screenOpen = false;
     room.isLive = false;
     room.startedAt = null;
     this.persistMeta(deckId, room);

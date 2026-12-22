@@ -4,6 +4,7 @@ import { PlaybackStage } from "../design-system/PlaybackStage";
 import { SlideRenderer } from "../slides/SlideRenderer";
 import { usePresentationStore } from "../store/presentationStore";
 import { QaStageOverlay } from "./modules/qa/QaStageOverlay";
+import { QuestionScreen, QuestionTicker } from "./modules/qa/QuestionScreen";
 import { ReactionsOverlay } from "./modules/reactions/ReactionsOverlay";
 import "./show.css";
 
@@ -16,6 +17,7 @@ export function ShowScreen({deck,snapshot,safe}: {
   const {interactive, curtainOpen, curtainEffect, blackout, qrOverlayOpen} = snapshot;
   const laser = usePresentationStore(s => s.laser);
   const featured = interactive.qa.find(q => q.id === interactive.featuredQaId && !q.hidden);
+  const board = curtainOpen && interactive.qaScreenOpen && !blackout;
   const url = audienceLink(deck);
   const title = deck.curtain.title || deck.title;
   const slide = <PlaybackStage deck={deck} snapshot={snapshot} enableCurtain={false} showZoomSafe={safe}
@@ -40,7 +42,6 @@ export function ShowScreen({deck,snapshot,safe}: {
           <small>{url.replace(/^https?:\/\//, "")}</small>
         </aside>
       )}
-      <ReactionsOverlay/>
       {laser?.active && !blackout && (
         <div
           className="show-laser"
@@ -57,7 +58,13 @@ export function ShowScreen({deck,snapshot,safe}: {
       <SlideRenderer deck={deck} snapshot={snapshot}/>
   </PlaybackStage>;
   return <>
-    <div className="show-slide">{slide}</div>
-    <QaStageOverlay question={featured} products={deck.products}/>
+    <div className="show-slide"><div className="show-frame">
+      {board ? <QuestionScreen questions={interactive.qa} selected={featured}/> : slide}
+      {!blackout && interactive.reactionsEnabled &&
+        <ReactionsOverlay qr={!board && !!qrOverlayOpen && !needsLocalViewer(url)}/>}
+      <QuestionTicker key={snapshot.activeDeckId} questions={interactive.qa}
+        enabled={curtainOpen && !blackout && interactive.qaTickerEnabled !== false}/>
+    </div></div>
+    {!board && !blackout && curtainOpen && <QaStageOverlay question={featured} products={deck.products}/>}
   </>;
 }

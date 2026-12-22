@@ -115,6 +115,8 @@ export class InteractiveEngine {
       leaderboard: this.quiz.getLeaderboard(true),
       leaderboardsByGroup: this.quiz.getLeaderboardsByGroup(true, this.orderedQuizIds),
       qa: qaData.list,
+      qaScreenOpen: this.qa.screenOpen,
+      qaTickerEnabled: this.qa.tickerEnabled,
       featuredQaId: qaData.featuredQaId,
       reactionsEnabled: this.reactions.isEnabled()
     };

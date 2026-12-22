@@ -1159,6 +1159,15 @@ def check_team(browser, base, entry):
     guest.get_by_text("Вы в зале").wait_for()
     guest.locator(".aud-reactions button").first.click()
     stage.locator(".reaction-float").first.wait_for()
+    guest.locator(".aud-reactions button").first.evaluate("button => { for(let i=0;i<30;i++) button.click() }")
+    expect(stage.locator(".reaction-float")).to_have_count(4)
+    assert stage.locator(".stage-reactions").evaluate("""container => {
+        const bounds=container.closest('.show-frame').getBoundingClientRect();
+        const nodes=[...container.children], boxes=nodes.map(n=>n.getBoundingClientRect());
+        return nodes.every(n=>getComputedStyle(n).filter==='none' && getComputedStyle(n).textShadow==='none')
+          && boxes.every((box,i)=>box.left>bounds.left+bounds.width*.80 && box.right<=bounds.right &&
+            box.bottom<=bounds.bottom && (!i || box.left>=boxes[i-1].right-1));
+    }""")
     capture(guest, "06-ready")
     # The stage preloads slides behind a welcome overlay until the presenter opens the curtain.
     stage.locator(".show-welcome").wait_for()
@@ -1222,10 +1231,30 @@ def check_team(browser, base, entry):
     click(guest, "Посмотреть итоги")
     guest.locator("nav button").nth(1).click()
     assert guest.locator("textarea").input_value() == draft
+    stage.emulate_media(reduced_motion="no-preference")
     click(guest, "Отправить вопрос")
     guest.get_by_text("Вопрос отправлен").wait_for()
+    ticker = stage.locator(".qa-ticker")
+    expect(ticker).to_contain_text(draft.replace("\n", " "))
+    assert "Алексей" not in ticker.inner_text()
+    position = ticker.locator("span").first.bounding_box()["x"]
+    stage.wait_for_timeout(240)
+    assert ticker.locator("span").first.bounding_box()["x"] < position
     capture(guest, "06-questions")
     product.locator(".dc-aside nav button").nth(1).click()
+    click(product, "Показать экран вопросов")
+    for page in [stage, product]:
+        expect(page.locator(".qa-board")).to_contain_text(draft.replace("\n", " "))
+        assert "Алексей" not in page.locator(".qa-board").inner_text()
+    capture(stage, "05-qa-board")
+    switch = product.get_by_role("switch", name="Бегущая строка")
+    switch.click()
+    ticker.wait_for(state="hidden")
+    click(product, "Вернуться к слайду")
+    stage.locator(".qa-board").wait_for(state="detached")
+    stage.get_by_text("100%", exact=True).first.wait_for()
+    switch.click()
+    stage.emulate_media(reduced_motion="reduce")
     click(product, "На экран")
     stage.set_viewport_size({"width": 1280, "height": 720})
     # Both the 16:9 projection and the presenter preview must keep all answers visible.

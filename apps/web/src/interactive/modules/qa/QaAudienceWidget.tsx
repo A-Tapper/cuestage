@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { QA_PAGE_SIZE } from "@annual/shared";
+import { getSocket } from "../../../app/socketClient";
 import type { Product, QaQuestion } from "@annual/shared";
 import { ArrowBigUp, CheckCircle2, Send } from "lucide-react";
 import { usePresentationStore } from "../../../store/presentationStore";
@@ -7,15 +9,18 @@ import { useSubmission } from "../../useSubmission";
 type Draft = {text:string; topic:string | null};
 interface Props {
   questions: QaQuestion[];
+  page?: number;
+  total?: number;
   products: Product[];
   currentProductId: string | null;
   draft: Draft;
   onDraft: (next:Draft) => void;
 }
 
-export function QaAudienceWidget({ questions, products, currentProductId, draft, onDraft }: Props) {
+export function QaAudienceWidget({ questions, page = 0, total = 0, products, currentProductId, draft, onDraft }: Props) {
   const audienceId = usePresentationStore(s => s.audienceId);
   const participantId = usePresentationStore(s => s.participantId);
+  const myVotes = usePresentationStore(s => s.choices?.qaVotes);
   const audienceName = usePresentationStore(s => s.audienceName);
   const {text, topic} = draft;
   const [sent, setSent] = useState(false);
@@ -52,11 +57,16 @@ export function QaAudienceWidget({ questions, products, currentProductId, draft,
       {sent && <div role="status" className="aud-helper" data-success="true"><CheckCircle2 size={17}/>Вопрос отправлен</div>}
       {submit.error && <div role="alert" className="aud-error">{submit.error}</div>}
     </form>
-    {!visible.length && <p className="aud-muted">Здесь появятся вопросы участников.</p>}
+    {total > QA_PAGE_SIZE && page >= 0 && <div className="aud-flex aud-pages">
+      <button disabled={page === 0} onClick={() => getSocket()?.emit("qa:page",{page:page - 1})}>Назад</button>
+      <span>{page + 1} из {Math.ceil(total / QA_PAGE_SIZE)}</span>
+      <button disabled={(page + 1) * QA_PAGE_SIZE >= total} onClick={() => getSocket()?.emit("qa:page",{page:page + 1})}>Далее</button>
+    </div>}
+    {!visible.length && <p className="aud-muted">{total ? "Загружаем вопросы…" : "Здесь появятся вопросы участников."}</p>}
     {upvote.error && <div role="alert" className="aud-error">{upvote.error}</div>}
     {visible.map(q => {
       const product = products.find(p => p.id === q.productId);
-      const voted = q.upvotedBy?.includes(participantId);
+      const voted = q.upvotedBy?.includes(participantId) ?? myVotes?.includes(q.id);
       return <article key={q.id} className="aud-card aud-flex">
         <div>
           <small>{[q.author, product?.name, q.featured && "На экране", q.answered && "Есть ответ"].filter(Boolean).join(" · ")}</small>

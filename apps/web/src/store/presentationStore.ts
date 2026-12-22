@@ -1,3 +1,4 @@
+import { MAX_VISIBLE_REACTIONS } from "@annual/shared";
 import { create } from "zustand";
 import type {
   AudienceChoices,
@@ -78,7 +79,8 @@ export const usePresentationStore = create<PresentationStoreState>((set) => ({
   mirrorSlide: null,
 
   setDeck: (deck) => set({ deck }),
-  setSnapshot: (snapshot) => set({ snapshot }),
+  setSnapshot: (snapshot) => set(snapshot.interactive.reactionsEnabled && !snapshot.blackout
+    ? { snapshot } : { snapshot, reactions: [] }),
   setConnected: (connected) => set({ connected }),
   setConnectionError: (connectionError) => set({ connectionError }),
   setNotice: (lastNotice) => set({ lastNotice }),
@@ -86,7 +88,7 @@ export const usePresentationStore = create<PresentationStoreState>((set) => ({
   setMirrorSlide: (mirrorSlide) => set({ mirrorSlide }),
   pushReaction: (burst) =>
     set((state) => ({
-      reactions: [...state.reactions.slice(-24), burst]
+      reactions: [...state.reactions.filter(r => r.xPercent !== burst.xPercent).slice(1 - MAX_VISIBLE_REACTIONS), burst]
     })),
   removeReaction: (id) =>
     set((state) => ({

@@ -62,7 +62,7 @@ try {
   const { deck } = initial;
   const victim = deck.slides[1].id;
   const savePatch = (baseVersion: number, patch: ReturnType<typeof studioChanges>) =>
-    store.saveStudioMerge(id, "alice", false, { baseVersion, exactVersion: true, patch });
+    store.saveStudioMerge(id, "alice", false, { baseVersion, exactVersion: true, allowIndependentSlides: true, patch });
   const local = structuredClone(deck);
   local.slides[1].speakerNotes = "stale";
   local.slides[0].speakerNotes = "keep";
@@ -135,6 +135,16 @@ try {
   assert.deepEqual(splice, [{ op: "splice", path: ["polls", "example", "options"], index: 1, count: 0, values: ["new"] }]);
   assert(savePatch(load().version, splice).ok);
   assert.deepEqual(load().deck.polls.example, more.polls.example);
+  const parallel = load();
+  const notes = (index: number, value: string) => savePatch(parallel.version, [{
+    op: "set", path: ["slides", parallel.deck.slides[index].id, "speakerNotes"], value
+  }]);
+  assert(notes(0, "first").ok);
+  const separate = notes(1, "second");
+  assert(separate.ok && separate.mergedWithRemote);
+  const overlap = notes(0, "stale");
+  assert(!overlap.ok && overlap.status === 409);
+  assert.deepEqual(load().deck.slides.slice(0, 2).map(s => s.speakerNotes), ["first", "second"]);
 } finally { patchDb.close(); }
 
 const db = createDatabase(":memory:");

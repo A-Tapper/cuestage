@@ -5,6 +5,15 @@ import type { ServerInteractivePlugin } from "../pluginTypes.js";
 
 export class QaPlugin implements ServerInteractivePlugin<QaQuestion[]> {
   readonly id = "qa";
+  screenOpen = false;
+  tickerEnabled = true;
+
+  votesFor(participant: string) {
+    const rows = this.db.db.prepare(
+      "SELECT question_id FROM qa_upvotes u JOIN qa_questions q ON q.id=u.question_id WHERE u.audience_id=? AND q.deck_id=? AND q.hidden=0"
+    ).all(participant, this.scopeKey);
+    return rows.map(row => String(row.question_id));
+  }
 
   constructor(
     private readonly db: AppDatabase,
@@ -56,7 +65,7 @@ export class QaPlugin implements ServerInteractivePlugin<QaQuestion[]> {
     if (cleanAuthor.length < 2) {
       return { ok: false, message: "Укажите ваше имя (минимум 2 символа)" };
     }
-    const id = `qa-${crypto.randomUUID().slice(0, 8)}`;
+    const id = `qa-${crypto.randomUUID()}`;
     const now = Date.now();
 
     this.db.db
@@ -99,7 +108,7 @@ export class QaPlugin implements ServerInteractivePlugin<QaQuestion[]> {
     this.db.db.prepare("UPDATE qa_questions SET featured = 0 WHERE deck_id = ?").run(this.scopeKey);
     if (questionId) {
       this.db.db
-        .prepare("UPDATE qa_questions SET featured = 1, hidden = 0 WHERE id = ? AND deck_id = ?")
+        .prepare("UPDATE qa_questions SET featured = 1 WHERE id = ? AND deck_id = ? AND hidden = 0")
         .run(questionId, this.scopeKey);
     }
   }

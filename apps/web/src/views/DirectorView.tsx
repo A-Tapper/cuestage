@@ -71,8 +71,9 @@ export function DirectorView() {
   const current = deck?.slides[index];
   const max = getSlideMaxStep(current);
   const step = snapshot?.currentStepIndex ?? 0;
-  const first = index===0 && step===0;
-  const last = index+1===(deck?.slides.length ?? 0) && step>=max;
+  const questionsOpen = !!snapshot?.interactive.qaScreenOpen && snapshot.curtainOpen;
+  const first = !questionsOpen && index===0 && step===0;
+  const last = !questionsOpen && index+1===(deck?.slides.length ?? 0) && step>=max;
   const live = snapshot?.broadcastLive === true;
   const intro = !snapshot?.curtainOpen;
   const blackout = Boolean(snapshot?.blackout);
@@ -247,7 +248,7 @@ export function DirectorView() {
       <section className="dc-main">
         <div className="dc-monitor">
           <div className="dc-row dc-caption">
-            <strong>{blackout ? "Экран на паузе" : intro?"На экране заставка":live?"На экране":"Предпросмотр"}</strong>
+            <strong>{blackout ? "Экран на паузе" : intro?"На экране заставка":interactive.qaScreenOpen?"Вопросы из зала":live?"На экране":"Предпросмотр"}</strong>
             <div className="dc-stage-tools" role="toolbar" aria-label="Инструменты экрана">
               {interactive.featuredQaId && <button className="dc-btn" onClick={()=>getSocket()?.emit("qa:feature",{questionId:null})}><X/>Убрать вопрос</button>}
               <button
@@ -326,7 +327,7 @@ export function DirectorView() {
               {max>0 && <span>Шаг {step+1} из {max+1}</span>}
             </div>
             <button className="dc-btn dc-primary" disabled={!intro && last} onClick={()=>intro ? toggleIntro() : getSocket()?.emit("step:next")}>
-              {intro?"Показать":step<max?"Далее":last?"Конец":"Вперёд"}<ChevronRight/>
+              {intro?"Показать":questionsOpen?"К слайду":step<max?"Далее":last?"Конец":"Вперёд"}<ChevronRight/>
             </button>
           </div>
         </div>
@@ -419,7 +420,8 @@ export function DirectorView() {
             Клавиши <kbd>?</kbd> · Указка <kbd>{keys.laser}</kbd> · QR <kbd>{keys.qr}</kbd> · Пауза <kbd>{keys.pause}</kbd>
           </button>
         </section>
-        <section className="dc-pane" hidden={tab!=="qa"}><QaDirectorControls questions={interactive.qa} products={deck.products}/></section>
+        <section className="dc-pane" hidden={tab!=="qa"}><QaDirectorControls questions={interactive.qa}
+          screen={!!interactive.qaScreenOpen} ticker={interactive.qaTickerEnabled !== false} products={deck.products}/></section>
         <section className="dc-pane" hidden={tab!=="settings"}>
           <div className="dc-prefs">{toggle}<button className="dc-btn" onClick={()=>setModal("shortcuts")}>Горячие клавиши</button></div>
           <DirectorSettings deck={deck} snapshot={snapshot} headers={headers} safe={safe} toggleSafe={()=>setSafe(!safe)}/>

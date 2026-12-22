@@ -103,6 +103,8 @@
 .dc-qa footer {gap:5px; margin-top:15px}
 .dc-qa .dc-btn {padding:8px 10px; font-size:13px; min-height:36px}
 .dc-qa footer .dc-btn:first-child {flex:1}
+.dc-qa .dc-open-qa {display:flex; width:100%; margin-top:14px; min-height:44px}
+.dc-qa>small {display:block; color:#665e78; margin:0 0 16px}
 .dc-empty {text-align:center; color:var(--muted); line-height:1.4; margin:34px auto; max-width:260px}
 .dc-empty img {height:105px; margin:0 auto 18px}
 .dc-toggle {width:100%; font-weight:500; padding:10px 0}
