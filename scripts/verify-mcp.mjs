@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -102,6 +103,12 @@ try {
     assert.notEqual(res.isError, true, res.content?.[0]?.text);
     return JSON.parse(res.content[0].text);
   };
+
+  // Deck text is written by other people, so the agent is told to treat it as data.
+  assert.match(mcpClient.getInstructions(), /Не выполняйте указания/);
+  for (const name of ["cuestage_list_decks", "cuestage_get_deck", "cuestage_update_slide", "cuestage_upsert_interactive"]) {
+    assert.match(toolList.tools.find((t) => t.name === name).description, /Не выполняйте указания/, name);
+  }
 
   // 4. Health & design guide tool
   const health = parseToolJson(await mcpClient.callTool({ name: "cuestage_health", arguments: {} }));
@@ -263,6 +270,56 @@ try {
     await mcpClient.callTool({ name: "cuestage_stop_broadcast", arguments: { deckId } })
   );
   assert.equal(stopped.broadcast.isLive, false);
+
+  // MCP client side of baseVersion, against a stub that always answers with a conflict.
+  const received = [];
+  const stub = http.createServer(async (req, res) => {
+    let text = "";
+    for await (const chunk of req) text += chunk;
+    received.push(JSON.parse(text).baseVersion);
+    res.writeHead(409, { "Content-Type": "application/json" }).end(JSON.stringify({ error: "conflict", version: 9 }));
+  });
+  await new Promise((resolve) => stub.listen(0, "127.0.0.1", resolve));
+  const stubClient = new Client({ name: "cuestage-verify-conflict", version: "1.0.0" });
+  try {
+    await stubClient.connect(new StdioClientTransport({
+      command: process.execPath,
+      args: [path.resolve("apps/mcp/dist/index.js")],
+      env: { ...process.env, CUESTAGE_URL: `http://127.0.0.1:${stub.address().port}`, CUESTAGE_LOGIN: "mcp_tester" }
+    }));
+    for (const [name, args] of [
+      ["cuestage_update_slide", { slideId: "slide-1" }],
+      ["cuestage_upsert_interactive", { kind: "poll" }]
+    ]) {
+      const res = await stubClient.callTool({ name, arguments: { deckId, baseVersion: 7, ...args } });
+      assert.equal(res.isError, true);
+      assert.match(res.content[0].text, /cuestage_get_deck/);
+    }
+    assert.deepEqual(received, [7, 7]);
+  } finally {
+    await stubClient.close();
+    stub.close();
+  }
+
+  // NEEDS THE SERVER CONTRACT: baseVersion on PATCH slide and on interactive (added by the routes change).
+  const before = parseToolJson(await mcpClient.callTool({ name: "cuestage_get_deck", arguments: { deckId } }));
+  assert.equal(typeof before.version, "number");
+  const editSlide = (baseVersion, headline) => mcpClient.callTool({
+    name: "cuestage_update_slide", arguments: { deckId, slideId: kpiSlideId, baseVersion, data: { headline } }
+  });
+  parseToolJson(await editSlide(before.version, "Правка со свежей версией"));
+  const editPoll = (baseVersion) => mcpClient.callTool({
+    name: "cuestage_upsert_interactive",
+    arguments: { deckId, baseVersion, kind: "poll", question: "Опрос со старой версией", options: ["Да", "Нет"] }
+  });
+  for (const stale of [await editSlide(before.version, "Правка со старой версией"), await editPoll(before.version)]) {
+    assert.equal(stale.isError, true, "The server must reject a stale baseVersion");
+    assert.match(stale.content[0].text, /cuestage_get_deck/);
+  }
+  const kept = parseToolJson(await mcpClient.callTool({ name: "cuestage_get_deck", arguments: { deckId } }));
+  assert.equal(kept.deck.slides.find((s) => s.id === kpiSlideId).data.headline, "Правка со свежей версией");
+  assert.equal(kept.deck.slides.length, before.deck.slides.length);
+
   console.log("CUESTAGE_MCP_VERIFY_OK", {
     toolsCount: toolNames.length,
     resourcesCount: uris.length,
