@@ -193,6 +193,22 @@ try {
   assert.equal(Object.keys(aliceSave.json.deck.polls).length, 1);
   assert.equal(Object.keys(aliceSave.json.deck.quizzes).length, 1);
 
+  // A word cloud, a guess and a wheel have no options by design.
+  const games = { cloud: { pollMode: "wordcloud" }, number: { pollMode: "guess", targetNumber: 7 }, lots: { pollMode: "wheel" } };
+  const gameImp = await req(`/api/studio/decks/${sideDeckId}/import-section`, { method: "POST", cookie: bobCookie, body: {
+    productId: null,
+    slides: Object.keys(games).map(id => ({ id: "s-" + id, productId: null, layout: "interactive", speakerNotes: "",
+      data: { interactiveType: "poll", interactiveId: id, headline: "", subtitle: "" } })),
+    polls: Object.fromEntries(Object.entries(games).map(([id, mode]) =>
+      [id, { id, productId: null, question: "Вопрос?", options: [], ...mode }]))
+  } });
+  assert.equal(gameImp.status, 200);
+  assert.deepEqual(Object.keys(gameImp.json.deck.polls).sort(), Object.keys(games).sort());
+  const broken = await req(`/api/studio/decks/${sideDeckId}/import-section`, { method: "POST", cookie: bobCookie,
+    body: { productId: null, slides: [{ id: "x", layout: "interactive" }] } });
+  assert.equal(broken.status, 400);
+  assert.match(broken.json.error, /Слайд 1: нет данных/);
+
   // 5. Security: Charlie cannot import into Alice's deck; Bob cannot import from Charlie's private deck
   const charlieDeckRes = await req("/api/studio/decks", {
     method: "POST",

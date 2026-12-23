@@ -254,13 +254,20 @@ export class TeamAccess {
     }
   }
 
-  authenticateSession(token: string | undefined): TeamUser | null {
+  // Only a caller that can send the cookie again passes onRenew, so the cookie never expires before the session.
+  authenticateSession(token: string | undefined, onRenew?: (token: string) => void): TeamUser | null {
     if (!token || !TOKEN_PATTERN.test(token)) return null;
+    const now = Date.now();
     const user = this.db.prepare(`
-      SELECT team_users.* FROM team_sessions JOIN team_users USING (login)
+      SELECT team_users.*, expires FROM team_sessions JOIN team_users USING (login)
       WHERE team_sessions.digest = ? AND expires > ? AND active = 1
-    `).get(digest(token), Date.now()) as User | undefined;
-    return user ? toTeamUser(user) : null;
+    `).get(digest(token), now) as User & { expires: number } | undefined;
+    if (!user) return null;
+    if (onRenew && user.expires < now + SESSION_AGE - DAY) {
+      this.db.prepare("UPDATE team_sessions SET expires = ? WHERE digest = ?").run(now + SESSION_AGE, digest(token));
+      onRenew(token);
+    }
+    return toTeamUser(user);
   }
 
   authenticateBearer(headers: IncomingHttpHeaders): TeamUser | null {

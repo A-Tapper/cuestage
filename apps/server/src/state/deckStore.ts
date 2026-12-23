@@ -1,6 +1,6 @@
 import { currentSlide, inStudioOrder, transitionTime, gameConfigError } from "@annual/shared";
 import { stageSlide, viewerDeck } from "./audience.js";
-import { applyStudioPatch } from "./studioPatch.js";
+import { applyStudioPatch, deckContentError, importedDeckError } from "./studioPatch.js";
 import { deleteParticipation } from "../interactive/participation.js";
 import { visualUploadNames, type TeamUploads } from "../team/uploads.js";
 import crypto from "node:crypto";
@@ -73,6 +73,7 @@ function buildStarterDeckConfig(title: string, subtitle: string): PresentationCo
   const prodId = "prod-01";
   return {
     ...base,
+    speakers: [],
     title: title.trim() || "Новая презентация",
     subtitle: subtitle.trim() || "Собрано в конструкторе",
     year: new Date().getFullYear(),
@@ -99,7 +100,7 @@ function buildStarterDeckConfig(title: string, subtitle: string): PresentationCo
           accentGlow: MOOD_THEMES["aurora-gold"].accentGlow,
           accentGlowStrong: MOOD_THEMES["aurora-gold"].accentGlowStrong
         },
-        speakerIds: ["spk-01"]
+        speakerIds: []
       }
     ],
     slides: [
@@ -162,7 +163,26 @@ function coverSlide(first: Slide | undefined): Slide | undefined {
   }
 }
 
+function contentSummary(config: PresentationConfig) {
+  return {
+    subtitle: config.subtitle || "",
+    year: config.year || 2026,
+    productsCount: config.products?.length ?? 0,
+    slidesCount: config.slides?.length ?? 0,
+    firstSlideLayout: config.slides?.[0]?.designLayout,
+    firstSlideDesign: config.slides?.[0]?.design,
+    coverSlide: coverSlide(config.slides?.[0])
+  };
+}
+
+// A new choice poll needs two options. The other modes define their own answers.
+function importablePoll(poll: PollConfig | undefined): poll is PollConfig {
+  return Array.isArray(poll?.options) && ((poll.pollMode ?? "choice") !== "choice" || poll.options.length >= 2);
+}
+
 export class DeckStore {
+  private readonly summaries = new Map<string, { version: number; title: string; content: ReturnType<typeof contentSummary> }>();
+
   onRevision?: (deckId: string, version: number) => void;
 
   // Keep only identifiers, never presentation contents or access decisions. A missed
@@ -321,7 +341,7 @@ export class DeckStore {
     }
   }
 
-  mediaAttachmentError(config: Partial<PresentationConfig>, login: string): string | undefined {
+  mediaAttachmentError(config: Partial<PresentationConfig>, login: string, undoDeckId?: string): string | undefined {
     const names = visualUploadNames(config);
     for (const name of names) if (/\.mp3$/i.test(name)) return "MP3 можно прикрепить только к музыке заставки.";
     const { musicUrl, musicVolume } = config.curtain ?? {};
@@ -334,7 +354,7 @@ export class DeckStore {
       if (!this.musicExists?.(name)) return "Медиафайл недоступен. Загрузите его в рабочее пространство заново.";
       names.add(name);
     }
-    return this.teamUploads?.attachmentError(names, login, id => Boolean(login) && this.canAccessDeck(id, login));
+    return this.teamUploads?.attachmentError(names, login, id => Boolean(login) && this.canAccessDeck(id, login), undoDeckId);
   }
 
   private persistDeckRecord(deckId: string, config: PresentationConfig, expectedVersion?: number): number {
@@ -370,6 +390,10 @@ export class DeckStore {
   }
 
   private toSummary(rec: ParsedDeckRecord, login?: string): DeckSummary {
+    return this.summaryOf(rec, contentSummary(rec.config), login);
+  }
+
+  private summaryOf(rec: Omit<ParsedDeckRecord, "config">, content: ReturnType<typeof contentSummary>, login?: string): DeckSummary {
     const norm = normalizeLogin(login);
     let role: DeckSummary["role"] = "public";
     if (norm && rec.ownerLogin === norm) role = "owner";
@@ -379,13 +403,7 @@ export class DeckStore {
     return {
       id: rec.id,
       title: rec.title,
-      subtitle: rec.config.subtitle || "",
-      year: rec.config.year || 2026,
-      productsCount: rec.config.products?.length ?? 0,
-      slidesCount: rec.config.slides?.length ?? 0,
-      firstSlideLayout: rec.config.slides?.[0]?.designLayout,
-      firstSlideDesign: rec.config.slides?.[0]?.design,
-      coverSlide: coverSlide(rec.config.slides?.[0]),
+      ...content,
       isActive: rec.isActive,
       updatedAt: rec.updatedAt,
       ownerLogin: rec.ownerLogin,
@@ -465,13 +483,30 @@ export class DeckStore {
     };
   }
 
-  listDecks(): DeckSummary[] {
+  // Deck contents stay in SQLite until a listed deck changes.
+  private accessibleDecks(login: string, isDirector: boolean) {
     const rows = this.db.db
       .prepare(
-        "SELECT id, title, config_json, is_active, updated_at, owner_login, shared_with_json, is_public, version FROM decks ORDER BY is_active DESC, updated_at DESC"
+        "SELECT id, version, is_active, updated_at, owner_login, shared_with_json, is_public FROM decks INDEXED BY decks_list ORDER BY is_active DESC, updated_at DESC"
       )
-      .all() as unknown as RawDeckRow[];
-    return rows.map((r) => this.toSummary(this.parseRow(r)));
+      .all() as unknown as Omit<RawDeckRow, "title" | "config_json">[];
+    if (this.summaries.size > rows.length) {
+      const ids = new Set(rows.map((r) => r.id));
+      for (const id of this.summaries.keys()) if (!ids.has(id)) this.summaries.delete(id);
+    }
+    return rows
+      .map((r) => ({
+        id: r.id,
+        isActive: Number(r.is_active) === 1,
+        updatedAt: Number(r.updated_at),
+        ...this.accessFields(r),
+        version: Number(r.version) || 1
+      }))
+      .filter((rec) => this.canAccessRecord(rec, login, isDirector));
+  }
+
+  countDecks(login: string, isDirector: boolean): number {
+    return this.accessibleDecks(login, isDirector).length;
   }
 
   getAudienceConfigById(deckId: string, publicUrlOverride?: string): PublicPresentationConfig | null {
@@ -480,17 +515,15 @@ export class DeckStore {
   }
 
   listDecksForUser(login: string, isDirector = false): DeckSummary[] {
-    const norm = normalizeLogin(login);
-    const rows = this.db.db
-      .prepare(
-        "SELECT id, title, config_json, is_active, updated_at, owner_login, shared_with_json, is_public, version FROM decks ORDER BY is_active DESC, updated_at DESC"
-      )
-      .all() as unknown as RawDeckRow[];
-
-    return rows
-      .map((r) => this.parseRow(r))
-      .filter((rec) => this.canAccessRecord(rec, norm, isDirector))
-      .map((rec) => this.toSummary(rec, norm));
+    return this.accessibleDecks(login, isDirector).map((rec) => {
+      let cached = this.summaries.get(rec.id);
+      if (cached?.version !== rec.version) {
+        const { title, config } = this.loadDeckRecord(rec.id)!;
+        cached = { version: rec.version, title, content: contentSummary(config) };
+        this.summaries.set(rec.id, cached);
+      }
+      return this.summaryOf({ ...rec, title: cached.title }, cached.content, login);
+    });
   }
 
   getDeckForStudio(
@@ -539,10 +572,7 @@ export class DeckStore {
     } else {
       newConfig = buildStarterDeckConfig(opts.title, opts.subtitle ?? "");
       newConfig.id = newId;
-      if (this.teamDesigns) {
-        newConfig.speakers = [];
-        newConfig.stageKey = "";
-      }
+      if (this.teamDesigns) newConfig.stageKey = "";
     }
 
     const now = Date.now();
@@ -651,31 +681,34 @@ export class DeckStore {
   ): DeckSummary {
     const mediaError = this.mediaAttachmentError(rawConfig, normalizeLogin(ownerLogin));
     if (mediaError) throw new DeckImportError(mediaError);
-    for (const [id, cfg] of Object.entries(rawConfig.polls ?? {})) {
-      if (!cfg || cfg.id !== id) throw new DeckImportError("Некорректная привязка опроса", 400);
-      const error = gameConfigError(cfg);
-      if (error) throw new DeckImportError(error, 400);
-    }
     const newId = `deck-${crypto.randomUUID().slice(0, 8)}`;
     const owner = normalizeLogin(ownerLogin);
-    const base = cloneConfig(PRESENTATION_CONFIG);
+    const title = String(titleOverride || rawConfig.title || "").trim().slice(0, 100) || "Импортированная презентация";
+    const base = buildStarterDeckConfig(title, "");
+    const hasSlides = Array.isArray(rawConfig.slides) && rawConfig.slides.length > 0;
     const merged: PresentationConfig = {
       ...base,
       ...rawConfig,
       id: newId,
       directorPin: base.directorPin,
-      title: (titleOverride || rawConfig.title || "Импортированная презентация").trim().slice(0, 100),
+      title,
+      subtitle: rawConfig.subtitle ?? "",
+      year: rawConfig.year ?? base.year,
       curtain: rawConfig.curtain ?? base.curtain,
       transitionMs: transitionTime(rawConfig.transitionMs),
-      products: Array.isArray(rawConfig.products) ? rawConfig.products : base.products,
-      slides: Array.isArray(rawConfig.slides) && rawConfig.slides.length > 0 ? rawConfig.slides : base.slides,
+      products: Array.isArray(rawConfig.products) ? rawConfig.products : hasSlides ? [] : base.products,
+      slides: hasSlides ? rawConfig.slides! : base.slides,
       stageKey: this.teamDesigns ? "" : rawConfig.stageKey ?? base.stageKey,
-      speakers: this.teamDesigns
-        ? Array.isArray(rawConfig.speakers) ? rawConfig.speakers : []
-        : Array.isArray(rawConfig.speakers) && rawConfig.speakers.length > 0 ? rawConfig.speakers : base.speakers,
+      speakers: Array.isArray(rawConfig.speakers) ? rawConfig.speakers : [],
       polls: rawConfig.polls ?? {},
       quizzes: rawConfig.quizzes ?? {}
     };
+    const contentError = importedDeckError(merged);
+    if (contentError) throw new DeckImportError(contentError, 400);
+    for (const cfg of Object.values(merged.polls)) {
+      const error = gameConfigError(cfg);
+      if (error) throw new DeckImportError(error, 400);
+    }
 
     const now = Date.now();
     this.db.db
@@ -746,6 +779,8 @@ export class DeckStore {
       polls: rawConfig.polls && typeof rawConfig.polls === "object" ? rawConfig.polls : rec.config.polls,
       quizzes: rawConfig.quizzes && typeof rawConfig.quizzes === "object" ? rawConfig.quizzes : rec.config.quizzes
     };
+    const contentError = importedDeckError(merged);
+    if (contentError) return { ok: false, status: 400, message: contentError };
     return this.replaceContent(rec, merged, login);
   }
 
@@ -878,7 +913,7 @@ export class DeckStore {
         }
         const pollIdMap = new Map<string, string>();
         for (const [oldId, pollCfg] of Object.entries(op.polls ?? {})) {
-          if (!pollCfg || !Array.isArray(pollCfg.options) || ((pollCfg.pollMode ?? "choice") === "choice" && pollCfg.options.length < 2)) continue;
+          if (!importablePoll(pollCfg)) continue;
           const nextId = cfg.polls[oldId] ? `poll-${crypto.randomUUID().slice(0, 8)}` : oldId;
           pollIdMap.set(oldId, nextId);
           cfg.polls[nextId] = { ...pollCfg, id: nextId, productId: targetProductId };
@@ -1178,7 +1213,8 @@ export class DeckStore {
   private commitStudio(rec: ParsedDeckRecord, next: PresentationConfig, login: string, mergedWithRemote: boolean,
     publicUrlOverride?: string, changes?: { slides: Set<string>; products: Set<string> }) {
     const { id: deckId, version: remoteVersion } = rec;
-    const mediaError = this.mediaAttachmentError(next, login);
+    // Undo may bring back a colleague's picture that only the history of this deck still holds.
+    const mediaError = this.mediaAttachmentError(next, login, deckId);
     if (mediaError) return { ok: false as const, status: 403, message: mediaError };
     const designError = this.teamDesigns?.validateChanges(next.slides, rec.config.slides);
     if (designError) return { ok: false as const, status: 400, message: designError };
@@ -1260,6 +1296,8 @@ export class DeckStore {
     ) {
       return { ok: false, status: 400, message: "Нет корректных слайдов для импорта" };
     }
+    const contentError = deckContentError({ ...rec.config, slides: sourceSlides });
+    if (contentError) return { ok: false, status: 400, message: contentError };
 
     const cfg = cloneConfig(rec.config);
     const previousSlides = [...cfg.slides];
@@ -1302,7 +1340,7 @@ export class DeckStore {
 
     const pollIdMap = new Map<string, string>();
     for (const [oldId, pollCfg] of Object.entries(sourcePolls)) {
-      if (!pollCfg || !Array.isArray(pollCfg.options) || ((pollCfg.pollMode ?? "choice") === "choice" && pollCfg.options.length < 2)) continue;
+      if (!importablePoll(pollCfg)) continue;
       const nextId = cfg.polls[oldId] ? `poll-${crypto.randomUUID().slice(0, 8)}` : oldId;
       pollIdMap.set(oldId, nextId);
       cfg.polls[nextId] = { ...JSON.parse(JSON.stringify(pollCfg)), id: nextId, productId: targetProductId };

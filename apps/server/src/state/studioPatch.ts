@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { currentSlide, transitionTime, type PresentationConfig, type StudioPatchPayload } from "@annual/shared";
+import { currentSlide, transitionTime, type PresentationConfig, type SlideLayout, type StudioPatchPayload } from "@annual/shared";
 
 const key = z.string().min(1).refine(k => !["__proto__", "prototype", "constructor"].includes(k));
 const index = z.number().int().nonnegative();
@@ -29,6 +29,55 @@ function field(target: unknown, key: string | number, allowNew = false): Record<
   if (Array.isArray(target)) check(typeof key === "number" && key < target.length);
   else check(record(target) && typeof key === "string" && (allowNew || Object.hasOwn(target, key)));
   return target as Record<string | number, unknown>;
+}
+
+const FIX = "Исправьте файл и импортируйте снова.";
+
+/** Studio refuses every edit of a deck that fails this check, so imports must pass it too. */
+export function deckContentError(deck: PresentationConfig): string | undefined {
+  if (!Array.isArray(deck.slides) || !deck.slides.length) return "Добавьте хотя бы один слайд.";
+  for (const [i, slide] of deck.slides.entries()) {
+    if (!record(slide) || typeof slide.layout !== "string") return `Слайд ${i + 1}: не указан макет. ${FIX}`;
+    if (!record(slide.data)) return `Слайд ${i + 1}: нет данных. ${FIX}`;
+  }
+  const section = deck.products.findIndex(p => !record(p) || typeof p.name !== "string");
+  if (section >= 0) return `Раздел ${section + 1}: нет названия. ${FIX}`;
+  if (!record(deck.curtain)) return `Неверные настройки заставки. ${FIX}`;
+  if (typeof deck.title !== "string" || !deck.title.trim()) return `Нет названия презентации. ${FIX}`;
+  if (typeof deck.subtitle !== "string") return `Подзаголовок презентации должен быть текстом. ${FIX}`;
+  if (typeof deck.year !== "number") return `Год презентации должен быть числом. ${FIX}`;
+  for (const [name, activities] of [["Опрос", deck.polls], ["Викторина", deck.quizzes]] as const) {
+    if (!record(activities)) return `${name}: неверный список. ${FIX}`;
+    for (const [id, a] of Object.entries(activities)) {
+      if (!record(a)) return `${name} «${id}»: нет данных. ${FIX}`;
+      if (a.id !== id) return `${name} «${id}»: поле id должно быть «${id}». ${FIX}`;
+      if (!Array.isArray(a.options)) return `${name} «${id}»: нет списка вариантов. ${FIX}`;
+    }
+  }
+}
+
+// Slide renderers and the director's step counter read these lists without a check.
+const slideLists: Partial<Record<SlideLayout, string>> = {
+  bento: "items", hero: "highlights", kpi: "metrics", timeline: "items", showcase: "features", comparison: "rows",
+  summary: "goals", gallery: "items", funnel: "stages", chart: "points", columns: "columns", canvas: "elements"
+};
+
+/** Checks a deck from a file. A missing list becomes empty; anything else broken is reported. */
+export function importedDeckError(deck: PresentationConfig): string | undefined {
+  const error = deckContentError(deck);
+  if (error) return error;
+  const ids = new Map<string, number>();
+  for (const [i, slide] of deck.slides.entries()) {
+    if (typeof slide.id !== "string" || !slide.id) return `Слайд ${i + 1}: нет идентификатора. ${FIX}`;
+    const same = ids.get(slide.id);
+    if (same) return `Слайды ${same} и ${i + 1}: одинаковый идентификатор «${slide.id}». ${FIX}`;
+    ids.set(slide.id, i + 1);
+    const list = Object.hasOwn(slideLists, slide.layout) ? slideLists[slide.layout] : undefined;
+    if (!list) continue;
+    const data = slide.data as unknown as Record<string, unknown>;
+    data[list] ??= [];
+    if (!Array.isArray(data[list])) return `Слайд ${i + 1}: поле ${list} должно быть списком. ${FIX}`;
+  }
 }
 
 export function applyStudioPatch(source: PresentationConfig, request: StudioPatchPayload) {
@@ -86,13 +135,7 @@ export function applyStudioPatch(source: PresentationConfig, request: StudioPatc
     }
   }
 
-  check(next.slides.length && next.slides.every(s => typeof s.layout === "string" && record(s.data)));
-  check(next.products.every(p => typeof p.name === "string"));
-  check(record(next.curtain) && typeof next.title === "string" && next.title.trim() && typeof next.subtitle === "string");
-  check(typeof next.year === "number");
-  for (const activities of [next.polls, next.quizzes]) {
-    check(record(activities) && Object.entries(activities).every(([id, a]) => record(a) && a.id === id && Array.isArray(a.options)));
-  }
+  check(!deckContentError(next));
   if (next.title !== source.title) next.title = next.title.slice(0, 120);
   if (next.subtitle !== source.subtitle) next.subtitle = next.subtitle.slice(0, 200);
   if (next.transitionMs !== undefined) next.transitionMs = transitionTime(next.transitionMs);

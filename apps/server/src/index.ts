@@ -361,9 +361,7 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     return {
       ok: true,
       ...(teamMode ? { authenticated: true, login: req.teamUser?.login } : {}),
-      decksCount: teamMode
-        ? deckStore.listDecksForUser(getStudioLogin(req), isDirectorHeader(req)).length
-        : deckStore.listDecks().length,
+      decksCount: deckStore.countDecks(getStudioLogin(req), !teamMode || isDirectorHeader(req)),
       liveBroadcastsCount
     };
   });
