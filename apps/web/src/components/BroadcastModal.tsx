@@ -35,6 +35,7 @@ export function BroadcastModal({
   const [retry, setRetry] = useState(0);
   const [copied, setCopied] = useState("");
   const [fallback, setFallback] = useState("");
+  const [stop, setStop] = useState<"" | "asking" | "cancelled">("");
   const statusRef = useRef(onStatusChange);
   statusRef.current = onStatusChange;
   const url = "/api/studio/decks/" + encodeURIComponent(deckId);
@@ -83,6 +84,7 @@ export function BroadcastModal({
       const json = await response.json();
       if (!response.ok || !json.broadcast) throw new Error(json.error || "Не удалось изменить статус эфира.");
       setInfo(json.broadcast);
+      setStop("");
       statusRef.current?.(json.broadcast);
     } catch (e) {
       setError(message(e));
@@ -119,21 +121,53 @@ export function BroadcastModal({
       wide
       footer={
         <>
-          {info && (
+          {info && !live && (
             <button
               type="button"
-              className={"le-button " + (live ? "le-stop" : "le-play")}
-              disabled={busy || (!live && issues.some((i) => i.severity === "error"))}
+              className="le-button le-play"
+              disabled={busy || issues.some((i) => i.severity === "error")}
               onClick={toggle}
             >
-              {live ? <Square /> : <Play />}
-              {busy ? "Обновляем…" : live ? "Остановить вещание" : "Начать вещание"}
+              <Play />
+              {busy ? "Обновляем…" : "Начать вещание"}
             </button>
           )}
-          {live && (
-            <a className="le-button le-play" href={info.directorUrl} target="_blank" rel="noreferrer">
-              Открыть пульт <ExternalLink />
-            </a>
+          {live && stop === "asking" && (
+            <>
+              <p id="air-stop-text" className="basis-full text-sm">
+                <strong className="block">Остановить вещание?</strong>
+                Зрители отключатся от эфира. Ответы и вопросы сохранятся в результатах.
+              </p>
+              <button
+                type="button"
+                className="le-button"
+                autoFocus
+                aria-describedby="air-stop-text"
+                disabled={busy}
+                onClick={() => setStop("cancelled")}
+              >
+                Отмена
+              </button>
+              <button type="button" className="le-button le-stop" disabled={busy} onClick={toggle}>
+                {busy ? "Обновляем…" : "Остановить вещание"}
+              </button>
+            </>
+          )}
+          {live && stop !== "asking" && (
+            <>
+              <button
+                type="button"
+                className="le-button mr-auto border-transparent! bg-transparent! text-[#a62c30]! hover:bg-[#fff5f5]!"
+                autoFocus={stop === "cancelled"}
+                onClick={() => setStop("asking")}
+              >
+                <Square />
+                Остановить вещание
+              </button>
+              <a className="le-button le-play" href={info.directorUrl} target="_blank" rel="noreferrer">
+                Открыть пульт <ExternalLink />
+              </a>
+            </>
           )}
         </>
       }

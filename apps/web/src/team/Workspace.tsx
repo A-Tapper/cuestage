@@ -20,6 +20,7 @@ import { designArt } from "../handoff/coverArt";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { toStudioDeck, type DeckSummary, type LocalProject } from "@annual/shared";
 import { TeamHeader } from "./Logo";
+import { DeckCover } from "./DeckCover";
 import { api, importPackageFile, message, sendProject, useTeam } from "./api";
 import { demo, projectSchema, type Project } from "../local/project";
 import { Preview } from "../local/Preview";
@@ -265,10 +266,10 @@ export default function Workspace() {
           onClick={() => void createStudioDeck()}
           style={{ textAlign: "left", cursor: busy ? "wait" : "pointer" }}
         >
-          <span><strong>Создать в Studio</strong>Все макеты, холсты, видео и эфир</span>
+          <span><strong>Создать презентацию</strong>Все макеты, холсты, видео и эфир</span>
           <Plus />
         </button>
-        <Link to="/studio?import=pptx"><span><strong>Импорт в Studio</strong>PowerPoint (.pptx) или PDF</span><Upload /></Link>
+        <Link to="/studio?import=pptx"><span><strong>Импорт в Studio</strong>PowerPoint и PDF</span><Upload /></Link>
         <button
           type="button"
           disabled={busy}
@@ -303,10 +304,14 @@ export default function Workspace() {
         </div>}
         {(localError || remoteError) && <p role="alert">Не удалось загрузить {localError && remoteError ? "проекты" :
           localError ? "локальные черновики" : "проекты Studio"}. <button onClick={() => setReload(n => n + 1)}>Повторить</button></p>}
-        {!ready && !items.length && <p role="status">Загружаем проекты…</p>}
+        {!ready && !items.length && <div role="status" className="ws-skeleton">
+          <span className="sr-only">Загружаем проекты…</span>
+          {[0, 1, 2].map(i => <div key={i} aria-hidden="true"><i /><span /></div>)}
+        </div>}
         {ready && !items.length && !localError && !remoteError && <div className="ws-empty">
           <img src={artworkUrl("illus/prep")} alt="" />
-          <div><h3>Здесь появятся ваши проекты</h3><p>Создайте презентацию в Studio, импортируйте PPTX/PDF или откройте пакет .cuestage.zip.</p></div>
+          <div><h3>Здесь появятся ваши проекты</h3>
+            <button type="button" disabled={busy} onClick={() => void createStudioDeck()}>Создать презентацию</button></div>
         </div>}
         <ul>{filtered.slice(0, limit).map((item, index) => {
           const title = item.title || "Без названия";
@@ -319,13 +324,15 @@ export default function Workspace() {
               {item.local ? (
                 <RecentPreview key={item.id} login={login} item={item} />
               ) : (
-                <span className="ws-studio-cover" data-pack={packDesign || "classic"} aria-hidden="true">
-                  {packDesign && designArt[packDesign] ? (
-                    <img src={artworkUrl(designArt[packDesign])} alt="" />
-                  ) : (
-                    <Presentation size={22} />
-                  )}
-                </span>
+                <DeckCover slide={item.coverSlide} title={title} fallback={
+                  <span className="ws-studio-cover" data-pack={packDesign || "classic"} aria-hidden="true">
+                    {packDesign && designArt[packDesign] ? (
+                      <img src={artworkUrl(designArt[packDesign])} alt="" />
+                    ) : (
+                      <Presentation size={22} />
+                    )}
+                  </span>
+                } />
               )}
               <div className="ws-name">
                 {recent && <small>Продолжить работу</small>}
@@ -338,9 +345,12 @@ export default function Workspace() {
                     </span>
                   )}
                 </div>
+                <div className="ws-meta">
+                  <span>{item.local ? <><Laptop size={15} />В браузере</> : <><Cloud size={15} />Studio</>}</span>
+                  {!item.local && item.ownerLogin && item.ownerLogin !== login && <span>@{item.ownerLogin}</span>}
+                  <span>{slideCount(item.slidesCount)}</span>
+                </div>
               </div>
-              <span>{item.local ? <><Laptop size={16} />В браузере</> : <><Cloud size={17} />Studio</>}</span>
-              <span>{slideCount(item.slidesCount)}</span>
               <time dateTime={new Date(item.updatedAt).toISOString()}>{date.format(item.updatedAt)}</time>
             </Link>
             {item.local ? (

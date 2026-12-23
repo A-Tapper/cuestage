@@ -61,7 +61,7 @@ export function ActivityStyleEditor({slide, allSlides, polls, quizzes, color, in
     return [{id:item.id, title:(i+1)+". "+(title || "Интерактив")}];
   });
   return <div className="cs-fields">
-    <div className="cs-segments" role="group" aria-label="Источник фона">
+    <div className="cs-segments ep-seg" role="group" aria-label="Источник фона">
       <button aria-pressed={!custom} onClick={()=>background()}>Из темы</button>
       <button aria-pressed={custom && s.background!=="image"} onClick={()=>{
         if (s.background==="image") change(cur=>cur.layout==="interactive" ? {...cur, data:{
@@ -86,7 +86,7 @@ export function ActivityStyleEditor({slide, allSlides, polls, quizzes, color, in
       <InteractiveBackground color={color} custom={custom} onChange={background}/>}
     {s.background==="gradient" && tint("Второй цвет","gradientColor","#9677ff")}
     <details><summary>{results ? "Заголовок" : "Текст вопроса"}</summary>
-      {select("Шрифт","font",{default:"Как в теме",system:"Системный",serif:"С засечками",mono:"Моноширинный"})}
+      {select("Шрифт","font",{default:"Как в теме",system:"Системный",serif:"С засечками",mono:"Как в коде"})}
       {range("Размер","questionSize",100,65,125,"%")}
       {tint("Цвет текста","textColor","#211d31")}
       <label className="cs-check"><input type="checkbox" checked={s.bold ?? (slide.design !== "brand")} onChange={e=>update({bold:e.target.checked})}/> Полужирный</label>
@@ -108,7 +108,7 @@ export function ActivityStyleEditor({slide, allSlides, polls, quizzes, color, in
       {s.side!=="none" && select("Расположение","sidePosition",{right:"Справа",left:"Слева"})}
       {s.side!=="none" && s.side!=="image" && <>
         {range("Размер QR-кода","qrSize",100,60,110,"%")}
-        <p>Код появится при доступной зрителям ссылке на эфир.</p>
+        <p className="ep-hint">Код появится, когда эфир открыт для зрителей.</p>
       </>}
       {s.side==="image" && <ImageUploader uploadOnly authHeaders={authHeaders} imageUrl={s.illustrationUrl}
         label="Своя иллюстрация" onChangeUrl={illustrationUrl=>update({illustrationUrl})}/>}

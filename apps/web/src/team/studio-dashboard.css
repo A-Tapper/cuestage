@@ -6,7 +6,7 @@
 .studio-home :focus-visible {outline:3px solid #8b6efa; outline-offset:3px}
 .studio-home main,.sd-simple {width:min(1240px,91%); margin:auto}
 .studio-home main {padding:clamp(32px,4vw,56px) 0 158px}
-.sd-simple,.sd-title,.sd-title > div,.sd-title button,.sd-filter,.sd-search,.sd-tools,.sd-tools button,.sd-public,.sd-empty,.sd-list p {display:flex; align-items:center; gap:10px}
+.sd-simple,.sd-title,.sd-title > div,.sd-title button,.sd-filter,.sd-search,.sd-tools,.sd-tools button,.sd-public,.sd-empty,.sd-list a > div:not(.deck-cover) > p {display:flex; align-items:center; gap:10px}
 .sd-simple {min-height:72px; border-bottom:1px solid var(--sd-line)}
 .sd-simple span:not(.cue-logo) {margin-left:auto}
 .sd-simple button {color:var(--sd-purple)}
@@ -16,14 +16,14 @@
 .sd-title button:hover,.sd-filter button:hover,.sd-tools button:hover {background:#eeeef6}
 .sd-title > div > button:last-child,.studio-home .sd-submit {background:var(--sd-purple); color:white}
 .sd-title > div > button:last-child:hover,.studio-home .sd-submit:hover {background:#4524be}
-.studio-home h1 {font-size:clamp(36px,4vw,52px); font-weight:700; line-height:1.04; letter-spacing:-.055em}
+.studio-home .sd-title h1 {font-size:clamp(36px,4vw,52px); font-weight:700; line-height:1.04; letter-spacing:-.055em}
 .studio-home :is(section, .sd-title) > h2 {font-size:24px; font-weight:700; letter-spacing:-.035em}
 .studio-home h2 small {color:var(--sd-muted); font-size:17px; font-weight:400; margin-left:4px}
-.studio-home :is(.sd-list,.sd-empty) h3 {font-size:18px; font-weight:500; letter-spacing:-.02em}
-.studio-home section {margin-top:38px}
+.studio-home :is(.sd-list a > div:not(.deck-cover),.sd-empty > div) > h3 {font-size:18px; font-weight:500; letter-spacing:-.02em}
+.studio-home main > section {margin-top:38px}
 .sd-start {display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:clamp(12px,1.7vw,24px); margin-top:16px}
-.sd-start button {display:block; text-align:left; font-size:18px; font-weight:500; line-height:1.2; letter-spacing:-.02em; border-radius:16px}
-.sd-thumb {display:block; position:relative; aspect-ratio:16/9; border-radius:16px; overflow:hidden; margin-bottom:12px; pointer-events:none; user-select:none}
+.sd-start button {display:flex; flex-direction:column; justify-content:flex-start; text-align:left; font-size:18px; font-weight:500; line-height:1.2; letter-spacing:-.02em; border-radius:16px}
+.sd-thumb {display:block; width:100%; position:relative; aspect-ratio:16/9; border-radius:16px; overflow:hidden; margin-bottom:12px; pointer-events:none; user-select:none}
 .sd-blank {display:grid; place-items:center; color:var(--sd-purple); background:#f6f5fa; border:1.5px dashed #cbc6dc}
 .sd-start button:hover {color:var(--sd-purple)}
 .sd-start button:hover .sd-thumb {box-shadow:0 7px 22px #34216819}
@@ -42,11 +42,11 @@
 .sd-list a {display:grid; grid-template-columns:48px minmax(0,1fr) 24% 128px; align-items:center; flex:1; gap:18px; min-width:0; padding:18px 0; color:var(--sd-muted); font-size:14px}
 .sd-list a > div {min-width:0}
 .sd-list i {background:#eeeaff; color:var(--sd-purple); width:48px; height:48px; display:grid; place-items:center; border-radius:14px}
-.sd-list h3,.sd-list p {white-space:nowrap; text-overflow:ellipsis; overflow:hidden}
-.sd-list p {display:block; margin-top:3px}
-.sd-list p svg {display:inline-block; vertical-align:-1px; margin-right:5px}
-.sd-list h3 {color:var(--sd-ink)}
-.sd-list a:hover h3 {color:var(--sd-purple)}
+.sd-list a > div:not(.deck-cover) > :is(h3,p) {white-space:nowrap; text-overflow:ellipsis; overflow:hidden}
+.sd-list a > div:not(.deck-cover) > p {display:block; margin-top:3px}
+.sd-list a > div:not(.deck-cover) > p svg {display:inline-block; vertical-align:-1px; margin-right:5px}
+.sd-list a > div:not(.deck-cover) > h3 {color:var(--sd-ink)}
+.sd-list a:hover > div:not(.deck-cover) > h3 {color:var(--sd-purple)}
 .sd-tools {gap:6px; color:#4c445f}
 .sd-tools button {gap:7px; min-width:42px; padding:0 12px}
 .sd-tools > button:nth-child(2) {background:#f3f0ff; color:var(--sd-purple)}
@@ -103,7 +103,6 @@
   .sd-search {width:100%}
   .sd-list > li {display:block; padding:14px 0}
   .sd-list a {grid-template-columns:42px minmax(0,1fr); padding:0; gap:2px 12px}
-  .sd-list i {width:42px; height:42px}
   .sd-list a > div:last-of-type {grid-column:2; display:flex; gap:8px; font-size:13px}
   .sd-tools {justify-content:flex-end; margin-top:10px}
   .sd-tools button span {display:inline}
@@ -115,23 +114,21 @@
   .sd-start .sd-thumb {transition:transform .2s ease,box-shadow .2s ease}
   .sd-start button:hover .sd-thumb {transform:translateY(-3px)}
 }
-.sd-list a {grid-template-columns:88px minmax(0,1fr) 22% 128px}
-.sd-list i,.sd-cover {width:88px; aspect-ratio:16/9; height:auto; position:relative; border-radius:8px; overflow:hidden; background:#eeebfa}
-.sd-list .sd-cover :is(h3,p) {white-space:normal; margin:0; overflow:visible}
+.sd-list a {grid-template-columns:120px minmax(0,1fr) 22% 128px}
+.sd-list i,.sd-list .deck-cover {width:120px; aspect-ratio:16/9; height:auto; border-radius:8px; background:#eeebfa}
 .studio-home [role=alert] button,.studio-home dialog a {color:#5936d7; font-weight:500}
 .sd-title > div > button:last-child {background:#f4f3f8; color:#211d31}
 .sd-title > div > button:last-child:hover {background:#eeecf6}
 .sd-filter button {display:flex; align-items:center; gap:6px}
 .sd-tools button:hover {color:#5133be}
 @media(max-width:1040px){
-  .sd-list a {grid-template-columns:84px minmax(0,1fr) 29%}
-  .sd-list i,.sd-cover {width:84px}
+  .sd-list a {grid-template-columns:120px minmax(0,1fr) 29%}
 }
 @media(max-width:750px){
-  .sd-list a {grid-template-columns:82px minmax(0,1fr)}
-  .sd-list i,.sd-cover {width:82px; grid-row:1/3}
+  .sd-list a {grid-template-columns:80px minmax(0,1fr)}
+  .sd-list i,.sd-list .deck-cover {width:80px; grid-row:1/3}
   .sd-tools {justify-content:flex-end; gap:2px; margin-top:8px}
-  .sd-tools button {font-size:14px; min-height:39px}
+  .sd-tools button {font-size:14px; min-height:40px}
   .sd-list > li {padding:16px 0 12px}
 }
 @media(max-width:380px){
@@ -141,9 +138,9 @@
 }
 .sd-resume {display:block; color:var(--sd-purple); font-size:13px; font-weight:500}
 @media(max-width:750px){
-  .sd-start {display:flex; overflow:auto; gap:12px; padding:4px 0 8px; scroll-snap-type:x mandatory}
+  .sd-start {display:flex; overflow:auto; gap:12px; padding:6px 6px 8px; margin-inline:-6px; scroll-padding-inline:6px; scroll-snap-type:x mandatory}
   .sd-start button {flex:0 0 min(43%,190px); scroll-snap-align:start}
-  .studio-home section {margin-top:22px}
+  .studio-home main > section {margin-top:22px}
 }
 .sd-actions > div {scroll-margin-bottom:18px}
 @media(max-width:1023px){
@@ -154,4 +151,11 @@
   .le-studio-grid > aside .le-slide-jump:has(.le-studio-mini) {column-gap:6px}
   .le-studio-grid > aside .le-studio-mini {width:50px}
   .le-studio-grid > aside button[title] {min-width:28px; min-height:36px}
+}
+.sd-skeleton > div {display:flex; align-items:center; gap:18px; padding:18px 0; min-height:105px; border-top:1px solid #eeecf4}
+.sd-skeleton i {width:120px; aspect-ratio:16/9; border-radius:8px; background:#f1eff7}
+.sd-skeleton span:not(.sr-only) {width:min(280px,50%); height:14px; border-radius:7px; background:#f1eff7}
+@media(max-width:750px){
+  .sd-skeleton > div {min-height:130px; align-items:start}
+  .sd-skeleton i {width:80px}
 }

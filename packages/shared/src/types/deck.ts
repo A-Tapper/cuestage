@@ -565,6 +565,8 @@ export type PublicPresentationConfig = Omit<PresentationConfig, "directorPin">;
 export interface DeckSummary {
   firstSlideLayout?: Slide["designLayout"];
   firstSlideDesign?: import("../framework/designPacks.js").DesignId;
+  // Audience-safe copy of the first slide for list previews; absent when too heavy or not drawable.
+  coverSlide?: Slide;
   id: string;
   title: string;
   subtitle: string;

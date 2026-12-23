@@ -1,7 +1,8 @@
 import { useRef, useState, type DragEvent } from "react";
 import type { ImageFitMode, MediaTreatment, VideoPlaybackOptions } from "@annual/shared";
-import { ImagePlus, Loader2, Trash2, Upload } from "lucide-react";
+import { ImagePlus, Link, Loader2, Trash2 } from "lucide-react";
 import { MediaStyleControls } from "./MediaStyleControls";
+import "./editor-panel.css";
 
 interface ImageUploaderProps {
   imageUrl?: string;
@@ -83,6 +84,23 @@ export function ImageUploader({
   const [uploadPct, setUploadPct] = useState<number | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [linkOpen, setLinkOpen] = useState(false);
+  const [linkDraft, setLinkDraft] = useState<string>();
+  const externalUrl = /^https?:\/\//i.test(imageUrl ?? "") ? imageUrl! : "";
+
+  const applyLink = (value: string) => {
+    const url = value.trim();
+    if (url && !/^(https?:\/\/|\/)\S+$/i.test(url)) {
+      setLinkDraft(value);
+      setError("Вставьте полную ссылку, она начинается с https://");
+      return;
+    }
+    setError(null);
+    setLinkDraft(undefined);
+    setLinkOpen(false);
+    // An empty field removes only a pasted link, never an uploaded file.
+    if (url !== externalUrl) onChangeUrl(url || undefined);
+  };
 
   const uploadFile = async (file: File) => {
     setError(null);
@@ -136,16 +154,12 @@ export function ImageUploader({
   const isVideoUrl = Boolean(imageUrl && /\.(mp4|webm)(\?.*)?$/i.test(imageUrl));
 
   return (
-    <div className="space-y-2.5">
-      <div className="flex items-center justify-between">
-        <span className="text-xs font-semibold text-slate-300">{label}</span>
+    <div className="ep-stack">
+      <div className="ep-head">
+        <span className="ep-label">{label}</span>
         {imageUrl && (
-          <button
-            type="button"
-            onClick={() => onChangeUrl(undefined)}
-            className="inline-flex items-center gap-1 text-[11px] text-rose-300 hover:text-rose-200"
-          >
-            <Trash2 className="w-3 h-3" /> Удалить файл
+          <button type="button" onClick={() => onChangeUrl(undefined)} className="ep-link ep-quiet">
+            <Trash2 size={14} aria-hidden /> Удалить файл
           </button>
         )}
       </div>
@@ -169,7 +183,8 @@ export function ImageUploader({
       <div
         role="button"
         tabIndex={0}
-        aria-label={(imageUrl ? "Заменить " : "Загрузить ") + label}
+        aria-label={`${label}: ${imageUrl ? "заменить" : "загрузить"} файл`}
+        data-over={dragOver}
         onKeyDown={event => {
           if (event.key === "Enter" || event.key === " ") {
             event.preventDefault();
@@ -183,103 +198,89 @@ export function ImageUploader({
         onDragLeave={() => setDragOver(false)}
         onDrop={handleDrop}
         onClick={() => inputRef.current?.click()}
-        className={`rounded-xl border border-dashed p-3.5 cursor-pointer transition flex items-center gap-3.5 ${
-          dragOver
-            ? "border-amber-400 bg-amber-500/10"
-            : "border-white/20 bg-white/[0.03] hover:bg-white/[0.06]"
-        }`}
+        className="ep-drop"
       >
         {imageUrl && isVideoUrl ? (
-          <video
-            src={imageUrl}
-            muted
-            playsInline
-            className="w-20 h-12 rounded-lg object-cover border border-white/15 shrink-0 bg-black"
-          />
+          <video src={imageUrl} muted playsInline />
         ) : imageUrl ? (
-          <img
-            src={imageUrl}
-            alt="Превью"
-            decoding="async"
-            className="w-20 h-12 rounded-lg object-cover border border-white/15 shrink-0"
-          />
+          <img src={imageUrl} alt="" decoding="async" />
         ) : (
-          <div className="w-12 h-12 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center text-amber-300 shrink-0">
-            {uploading ? <Loader2 className="w-5 h-5 animate-spin" /> : <ImagePlus className="w-5 h-5" />}
-          </div>
+          <span>
+            {uploading ? <Loader2 size={18} className="animate-spin motion-reduce:animate-none" /> : <ImagePlus size={18} />}
+          </span>
         )}
 
         <div className="min-w-0 flex-1">
-          <div className="text-xs font-semibold text-white flex items-center gap-1.5">
-            <Upload className="w-3.5 h-3.5 text-amber-300" />
-            <span>
-              {uploading
-                ? uploadPct !== null && uploadPct < 100
-                  ? `Загрузка на сервер: ${uploadPct}%`
-                  : "Сохраняем на сервере..."
-                : imageUrl
-                  ? "Заменить файл"
-                  : "Загрузить или перетащить файл"}
-            </span>
-          </div>
+          <strong>
+            {uploading
+              ? uploadPct !== null && uploadPct < 100
+                ? `Загружаем, ${uploadPct}%`
+                : "Сохраняем"
+              : imageUrl
+                ? "Заменить файл"
+                : "Выбрать или перетащить файл"}
+          </strong>
           {uploading && uploadPct !== null && (
-            <div className="w-full h-1.5 rounded-full bg-white/10 overflow-hidden mt-1.5">
-              <div
-                className="h-full aurora-accent-gradient transition-all duration-150"
-                style={{ width: `${uploadPct}%` }}
-              />
-            </div>
+            <div className="ep-progress"><i style={{ width: `${uploadPct}%` }} /></div>
           )}
-          <div className="text-[11px] text-slate-400 mt-0.5">
+          <div className="ep-hint">
             {pngOnly ? "PNG до 20 МБ" : uploadOnly && acceptVideo ? "MP4, WebM до 20 МБ" : acceptVideo ? "PNG, JPG, WebP, GIF, MP4, WebM до 20 МБ" : "PNG, JPG, WebP, GIF до 20 МБ"}
           </div>
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2">
-        {!uploadOnly && <input
-          type="text"
-          value={imageUrl || ""}
-          onChange={(e) => onChangeUrl(e.target.value.trim() || undefined)}
-          placeholder="Или вставьте URL (/uploads/... или https://...)"
-          className="grow basis-52 min-w-0 rounded-lg bg-white/5 border border-white/15 px-3 py-1.5 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
-        />}
-        {showFitToggle && onChangeFit && (
-          <div className="flex items-center bg-white/5 border border-white/15 rounded-lg p-0.5 shrink-0">
-            {(
-              [
-                ["contain", "Целиком"],
-                ["fill", "Растянуть"],
-                ["cover", "Обрезать"]
-              ] as const
-            ).map(([fit, text]) => (
-              <button
-                key={fit}
-                type="button"
-                aria-pressed={imageFit === fit}
-                onClick={() => onChangeFit(fit)}
-                className={`px-2 py-1 rounded-md text-[11px] font-medium transition ${
-                  imageFit === fit ? "aurora-accent-gradient text-slate-950 font-bold" : "text-slate-300"
-                }`}
-              >
-                {text}
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
+      {!uploadOnly && (externalUrl || linkOpen ? (
+        <label className="ep-label">
+          Ссылка на файл
+          <input
+            type="url"
+            className="ep-input"
+            autoFocus={linkOpen}
+            value={linkDraft ?? externalUrl}
+            placeholder="https://example.com/photo.png"
+            onChange={(e) => {
+              if ((e.nativeEvent as InputEvent).inputType === "insertFromPaste") applyLink(e.target.value);
+              else setLinkDraft(e.target.value);
+            }}
+            onBlur={() => applyLink(linkDraft ?? externalUrl)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") applyLink(linkDraft ?? externalUrl);
+            }}
+          />
+        </label>
+      ) : (
+        <button type="button" className="ep-link self-start" onClick={() => setLinkOpen(true)}>
+          <Link size={14} aria-hidden /> Вставить ссылку
+        </button>
+      ))}
+
+      {imageUrl && showFitToggle && onChangeFit && (
+        <div className="cs-segments ep-seg" role="group" aria-label="Размещение">
+          {(
+            [
+              ["contain", "Целиком"],
+              ["fill", "Растянуть"],
+              ["cover", "Обрезать"]
+            ] as const
+          ).map(([fit, text]) => (
+            <button key={fit} type="button" aria-pressed={imageFit === fit} onClick={() => onChangeFit(fit)}>
+              {text}
+            </button>
+          ))}
+        </div>
+      )}
 
       {imageUrl && (onChangeMediaStyle || (isVideoUrl && onChangeVideoOptions)) && (
         <MediaStyleControls
-          isVideo={Boolean(isVideoUrl)}
+          isVideo={isVideoUrl}
           mediaStyle={mediaStyle}
           videoOptions={videoOptions}
-          onChangeMediaStyle={onChangeMediaStyle ?? (() => {})}
+          onChangeMediaStyle={onChangeMediaStyle}
           onChangeVideoOptions={onChangeVideoOptions}
         />
       )}
 
-      {error && <div className="text-xs text-rose-300">{error}</div>}
+      {error && <div role="alert" className="ep-error">{error}</div>}
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import {
   SLIDE_ARCHETYPES,
   createDefaultSlide,
@@ -33,6 +33,8 @@ interface ArchetypePickerModalProps {
   design?: DesignId;
   mode?: "add" | "replace";
   currentLayout?: SlideLayout;
+  /** Interactive slides share one layout; without the kind none of them is marked as current. */
+  currentKind?: "poll" | "quiz" | "quiz-results";
 }
 
 const POPULAR_KEYS = new Set([
@@ -51,7 +53,9 @@ const templates = SLIDE_ARCHETYPES.map((t) => ({
   sample: createDefaultSlide(null, t.layout, t.kind).slide
 }));
 
-const baseCategories = ["Популярные", "Все", ...new Set(templates.map((t) => t.category))];
+const templateCategories = [...new Set(templates.map((t) => t.category))];
+const baseCategories = ["Популярные", "Все", ...templateCategories];
+const isPopular = (t: (typeof templates)[number]) => POPULAR_KEYS.has(`${t.layout}:${t.kind || ""}`);
 
 function ServerTemplatePreview({ slide }: { slide: Extract<Slide, { layout: "canvas" }> }) {
   const miniDeck = useMemo<PublicPresentationConfig>(
@@ -242,7 +246,8 @@ export function ArchetypePickerModal({
   initialCategory,
   design,
   mode = "add",
-  currentLayout
+  currentLayout,
+  currentKind
 }: ArchetypePickerModalProps) {
   const hasServer = serverTemplates.length > 0 && Boolean(onPickServerTemplate);
   const categories = useMemo(
@@ -286,7 +291,7 @@ export function ArchetypePickerModal({
         : category === "Все"
           ? true
           : category === "Популярные"
-            ? POPULAR_KEYS.has(`${t.layout}:${t.kind || ""}`)
+            ? isPopular(t)
             : t.category === category;
       if (!catMatch) return false;
       if (!q) return true;
@@ -299,6 +304,16 @@ export function ArchetypePickerModal({
   }, [category, q]);
 
   if (!open) return null;
+
+  const groups: { title?: string; items: typeof templates }[] =
+    !q && category === "Все"
+      ? templateCategories.map((title) => ({
+          title,
+          items: templates
+            .filter((t) => t.category === title)
+            .sort((a, b) => Number(isPopular(b)) - Number(isPopular(a)))
+        }))
+      : [{ items: filtered }];
 
   return (
     <EditorDialog
@@ -321,6 +336,7 @@ export function ArchetypePickerModal({
             <button
               key={c}
               type="button"
+              className="min-h-9!"
               aria-pressed={!q && category === c}
               onClick={() => {
                 setQuery("");
@@ -365,8 +381,11 @@ export function ArchetypePickerModal({
               <small>{tpl.description}</small>
             </button>
           ))}
-          {filtered.map(({ sample, layout, kind, label, description }) => {
-            const isCurrent = mode === "replace" && currentLayout === layout;
+          {groups.map(({ title, items }) => (
+            <Fragment key={title ?? "all"}>
+              {title && <h3 className="col-span-full mt-2 first:mt-0 text-[15px] font-bold">{title}</h3>}
+              {items.map(({ sample, layout, kind, label, description }) => {
+            const isCurrent = mode === "replace" && currentLayout === layout && currentKind === kind;
             return (
               <button
                 key={layout + (kind || "")}
@@ -384,12 +403,14 @@ export function ArchetypePickerModal({
                 </div>
                 <strong>
                   {label}
-                  {isCurrent && <span className="le-current-badge">Текущий</span>}
+                  {isCurrent && <span className="le-current-badge text-xs!">Текущий</span>}
                 </strong>
                 <small>{description}</small>
               </button>
             );
           })}
+            </Fragment>
+          ))}
         </div>
       )}
     </EditorDialog>

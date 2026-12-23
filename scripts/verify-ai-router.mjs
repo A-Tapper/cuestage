@@ -455,6 +455,7 @@ const uploadsDir = path.join(tmpDir, "uploads");
 let mock;
 let forbidden;
 let appSrv;
+let teamSrv;
 
 try {
   mock = await startMockRouter();
@@ -1076,6 +1077,92 @@ try {
   assert.equal(manual.data.htmlCode, evil.htmlCode);
   assert.equal(manual.data.allowScripts, true);
 
+  // 15. Team AI from the environment: signed-in users of team mode only, the key stays on the server
+  teamSrv = await startPresentationServer({
+    port: 0,
+    host: "127.0.0.1",
+    dbPath: path.join(tmpDir, "team.sqlite"),
+    uploadsDir: path.join(tmpDir, "team-uploads"),
+    teamMode: true,
+    bootstrapToken: "verify-bootstrap-token-0123456789abcdef"
+  });
+  const teamBase = `http://127.0.0.1:${teamSrv.app.server.address().port}`;
+  let cookie = "";
+  const call = async (base, route, body, extra = {}) => {
+    const res = await fetch(base + route, {
+      method: body ? "POST" : "GET",
+      headers: { ...(body ? { "Content-Type": "application/json" } : {}), ...extra },
+      body: body ? JSON.stringify(body) : undefined
+    });
+    return { status: res.status, text: await res.text(), cookie: res.headers.get("set-cookie") };
+  };
+  const team = (route, body) => call(teamBase, route, body, { Cookie: cookie });
+  const signedIn = await team("/api/auth/bootstrap", {
+    login: "owner",
+    displayName: "Владелец",
+    token: "verify-bootstrap-token-0123456789abcdef",
+    password: "verify-password-0123456789"
+  });
+  assert.equal(signedIn.status, 200, signedIn.text);
+  cookie = signedIn.cookie.split(";")[0];
+  for (const step of [1, 2, 3]) assert.equal((await team("/api/onboarding/progress", { step })).status, 200);
+
+  const ask = { action: "generate-slides", prompt: "Три слайда о запуске" };
+  const pptxImport = { filename: "deck.pptx", dataBase64: await createMinimalPptxBase64() };
+  const off = await team("/api/studio/ai/assist", ask);
+  assert.equal(off.status, 400);
+  assert.match(off.text, /Общий ИИ команды не настроен/);
+  assert.equal((await team("/api/studio/import-pptx/preview", { ...pptxImport, aiUseTeamDefault: true })).status, 400);
+
+  Object.assign(process.env, {
+    DEFAULT_LLM_ROUTER_URL: mockBaseUrl,
+    AI_DEFAULT_API_KEY: VALID_KEY,
+    AI_DEFAULT_MODEL: "team-default-model"
+  });
+  const teamReplies = [];
+  // The mock answers 401 to any other key, so a 200 proves that the team key arrived.
+  for (const body of [ask, { ...ask, useTeamDefault: true, baseUrl: `http://127.0.0.1:${forbiddenPort}/x` }]) {
+    const reply = await team("/api/studio/ai/assist", body);
+    assert.equal(reply.status, 200, reply.text);
+    assert.equal(seenChatModels.at(-1), "team-default-model");
+    teamReplies.push(reply.text);
+  }
+  const teamModels = await team("/api/studio/ai/models", { useTeamDefault: true });
+  assert.equal(teamModels.status, 200);
+  const caps = await team("/api/studio/capabilities");
+  assert.deepEqual(JSON.parse(caps.text).aiTeamDefault, { available: true, model: "team-default-model" });
+  let chatHits = upstreamChatHits;
+  const plainImport = await team("/api/studio/import-pptx/preview", pptxImport);
+  assert.equal(plainImport.status, 200, plainImport.text);
+  assert.equal(upstreamChatHits, chatHits, "An import without the flag must not use AI");
+  const aiImport = await team("/api/studio/import-pptx/preview", { ...pptxImport, aiUseTeamDefault: true });
+  assert.equal(aiImport.status, 200, aiImport.text);
+  assert.ok(upstreamChatHits > chatHits, "The flag must run AI with the team key");
+  chatHits = upstreamChatHits;
+  // A client address without a key must not receive the team key; an own key is used as is.
+  assert.equal((await team("/api/studio/ai/assist", { ...ask, baseUrl: mockBaseUrl, model: "m" })).status, 400);
+  assert.equal(upstreamChatHits, chatHits);
+  const ownBad = await team("/api/studio/ai/assist", { ...ask, apiKey: BAD_KEY, model: "m" });
+  assert.equal(ownBad.status, 401);
+  // A key that breaks the request header would be quoted in the fetch error.
+  process.env.AI_DEFAULT_API_KEY = "team-secret\nbroken";
+  const broken = await team("/api/studio/ai/assist", ask);
+  assert.equal(broken.status, 502);
+  assert.doesNotMatch(broken.text, /team-secret/);
+  process.env.AI_DEFAULT_API_KEY = VALID_KEY;
+  for (const text of [...teamReplies, teamModels.text, caps.text, aiImport.text, ownBad.text]) {
+    assert.equal(text.includes(VALID_KEY), false, "The team key must not reach the client");
+  }
+  assert.equal((await call(teamBase, "/api/studio/ai/assist", ask)).status, 401, "Guests get no team AI");
+
+  const hits = upstreamChatHits;
+  for (const body of [ask, { ...ask, useTeamDefault: true }]) {
+    assert.equal((await call(apiBase, "/api/studio/ai/assist", body, headers)).status, 400);
+  }
+  assert.equal(upstreamChatHits, hits, "Classic mode must not use the team key");
+  const classicCaps = JSON.parse((await call(apiBase, "/api/studio/capabilities")).text);
+  assert.deepEqual(classicCaps.aiTeamDefault, { available: false });
+
   console.log("AI_ROUTER_VERIFY_OK", {
     upstreamModelsHits,
     upstreamChatHits,
@@ -1090,6 +1177,7 @@ try {
   });
 } finally {
   if (appSrv) await appSrv.close();
+  if (teamSrv) await teamSrv.close();
   if (mock) mock.server.close();
   if (forbidden) forbidden.close();
   fs.rmSync(tmpDir, { recursive: true, force: true });

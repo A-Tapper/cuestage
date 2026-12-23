@@ -43,6 +43,39 @@ export interface AiVisionImage {
 export function getDefaultLlmRouterUrl(): string {
   return (process.env.DEFAULT_LLM_ROUTER_URL || "").trim().replace(/\/+$/, "");
 }
+
+export interface AiCredentials {
+  provider?: AiProviderType;
+  apiKey?: string;
+  baseUrl?: string;
+  model?: string;
+}
+
+/** Team AI from the environment. Only for signed-in users of team mode; the key never leaves the server. */
+export function getTeamAiDefault(teamMode: boolean): Required<AiCredentials> | undefined {
+  const baseUrl = getDefaultLlmRouterUrl();
+  const apiKey = (process.env.AI_DEFAULT_API_KEY || "").trim();
+  const model = (process.env.AI_DEFAULT_MODEL || "").trim();
+  return teamMode && baseUrl && apiKey && model ? { provider: "llm-router", apiKey, baseUrl, model } : undefined;
+}
+
+/** Team values replace the request ones as a whole, so the team key is never sent to an address the client chose. */
+export function resolveAiCredentials(
+  own: AiCredentials,
+  teamMode: boolean,
+  useTeamDefault = !own.apiKey?.trim() && !own.baseUrl?.trim() && !own.model?.trim()
+): AiCredentials {
+  if (!useTeamDefault) return own;
+  const team = getTeamAiDefault(teamMode);
+  if (team) return team;
+  throw new AiRequestError(
+    400,
+    teamMode
+      ? "Общий ИИ команды не настроен. Вставьте свой API-ключ или обратитесь к администратору."
+      : "Вставьте API-ключ (минимум 6 символов)"
+  );
+}
+
 export const DEFAULT_OPENAI_URL = "https://api.openai.com/v1";
 const GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta";
 const MAX_RESPONSE_BYTES = 5 * 1024 * 1024;
@@ -225,6 +258,10 @@ async function readBodyJson(resp: Response): Promise<unknown> {
   return data;
 }
 
+function networkReason(err: unknown, key: string, fallback: string): string {
+  return err instanceof Error ? err.message.replaceAll(key, "***") : fallback;
+}
+
 async function upstreamError(resp: Response, key: string): Promise<AiRequestError> {
   const body = await readBodyText(resp).catch(() => "");
   // The body stays in the server log only; a provider may echo the key back in it.
@@ -268,7 +305,7 @@ export async function listAvailableModels(opts: {
     } catch (err) {
       throw new AiRequestError(
         502,
-        `Не удалось подключиться к Gemini API: ${err instanceof Error ? err.message : "сетевая ошибка"}`
+        `Не удалось подключиться к Gemini API: ${networkReason(err, key, "сетевая ошибка")}`
       );
     }
 
@@ -316,7 +353,7 @@ export async function listAvailableModels(opts: {
   } catch (err) {
     throw new AiRequestError(
       502,
-      `Не удалось подключиться к ${baseUrl}: ${err instanceof Error ? err.message : "сетевая ошибка"}`
+      `Не удалось подключиться к ${baseUrl}: ${networkReason(err, key, "сетевая ошибка")}`
     );
   }
 
@@ -444,7 +481,7 @@ export async function requestAiJson(opts: {
     } catch (err) {
       throw new AiRequestError(
         502,
-        `Ошибка сети при запросе к Gemini: ${err instanceof Error ? err.message : "таймаут"}`
+        `Ошибка сети при запросе к Gemini: ${networkReason(err, key, "таймаут")}`
       );
     }
 
@@ -493,7 +530,7 @@ export async function requestAiJson(opts: {
   } catch (err) {
     throw new AiRequestError(
       502,
-      `Ошибка сети при обращении к ${baseUrl}: ${err instanceof Error ? err.message : "таймаут"}`
+      `Ошибка сети при обращении к ${baseUrl}: ${networkReason(err, key, "таймаут")}`
     );
   }
 

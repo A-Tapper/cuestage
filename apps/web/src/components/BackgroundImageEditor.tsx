@@ -24,13 +24,13 @@ export function BackgroundImageEditor({ slide, ink, authHeaders, onChange }: Pro
         <input aria-label="Освещение фона" type="range" min={-90} max={90} value={tone}
           onChange={event => onChange({...image, tone: event.currentTarget.valueAsNumber})}/>
       </label>
-      <div className="flex items-center justify-between text-xs">
+      <div className="ep-hint flex items-center justify-between">
         <span>Темнее</span>
-        <button type="button" className="underline" disabled={!tone}
+        <button type="button" className="ep-link" disabled={!tone}
           onClick={() => onChange({...image, tone: 0})}>Оригинал</button>
         <span>Светлее</span>
       </div>
     </>}
-    {slide.layout === "sandbox" && <p>Фон виден в свободной области вокруг содержимого блока.</p>}
+    {slide.layout === "sandbox" && <p className="ep-hint">Фон виден в свободной области вокруг содержимого блока.</p>}
   </div>;
 }

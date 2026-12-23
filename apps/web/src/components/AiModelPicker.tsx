@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { AiModelInfo, AiProviderType } from "@annual/shared";
-import { KeyRound, Loader2, RefreshCw, ShieldAlert, Trash2 } from "lucide-react";
+import { Loader2, Trash2 } from "lucide-react";
 
 export const DEFAULT_LLM_ROUTER_BASE_URL = "";
 export const DEFAULT_OPENAI_BASE_URL = "https://api.openai.com/v1";
@@ -64,14 +64,135 @@ export function saveStoredAiConfig(cfg: AiStoredConfig): void {
   }
 }
 
+export interface StudioCapabilities {
+  exactAvailable: boolean;
+  pdfAvailable: boolean;
+  aiTeamDefault: { available: boolean; model?: string };
+}
+
+const FALLBACK_CAPABILITIES: StudioCapabilities = {
+  exactAvailable: true,
+  pdfAvailable: true,
+  aiTeamDefault: { available: false }
+};
+
+const hasKey = (cfg: AiStoredConfig) => cfg.apiKey.trim().length >= 6;
+const hasOwnAi = (cfg: AiStoredConfig) => hasKey(cfg) && Boolean(cfg.model.trim());
+
+// Remembers "team AI" for this tab when a personal key is stored as well.
+let teamPreferred = false;
+
+export type AiSource = ReturnType<typeof useAiSource>;
+
+/** Where AI requests go: the team model configured on the server or a personal key. */
+export function useAiSource(open: boolean) {
+  const [config, setConfig] = useState(loadStoredAiConfig);
+  const [own, setOwnState] = useState(() => !teamPreferred && hasOwnAi(config));
+  const [caps, setCaps] = useState<StudioCapabilities>();
+
+  useEffect(() => {
+    setCaps(undefined);
+    if (!open) return;
+    const stored = loadStoredAiConfig();
+    setConfig(stored);
+    setOwnState(!teamPreferred && hasOwnAi(stored));
+    let cancelled = false;
+    void fetch("/api/studio/capabilities")
+      .then((r) => (r.ok ? r.json() : {}))
+      .then((d: Partial<StudioCapabilities>) => ({ ...FALLBACK_CAPABILITIES, ...d }))
+      .catch(() => FALLBACK_CAPABILITIES)
+      .then((next) => {
+        if (!cancelled) setCaps(next);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open]);
+
+  const state = (known?: StudioCapabilities) => {
+    const useTeam = Boolean(known?.aiTeamDefault.available) && !own;
+    return {
+      useTeam,
+      ready: useTeam || hasOwnAi(config),
+      model: useTeam ? known?.aiTeamDefault.model ?? "" : config.model
+    };
+  };
+
+  return {
+    ...state(caps),
+    config,
+    setConfig,
+    caps,
+    setOwn: (next: boolean) => {
+      teamPreferred = !next;
+      setOwnState(next);
+    }
+  };
+}
+
+/** What keeps the primary button disabled, in the words of the form below it. */
+export function aiMissing(ai: AiSource): string | undefined {
+  if (ai.ready) return undefined;
+  if (!ai.caps) return "Проверяем подключение ИИ…";
+  return hasKey(ai.config) ? "Осталось проверить ключ и выбрать модель." : "Нужен API-ключ. Добавьте его ниже.";
+}
+
+export function AiConnection({ ai, authHeaders }: { ai: AiSource; authHeaders: Record<string, string> }) {
+  const [expanded, setExpanded] = useState(false);
+  if (!ai.caps) return null;
+  const team = ai.caps.aiTeamDefault.available;
+  const showForm = expanded && !ai.useTeam;
+  return (
+    <div className="space-y-2 border-t border-white/10 pt-2">
+      <div className="flex flex-wrap items-center gap-x-4 text-xs text-slate-300">
+        <span className="mr-auto min-w-0 break-words">
+          {ai.useTeam
+            ? `ИИ команды · ${ai.model}`
+            : ai.ready
+              ? `Свой ключ · ${ai.model}`
+              : "ИИ не подключён"}
+        </span>
+        {team && !ai.useTeam && (
+          <button
+            type="button"
+            className="le-link min-h-9"
+            onClick={() => {
+              setExpanded(false);
+              ai.setOwn(false);
+            }}
+          >
+            ИИ команды
+          </button>
+        )}
+        <button
+          type="button"
+          className="le-link min-h-9"
+          aria-expanded={showForm}
+          onClick={() => {
+            if (ai.useTeam) ai.setOwn(true);
+            setExpanded(!showForm);
+          }}
+        >
+          {showForm ? "Свернуть" : ai.useTeam || !ai.ready ? "Свой ключ" : "Изменить"}
+        </button>
+      </div>
+      {!team && !ai.ready && !showForm && (
+        <p className="text-xs text-slate-400">
+          Studio отправляет слайды в сервис ИИ, и для этого нужен API-ключ. Если его нет, обратитесь к администратору.
+        </p>
+      )}
+      {showForm && <AiModelPicker value={ai.config} onChange={ai.setConfig} authHeaders={authHeaders} />}
+    </div>
+  );
+}
+
 interface AiModelPickerProps {
   value: AiStoredConfig;
   onChange: (next: AiStoredConfig) => void;
   authHeaders: Record<string, string>;
-  compact?: boolean;
 }
 
-export function AiModelPicker({ value, onChange, authHeaders, compact }: AiModelPickerProps) {
+export function AiModelPicker({ value, onChange, authHeaders }: AiModelPickerProps) {
   const [loading, setLoading] = useState(false);
   const [fetchError, setFetchError] = useState<string | null>(null);
 
@@ -119,7 +240,7 @@ export function AiModelPicker({ value, onChange, authHeaders, compact }: AiModel
   };
 
   const handleFetchModels = async () => {
-    if (value.apiKey.trim().length < 6) {
+    if (!hasKey(value)) {
       setFetchError("Вставьте API-ключ (минимум 6 символов)");
       return;
     }
@@ -145,7 +266,7 @@ export function AiModelPicker({ value, onChange, authHeaders, compact }: AiModel
         error?: string;
       };
       if (!resp.ok || !json.ok || !Array.isArray(json.models)) {
-        throw new Error(json.error || `Ошибка загрузки моделей (${resp.status})`);
+        throw new Error(json.error || `Список моделей не загрузился (${resp.status}). Проверьте ключ и адрес сервиса.`);
       }
 
       const stillValid = json.models.some((m) => m.id === value.model);
@@ -160,150 +281,105 @@ export function AiModelPicker({ value, onChange, authHeaders, compact }: AiModel
         model: nextModel
       });
     } catch (err) {
-      setFetchError(err instanceof Error ? err.message : "Не удалось получить список моделей");
+      setFetchError(err instanceof Error ? err.message : "Список моделей не загрузился. Повторите попытку.");
     } finally {
       setLoading(false);
     }
   };
 
   const showBaseUrlInput = value.provider === "llm-router" || value.provider === "custom";
-  const keyReady = value.apiKey.trim().length >= 6;
+  const field = "block w-full mt-1 min-h-10 rounded-lg border px-3 py-2 text-xs";
 
   return (
-    <div
-      className={`rounded-xl bg-white/[0.04] border border-white/10 ${
-        compact ? "p-3 space-y-2.5" : "p-4 space-y-3"
-      }`}
-    >
-      <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5">
-        <div className="md:col-span-4">
-          <label className="text-[11px] text-slate-400">Провайдер ИИ</label>
+    <div className="rounded-xl border border-white/10 bg-white/5 p-4 space-y-3 text-xs text-slate-300">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <label className="block">
+          Сервис ИИ
           <select
-            aria-label="Провайдер ИИ"
             value={value.provider}
             onChange={(e) => handleProviderChange(e.target.value as AiProviderType)}
-            className="w-full mt-1 rounded-lg bg-white/5 border border-white/15 px-2.5 py-2 text-xs text-white"
+            className={field}
           >
-            <option value="llm-router" className="bg-[#0B1121]">
-              LLM-роутер (OpenAI-совместимый)
-            </option>
-            <option value="openai" className="bg-[#0B1121]">
-              OpenAI (api.openai.com)
-            </option>
-            <option value="gemini" className="bg-[#0B1121]">
-              Google Gemini
-            </option>
-            <option value="custom" className="bg-[#0B1121]">
-              Свой OpenAI-совместимый API
-            </option>
+            <option value="llm-router">Корпоративный LLM-роутер</option>
+            <option value="openai">OpenAI</option>
+            <option value="gemini">Google Gemini</option>
+            <option value="custom">Другой, совместимый с OpenAI</option>
           </select>
-        </div>
-
-        <div className="md:col-span-8">
-          <label className="text-[11px] text-slate-400 flex items-center justify-between">
-            <span className="inline-flex items-center gap-1">
-              <KeyRound className="w-3 h-3 text-amber-300" />
-              API-ключ для этой вкладки
-            </span>
-            {value.apiKey && (
-              <button
-                type="button"
-                onClick={() => {
-                  setFetchError(null);
-                  update({ apiKey: "", models: [], model: "" });
-                }}
-                className="text-[10px] text-slate-400 hover:text-rose-300 inline-flex items-center gap-1"
-              >
-                <Trash2 className="w-3 h-3" /> Очистить ключ
-              </button>
-            )}
-          </label>
-          <div className="flex gap-2 mt-1">
+        </label>
+        {showBaseUrlInput && (
+          <label className="block">
+            Адрес сервиса
             <input
-              type="password"
-              aria-label="API-ключ"
-              value={value.apiKey}
+              type="url"
+              value={value.baseUrl}
               onChange={(e) => {
                 setFetchError(null);
-                update({ apiKey: e.target.value });
+                update({ baseUrl: e.target.value, models: [], model: "" });
               }}
-              placeholder="Вставьте API-ключ (sk-... / AIza...)"
-              autoComplete="off"
-              className="flex-1 rounded-lg bg-white/5 border border-white/15 px-3 py-2 text-xs text-white focus:outline-none focus:border-amber-400"
+              placeholder="https://llm.example.com/v1"
+              className={field}
             />
-            <button
-              type="button"
-              disabled={!keyReady || loading}
-              onClick={() => void handleFetchModels()}
-              className="px-3 py-2 rounded-lg text-xs font-bold bg-amber-500/20 border border-amber-400/45 text-amber-200 hover:bg-amber-500/30 disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-1.5 shrink-0"
-            >
-              {loading ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <RefreshCw className="w-3.5 h-3.5" />
-              )}
-              <span>Получить модели</span>
-            </button>
-          </div>
-        </div>
+          </label>
+        )}
       </div>
 
-      {showBaseUrlInput && (
-        <div>
-          <label className="text-[11px] text-slate-400">
-            Базовый URL (OpenAI-совместимый, с <code>/v1</code>)
-          </label>
+      <div>
+        <label htmlFor="ai-key">API-ключ</label>
+        <div className="flex gap-2 mt-1">
           <input
-            type="text"
-            aria-label="Базовый URL"
-            value={value.baseUrl}
+            id="ai-key"
+            type="password"
+            value={value.apiKey}
             onChange={(e) => {
               setFetchError(null);
-              update({ baseUrl: e.target.value, models: [], model: "" });
+              update({ apiKey: e.target.value });
             }}
-            placeholder="https://your-llm-router.example/v1"
-            className="w-full mt-1 rounded-lg bg-white/5 border border-white/15 px-3 py-1.5 text-xs text-slate-200 font-mono"
+            aria-describedby="ai-key-hint"
+            autoComplete="off"
+            className="flex-1 min-h-10 rounded-lg border px-3 py-2 text-xs"
           />
-        </div>
-      )}
-
-      <div>
-        <div className="flex items-center justify-between text-[11px] text-slate-400 mb-1">
-          <span>Модель для работы</span>
-          {value.models.length > 0 && (
-            <span className="text-emerald-300 font-semibold">
-              Доступно моделей: {value.models.length}
-            </span>
+          <button
+            type="button"
+            disabled={!hasKey(value) || loading}
+            onClick={() => void handleFetchModels()}
+            className="le-button shrink-0"
+          >
+            {loading && <Loader2 className="animate-spin motion-reduce:animate-none" />}
+            {loading ? "Проверяем…" : "Проверить ключ"}
+          </button>
+          {value.apiKey && (
+            <button
+              type="button"
+              aria-label="Очистить ключ"
+              title="Очистить ключ"
+              onClick={() => {
+                setFetchError(null);
+                update({ apiKey: "", models: [], model: "" });
+              }}
+              className="le-button shrink-0"
+            >
+              <Trash2 />
+            </button>
           )}
         </div>
-        {value.models.length > 0 ? (
-          <select
-            aria-label="Модель для работы"
-            value={value.model}
-            onChange={(e) => update({ model: e.target.value })}
-            className="w-full rounded-lg bg-white/5 border border-white/15 px-2.5 py-2 text-xs text-white"
-          >
+        <p id="ai-key-hint" className="mt-1 text-slate-400">
+          Ключ хранится только в этой вкладке. Он и материалы слайдов уйдут в выбранный сервис.
+        </p>
+      </div>
+
+      {fetchError && <p role="alert">{fetchError}</p>}
+
+      {value.models.length > 0 && (
+        <label className="block">
+          Модель
+          <select value={value.model} onChange={(e) => update({ model: e.target.value })} className={field}>
             {value.models.map((m) => (
-              <option key={m.id} value={m.id} className="bg-[#0B1121]">
+              <option key={m.id} value={m.id}>
                 {m.label}
               </option>
             ))}
           </select>
-        ) : (
-          <div className="rounded-lg border border-dashed border-white/15 px-3 py-2 text-[11px] text-slate-400">
-            Нажмите «Получить модели», чтобы запросить список у провайдера через сервер Studio.
-          </div>
-        )}
-      </div>
-
-      <p className="le-hint">
-        При запуске Studio передаст ключ и выбранные материалы провайдеру. Проверьте адрес сервера.
-      </p>
-      {fetchError && (
-        <div className="p-2.5 rounded-lg bg-rose-500/15 border border-rose-400/40 text-xs text-rose-200 flex items-start gap-2">
-          <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5 text-rose-300" />
-          <span>{fetchError}</span>
-        </div>
+        </label>
       )}
     </div>
   );

@@ -1,5 +1,6 @@
 import { motion } from "framer-motion";
 import type { CurtainConfig, CurtainEffect } from "@annual/shared";
+import { useStageReducedMotion } from "./useStageReducedMotion";
 
 interface StageCurtainProps {
   curtain: CurtainConfig;
@@ -86,6 +87,7 @@ function CurtainLightingLayer({ effect }: { effect: CurtainEffect }) {
 }
 
 export function StageCurtain({ curtain, open, effect }: StageCurtainProps) {
+  const reduced = useStageReducedMotion();
   return (
     <div
       className={`absolute inset-0 z-40 overflow-hidden ${
@@ -96,7 +98,7 @@ export function StageCurtain({ curtain, open, effect }: StageCurtainProps) {
       <motion.div
         initial={false}
         animate={{ x: open ? "-104%" : "0%" }}
-        transition={{ duration: 1.1, ease: [0.65, 0, 0.35, 1] }}
+        transition={{ duration: reduced ? 0 : 1.1, ease: [0.65, 0, 0.35, 1] }}
         className="curtain-panel-left absolute inset-y-0 left-0 w-1/2"
       />
 
@@ -104,7 +106,7 @@ export function StageCurtain({ curtain, open, effect }: StageCurtainProps) {
       <motion.div
         initial={false}
         animate={{ x: open ? "104%" : "0%" }}
-        transition={{ duration: 1.1, ease: [0.65, 0, 0.35, 1] }}
+        transition={{ duration: reduced ? 0 : 1.1, ease: [0.65, 0, 0.35, 1] }}
         className="curtain-panel-right absolute inset-y-0 right-0 w-1/2"
       />
 
@@ -112,7 +114,7 @@ export function StageCurtain({ curtain, open, effect }: StageCurtainProps) {
       <motion.div
         initial={false}
         animate={{ opacity: open ? 0 : 1, scale: open ? 1.04 : 1 }}
-        transition={{ duration: 0.55, ease: "easeOut" }}
+        transition={{ duration: reduced ? 0 : 0.55, ease: "easeOut" }}
         className="absolute inset-0 flex flex-col items-center justify-center text-center px-16"
       >
         <CurtainLightingLayer effect={effect} />

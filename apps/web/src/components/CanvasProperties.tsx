@@ -3,7 +3,7 @@ import { useState } from "react";
 import type { CanvasElement, CanvasElementStyle } from "@annual/shared";
 
 type Props = { element: CanvasElement; update: (patch: Partial<CanvasElement>) => void };
-const field = "w-full min-w-0 rounded bg-slate-800 border border-white/15 px-1.5 py-1 text-xs text-white";
+const field = "ep-input";
 
 export function applyCanvasStyle(el: CanvasElement, style: CanvasElementStyle): Partial<CanvasElement> {
   const box = el.textBox;
@@ -52,22 +52,21 @@ export function CanvasProperties({ element: el, update }: Props) {
       ...(fragment === fragments[0] && { style: { ...el.style, ...patch } })
     });
   };
-  const border = (patch: CanvasElementStyle) => update({ style: { ...el.style, ...patch } });
   const crop = el.crop ?? { left: 0, top: 0, right: 0, bottom: 0 };
   return (
-    <div className="space-y-2 text-[11px] text-slate-300">
-      <details>
-        <summary className="cursor-pointer">Слой и поворот</summary>
-        <div className="grid grid-cols-2 gap-2 mt-2">
-          <label>
-            Имя слоя
+    <div className="ep-stack">
+      <details className="ep-more">
+        <summary>Имя, поворот, отражение</summary>
+        <div className="ep-pair pt-3">
+          <label className="ep-label">
+            Имя элемента
             <textarea rows={1}
               className={field}
               value={el.name ?? ""}
               onChange={(e) => update({ name: e.target.value })}
             />
           </label>
-          <label>
+          <label className="ep-label">
             Поворот, °
             <input
               className={field}
@@ -76,27 +75,24 @@ export function CanvasProperties({ element: el, update }: Props) {
               onChange={(e) => update({ rotation: Number(e.target.value) })}
             />
           </label>
-          <button type="button" onClick={() => border({ backgroundColor: undefined })}>
-            Убрать заливку
-          </button>
           {(["flipH", "flipV"] as const).map((key, i) => (
-            <label key={key}>
+            <label key={key} className="ep-check">
               <input
                 type="checkbox"
                 checked={!!el[key]}
                 onChange={(e) => update({ [key]: e.target.checked })}
-              />{" "}
-              Отразить по {i ? "Y" : "X"}
+              />
+              {i ? "Перевернуть" : "Отразить"}
             </label>
           ))}
         </div>
       </details>
       {(el.type === "image" || el.type === "video") && (
-        <details>
-          <summary className="cursor-pointer">Кадрирование, %</summary>
-          <div className="grid grid-cols-2 gap-2 mt-2">
+        <details className="ep-more">
+          <summary>Обрезка, %</summary>
+          <div className="ep-pair pt-3">
             {(["left", "top", "right", "bottom"] as const).map((key, i) => (
-              <label key={key}>
+              <label key={key} className="ep-label">
                 {["Слева", "Сверху", "Справа", "Снизу"][i]}
                 <input
                   className={field}
@@ -110,18 +106,18 @@ export function CanvasProperties({ element: el, update }: Props) {
                 />
               </label>
             ))}
-            <button type="button" onClick={() => update({ crop: undefined })}>
+            <button type="button" className="ep-btn ep-chip self-end" onClick={() => update({ crop: undefined })}>
               Сбросить
             </button>
           </div>
         </details>
       )}
       {box && st && paragraph && (
-        <details>
-          <summary className="cursor-pointer">Формат фрагмента и абзаца</summary>
+        <details className="ep-more">
+          <summary>Формат части текста</summary>
           <select
             aria-label="Фрагмент текста"
-            className={field + " mt-2"}
+            className={field + " mt-3"}
             value={fragment === fragments[0] ? 0 : selected}
             onChange={(e) => setSelected(Number(e.target.value))}
           >
@@ -132,7 +128,7 @@ export function CanvasProperties({ element: el, update }: Props) {
             ))}
           </select>
           <textarea
-            className={field + " mt-2"}
+            className={field + " mt-3"}
             aria-label="Текст фрагмента"
             value={fragment.text}
             onChange={(e) => {
@@ -150,17 +146,17 @@ export function CanvasProperties({ element: el, update }: Props) {
               update({ textBox, content: plainText(textBox) });
             }}
           />
-          <div className="grid grid-cols-2 gap-2 mt-2">
-            <label>
-              Гарнитура
+          <div className="ep-pair pt-3">
+            <label className="ep-label">
+              Шрифт
               <input
                 className={field}
                 value={st.fontFamily ?? ""}
                 onChange={(e) => changeFragment({ fontFamily: e.target.value })}
               />
             </label>
-            <label>
-              Размер, px
+            <label className="ep-label">
+              Размер
               <input
                 className={field}
                 type="number"
@@ -169,17 +165,17 @@ export function CanvasProperties({ element: el, update }: Props) {
                 onChange={(e) => changeFragment({ fontSize: Number(e.target.value) })}
               />
             </label>
-            <label>
+            <label className="ep-label">
               Цвет
               <input
-                className={field}
+                className="ep-color"
                 type="color"
                 value={st.color?.slice(0, 7) || "#000000"}
                 onChange={(e) => changeFragment({ color: e.target.value })}
               />
             </label>
-            <label>
-              Интервал строк
+            <label className="ep-label">
+              Высота строки
               <input
                 className={field}
                 type="number"
@@ -200,24 +196,24 @@ export function CanvasProperties({ element: el, update }: Props) {
                 }
               />
             </label>
-            <label>
+            <label className="ep-check">
               <input
                 type="checkbox"
                 checked={st.fontWeight === "bold"}
                 onChange={(e) => changeFragment({ fontWeight: e.target.checked ? "bold" : "normal" })}
-              />{" "}
+              />
               Жирный
             </label>
-            <label>
+            <label className="ep-check">
               <input
                 type="checkbox"
                 checked={st.fontStyle === "italic"}
                 onChange={(e) => changeFragment({ fontStyle: e.target.checked ? "italic" : "normal" })}
-              />{" "}
+              />
               Курсив
             </label>
             {["underline", "line-through"].map((key, i) => (
-              <label key={key}>
+              <label key={key} className="ep-check">
                 <input
                   type="checkbox"
                   checked={!!st.decoration?.includes(key)}
@@ -227,16 +223,16 @@ export function CanvasProperties({ element: el, update }: Props) {
                     else values.delete(key);
                     changeFragment({ decoration: [...values].join(" ") });
                   }}
-                />{" "}
+                />
                 {i ? "Зачёркнутый" : "Подчёркнутый"}
               </label>
             ))}
-            <label>
+            <label className="ep-check">
               <input
                 type="checkbox"
                 checked={!box.nowrap}
                 onChange={(e) => update({ textBox: { ...box, nowrap: !e.target.checked } })}
-              />{" "}
+              />
               Перенос строк
             </label>
             <select
@@ -254,20 +250,6 @@ export function CanvasProperties({ element: el, update }: Props) {
           </div>
         </details>
       )}
-      {el.type === "table" && (
-        <select
-          className={field}
-          aria-label="Тип диаграммы"
-          value={el.chartKind ?? ""}
-          onChange={(e) => update({ chartKind: (e.target.value || undefined) as CanvasElement["chartKind"] })}
-        >
-          <option value="">Таблица</option>
-          <option value="bar">Столбцы</option>
-          <option value="line">График</option>
-          <option value="pie">Круговая</option>
-          <option value="donut">Кольцевая</option>
-        </select>
-      )}
     </div>
   );
 }
@@ -280,9 +262,23 @@ export function CanvasCells({ element, update }: Props) {
   const index = Math.max(0, Math.min(selected, rows.length - 1));
   const columns = rows.reduce((n, r) => Math.max(n, r.length), 1);
   return (
-    <div className="space-y-2 text-xs text-slate-300">
-      <label>
-        {element.chartKind ? "Данные диаграммы" : "Ячейки таблицы"}
+    <div className="ep-stack">
+      <label className="ep-label">
+        Вид
+        <select
+          className={field}
+          value={element.chartKind ?? ""}
+          onChange={(e) => update({ chartKind: (e.target.value || undefined) as CanvasElement["chartKind"] })}
+        >
+          <option value="">Таблица</option>
+          <option value="bar">Столбцы</option>
+          <option value="line">График</option>
+          <option value="pie">Круговая</option>
+          <option value="donut">Кольцевая</option>
+        </select>
+      </label>
+      <label className="ep-label">
+        {element.chartKind ? "Строка данных" : "Строка таблицы"}
         <select value={index} className={field} onChange={(e) => setSelected(Number(e.target.value))}>
           {rows.map((r, i) => (
             <option key={i} value={i}>
@@ -293,9 +289,9 @@ export function CanvasCells({ element, update }: Props) {
           ))}
         </select>
       </label>
-      <div className="grid gap-1 max-h-56 overflow-y-auto">
+      <div className="ep-stack">
         {rows[index]?.map((cell, j) => (
-          <label className="flex items-center gap-2" key={j}>
+          <label className="ep-row" key={j}>
             {j + 1}
             <textarea
               rows={2}
@@ -312,18 +308,18 @@ export function CanvasCells({ element, update }: Props) {
           </label>
         ))}
       </div>
-      <div className="flex flex-wrap gap-3">
+      <div className="ep-wrap">
         <button
-          type="button"
+          type="button" className="ep-btn ep-chip"
           onClick={() => {
             update({ rows: [...rows, Array(columns).fill("")] });
             setSelected(rows.length);
           }}
         >
-          + Строка
+          Добавить строку
         </button>
         <button
-          type="button"
+          type="button" className="ep-btn ep-chip"
           onClick={() =>
             update({
               rows: rows.map((r) => [...r, ""]),
@@ -334,16 +330,16 @@ export function CanvasCells({ element, update }: Props) {
             })
           }
         >
-          + Столбец
+          Добавить столбец
         </button>
-        {columns > 1 && !element.chartKind && <button type="button" onClick={() => update({
+        {columns > 1 && !element.chartKind && <button type="button" className="ep-btn ep-chip" onClick={() => update({
           rows: rows.map(row => row.slice(0, columns - 1)),
           columnWidths: element.columnWidths?.slice(0, columns - 1),
           cellStyles: element.cellStyles?.map(row => row.slice(0, columns - 1))
         })}>Удалить последний столбец</button>}
         {rows.length > 1 && (
           <button
-            type="button"
+            type="button" className="ep-btn ep-chip"
             onClick={() => {
               update({
                 rows: rows.filter((_, i) => i !== index),
