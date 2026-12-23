@@ -111,6 +111,15 @@ def check_session(browser, base, entry, studio, director, stage, deck, password)
     expect(stage.locator('.show-slide')).to_contain_text('Typed after the session ended')
     print('PASS: an ended session keeps the editor and the console under the sign-in dialog', flush=True)
 
+    # A sign-out in another tab makes the server close the sockets; the author must come back online.
+    presence = studio.locator('.studio-presence')
+    expect(presence).to_have_text('@owner')
+    assert studio.request.post(base + '/api/auth/logout', data={}).ok
+    expect(presence).to_contain_text('Подключение')
+    studio.evaluate("dispatchEvent(new Event('focus'))")
+    sign_in(studio, password)
+    expect(presence).to_have_text('@owner')
+
     # Somebody else signs in on the same computer.
     invited = studio.request.post(base + '/api/admin/users', data={'login': 'guest', 'displayName': 'Гость', 'role': 'member'})
     assert invited.ok, invited.text()

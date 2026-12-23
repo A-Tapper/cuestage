@@ -167,7 +167,8 @@ textarea[rows="1"] {
 [data-title-style~="fontStyle"] :is(h2,blockquote) {font-style:var(--title-fontStyle)!important}
 [data-title-style~="textDecoration"] :is(h2,blockquote) {text-decoration:var(--title-textDecoration)!important}
 [data-title-style~="color"] :is(h2,blockquote,h2 .ho-word) {color:var(--title-color)!important}
-.stage-surface-root :is(h2,h3,p,blockquote,.st-pill):empty {display:none}
+/* Not the text being edited: hiding it would take the caret away and end the edit. */
+.stage-surface-root :is(h2,h3,p,blockquote,.st-pill):empty:not([data-le-edit=on]) {display:none}
 .stage-surface-root .truncate {white-space:pre}
 .stage-surface-root {
   white-space: pre-line;

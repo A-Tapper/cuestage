@@ -528,6 +528,10 @@ export function DeckStudioView() {
   // Any way out of the deck inside the app, the browser Back button included.
   const leaving = useBlocker(({ currentLocation, nextLocation }) =>
     hasUnsavedChanges && !deckError && currentLocation.pathname !== nextLocation.pathname);
+  // Once everything is saved, by the dialog's button or by autosave behind it, there is nothing left to ask.
+  useEffect(() => {
+    if (leaving.state === "blocked" && !hasUnsavedChanges) leaving.proceed();
+  }, [leaving, hasUnsavedChanges]);
   // Warn before closing tab with unsaved changes
   useEffect(() => {
     if (!deckId || !hasUnsavedChanges) return;
@@ -1620,9 +1624,7 @@ export function DeckStudioView() {
       {leaving.state === "blocked" && <EditorDialog title="Сохранить изменения?" busy={saving} close={leaving.reset}
         footer={<>
           <button className="le-button" disabled={saving} onClick={leaving.proceed}>Выйти без сохранения</button>
-          <button className="le-button le-play" disabled={saving} onClick={async()=>{
-            if(await saveStudioChanges())leaving.proceed();
-          }}>Сохранить и выйти</button>
+          <button className="le-button le-play" disabled={saving} onClick={() => void saveStudioChanges()}>Сохранить и выйти</button>
         </>}>
         <p>В презентации «{draft.title}» есть несохранённые изменения.</p>
         {sync.error && <p role="alert">{sync.error}</p>}

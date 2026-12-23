@@ -81,6 +81,36 @@ def check_preview_text(page, base):
     expect(page.locator('#ep-hero-headline')).to_have_value('Новый заголовок')
     page.get_by_role('button', name='Повторить (Ctrl+Shift+Z)', exact=True).click()
     expect(page.locator('#ep-hero-headline')).to_have_value('Третий')
+    # An emptied text stays open for the next letters, and stays empty when nothing is typed.
+    texts = dict(hero('Заголовок'), lead='Вывод')
+    texts['badge'] = 'Метка'
+    metrics = [dict(value='125', label='Клиенты')]
+    for layout, data, text, read in [
+        ('hero', texts, 'Заголовок', lambda d: d['headline']), ('hero', texts, 'Метка', lambda d: d['badge']),
+        ('hero', texts, 'Вывод', lambda d: d['lead']),
+        ('kpi', dict(headline='Рост', metrics=metrics), '125', lambda d: d['metrics'][0]['value'])]:
+        deck = new_deck(page, base, layout, data)
+        page.goto(base + '/studio/' + deck)
+        edit_on_slide(page, text)
+        page.keyboard.press('ControlOrMeta+a')
+        page.keyboard.press('Backspace')
+        page.keyboard.type('77')
+        expect(page.locator(EDITOR)).to_have_text('77')
+        for _ in text:
+            page.keyboard.press('Backspace')
+        page.keyboard.type('Да')
+        page.keyboard.press('Enter')
+        expect(page.locator(EDITOR)).to_have_count(0)
+        saved(page)
+        assert read(stored(page, base, deck)) == 'Да', (layout, text, stored(page, base, deck))
+    deck = new_deck(page, base, 'hero', texts)
+    page.goto(base + '/studio/' + deck)
+    edit_on_slide(page, 'Вывод')
+    page.keyboard.press('ControlOrMeta+a')
+    page.keyboard.press('Backspace')
+    page.keyboard.press('Enter')
+    saved(page)
+    assert stored(page, base, deck)['lead'] == ''
     print('PASS: text typed on the preview is saved, guarded and reversible', flush=True)
 
 
@@ -123,6 +153,26 @@ def check_late_upload(page, base):
             break
         page.wait_for_timeout(100)
     assert [item['url'] for item in items] == [url, ''], items
+    # The file follows its picture when others are removed, and is dropped together with it.
+    page.unroute('**/api/uploads')
+    urls = [page.request.post(base + '/api/uploads', multipart={'file': dict(picture, name=f'{i}.png')}).json()['url']
+            for i in range(3)]
+    for removed, left in [(1, ['B', 'C']), (2, ['A', 'C'])]:
+        deck = new_deck(page, base, 'gallery', dict(headline='Кадры', items=[
+            dict(url=url, tag=tag, caption='', fit='contain') for url, tag in zip(urls, 'ABC')]))
+        page.goto(base + '/studio/' + deck)
+        page.route('**/api/uploads', lambda route: held.append(route))
+        with page.expect_request('**/api/uploads'):
+            page.locator('.cs-properties input[type=file]').nth(1).set_input_files(dict(picture, name='late.png'))
+        checks.click(page, f'Удалить картинку {removed}')
+        with page.expect_response('**/api/uploads') as upload:
+            held.pop().continue_()
+        late = upload.value.json()['url']
+        page.wait_for_timeout(300)
+        saved(page)
+        expected = [(tag, late if tag == 'B' else urls['ABC'.index(tag)]) for tag in left]
+        assert [(item['tag'], item['url']) for item in stored(page, base, deck)['items']] == expected
+        page.unroute('**/api/uploads')
     print('PASS: an upload finishing after another edit keeps both', flush=True)
 
 

@@ -138,6 +138,12 @@ function ScreenElementToggle({
 }
 
 /** Open from the start when it holds something, then only the user opens or closes it. */
+/** Where a picture is now: others may be removed or moved while its new file uploads. -1 when it is gone. */
+function currentIndex<T>(items: T[], idx: number, address: (item: T) => string | undefined, was: string | undefined) {
+  if (items[idx] && address(items[idx]) === was) return idx;
+  return was ? items.findIndex(item => address(item) === was) : -1;
+}
+
 function FilledDetails({filled, title, children}: {filled: boolean; title: string; children: ReactNode}) {
   const [open] = useState(filled);
   return <details className="ep-more" open={open}><summary>{title}</summary>{children}</details>;
@@ -573,10 +579,12 @@ export function SlideEditorPanel({
                             onChangeSlide((s) => {
                               if (s.layout !== "bento") return s;
                               const items = [...s.data.items];
-                              items[idx] = {
-                                ...items[idx],
+                              const at = currentIndex(items, idx, it => it.imageUrl, item.imageUrl);
+                              if (at < 0) return s;
+                              items[at] = {
+                                ...items[at],
                                 imageUrl: url,
-                                imageFit: url ? (items[idx].imageFit ?? "contain") : undefined
+                                imageFit: url ? (items[at].imageFit ?? "contain") : undefined
                               };
                               return { ...s, data: { ...s.data, items } };
                             });
@@ -2564,7 +2572,9 @@ export function SlideEditorPanel({
                         onChangeSlide((s) => {
                           if (s.layout !== "gallery") return s;
                           const items = [...s.data.items];
-                          items[idx] = { ...items[idx], url: url || "" };
+                          const at = currentIndex(items, idx, it => it.url, item.url);
+                          if (at < 0) return s;
+                          items[at] = { ...items[at], url: url || "" };
                           return { ...s, data: { ...s.data, items } };
                         })
                       }

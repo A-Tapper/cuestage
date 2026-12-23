@@ -1238,7 +1238,7 @@ button.le-outline-empty {min-height:var(--ui-h-sm); color:#5435c6}
 
 /* Text edited on the slide itself */
 .le-studio-preview [data-le-edit] {cursor:text; outline:3px solid #7c5cffa6; outline-offset:6px; border-radius:6px}
-.le-studio-preview [data-le-edit=on] {outline-color:#7c5cff; background:#7c5cff14; user-select:text; -webkit-user-select:text; overflow:visible; text-overflow:clip}
+.le-studio-preview [data-le-edit=on] {min-width:.5em; min-height:1em; outline-color:#7c5cff; background:#7c5cff14; user-select:text; -webkit-user-select:text; overflow:visible; text-overflow:clip}
 
 /* === CueStage UI system: the Studio shell (DESIGN.md) ===
    Rules above set sizes screen by screen. This block is the one place that decides them:
