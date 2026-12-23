@@ -14,6 +14,9 @@ let upstreamChatHits = 0;
 let sawVisionPayload = false;
 let improveReply;
 let generateReply;
+/** Answers one batch of an AI import: the reply JSON or an HTTP error status. */
+let importBatch;
+let lastVisionUrls = [];
 let forbiddenHits = 0;
 let forbiddenPort = 0;
 const seenChatModels = [];
@@ -81,7 +84,7 @@ function startMockRouter() {
 
       const chunks = [];
       req.on("data", (c) => chunks.push(c));
-      req.on("end", () => {
+      req.on("end", async () => {
         const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
         assert.equal(
           "reasoning_effort" in body,
@@ -102,9 +105,18 @@ function startMockRouter() {
         ) {
           sawVisionPayload = true;
         }
+        lastVisionUrls = Array.isArray(rawUserContent) ? rawUserContent.flatMap((p) => p?.image_url?.url ?? []) : [];
 
         let replyJson;
-        if (improveReply && userText.includes("Текущий слайд")) {
+        const batch = importBatch && userText.match(/пакет (\d+)\.\.(\d+)/);
+        if (batch) {
+          replyJson = await importBatch(Number(batch[1]), Number(batch[2]));
+          if (typeof replyJson === "number") {
+            res.writeHead(replyJson);
+            res.end();
+            return;
+          }
+        } else if (improveReply && userText.includes("Текущий слайд")) {
           replyJson = improveReply;
         } else if (generateReply && sysText.includes("создай от 1 до 6")) {
           replyJson = generateReply;
@@ -452,6 +464,25 @@ const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "annual-ai-test-"));
 const dbPath = path.join(tmpDir, "test.sqlite");
 const uploadsDir = path.join(tmpDir, "uploads");
 
+// Two pages over the vision size limit; the small copy of the second one fails. Works without Poppler.
+const fakeBin = path.join(tmpDir, "bin");
+fs.mkdirSync(fakeBin);
+fs.writeFileSync(path.join(fakeBin, "page.png"), Buffer.alloc(2_000_000));
+fs.writeFileSync(path.join(fakeBin, "pdftoppm"), `#!/bin/sh
+for out; do :; done
+case " $* " in
+  *" -v "*) exit 0 ;;
+  *" -f 301 "*) exit 99 ;;
+  *" -jpeg "*" -f 1 "*) printf small > "$out.jpg" ;;
+  *" -jpeg "*) exit 1 ;;
+  *)
+    if [ -e "${fakeBin}/slow" ]; then touch "${fakeBin}/started"; exec sleep 20; fi
+    cp "${fakeBin}/page.png" "$out-1.png"
+    cp "${fakeBin}/page.png" "$out-2.png" ;;
+esac
+`, { mode: 0o755 });
+process.env.PATH = fakeBin + path.delimiter + process.env.PATH;
+
 let mock;
 let forbidden;
 let appSrv;
@@ -784,6 +815,95 @@ try {
   );
   assert.ok(gifSlide, "Grouped GIF must be preserved in media slide");
   assert.ok(vidSlide, "Embedded MP4 video must be preserved in sandbox video slide");
+
+  // 9d. AI fails partway, or the deck is over the AI limit: every source slide stays, in order
+  const batchReply = (from, to) => ({
+    slides: Array.from({ length: to - from + 1 }, (_, i) => ({
+      sourceIndices: [from + i], layout: "anchor", data: { bigValue: "1", headline: `ИИ ${from + i}` }
+    }))
+  });
+  const importWithAi = (filename, bytes, signal) => {
+    const body = new FormData();
+    const fields = { generateExact: "false", aiProvider: "llm-router", aiBaseUrl: mockBaseUrl,
+      aiModel: "codex/gpt-6.2-sol", aiApiKey: VALID_KEY };
+    for (const [key, value] of Object.entries(fields)) body.append(key, value);
+    body.append("file", new Blob([bytes]), filename);
+    return fetch(`${apiBase}/api/studio/import-pptx/preview`, {
+      method: "POST", headers: { "x-user-login": "verify_user" }, body, signal
+    });
+  };
+  const deckOf = (count) => makeCustomPptx(Array.from({ length: count }, (_, i) => `Исходный ${i}`));
+  for (const [count, done, secondBatch, reason] of [
+    [30, 12, () => 429, /429|лимит/i],
+    [30, 12, () => ({ answer: "x" }), /Не удалось разобрать ответ ИИ/],
+    [30, 12, () => ({ slides: [] }), /Не удалось разобрать ответ ИИ/],
+    [45, 40, batchReply, /^ИИ обработал/]
+  ]) {
+    importBatch = (from, to) => (from === 12 ? secondBatch(from, to) : batchReply(from, to));
+    const res = await importWithAi("long.pptx", await deckOf(count));
+    const json = await res.json();
+    assert.equal(res.status, 200, json.error);
+    assert.deepEqual(json.slides.map((s) => s.index), Array.from({ length: count }, (_, i) => i));
+    assert.deepEqual(json.slides.map((s) => s.sourceIndices), json.slides.map((s) => [s.index]));
+    assert.equal(json.slides[done - 1].transformSlide.data.headline, `ИИ ${done - 1}`);
+    assert.match(json.slides[done].sourceTitle, new RegExp(`Исходный ${done}`));
+    assert.equal(json.aiApplied, true);
+    assert.ok(json.aiWarning.startsWith(`ИИ обработал слайдов: ${done} из ${count}. Остальные разобраны без него.`), json.aiWarning);
+    assert.match(json.aiWarning, reason);
+  }
+  importBatch = () => 429;
+  const noAi = await (await importWithAi("long.pptx", await deckOf(3))).json();
+  assert.equal(noAi.aiApplied, false);
+  assert.equal(noAi.slides.length, 3);
+  assert.match(noAi.aiWarning, /^ИИ не применён/);
+
+  // 9e. A client that leaves stops the AI batches, and its files go away
+  const waitFor = async (what, test) => {
+    for (let i = 0; !test(); i++) {
+      assert.ok(i < 100, what);
+      await new Promise((r) => setTimeout(r, 50));
+    }
+  };
+  const uploads = () => fs.readdirSync(uploadsDir);
+  const uploadsBefore = uploads();
+  let release;
+  const held = new Promise((r) => { release = r; });
+  importBatch = async (from, to) => { await held; return batchReply(from, to); };
+  const hitsBeforeAbort = upstreamChatHits;
+  const leaving = new AbortController();
+  const abandoned = importWithAi("leave.pptx", await makeCustomPptx(Array(30).fill("Слайд"), { withGroupedGifOnSlide0: true }), leaving.signal);
+  await waitFor("the first batch must start", () => upstreamChatHits > hitsBeforeAbort);
+  assert.ok(uploads().length > uploadsBefore.length);
+  leaving.abort();
+  await assert.rejects(abandoned, { name: "AbortError" });
+  await new Promise((r) => setTimeout(r, 200));
+  release();
+  await waitFor("files of an abandoned import must go", () => uploads().length === uploadsBefore.length);
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(upstreamChatHits, hitsBeforeAbort + 1, "No batches after the client left");
+
+  // 9f. PDF: big pages reach AI as small JPEGs, and an abandoned render frees the queue
+  importBatch = batchReply;
+  const pdfImport = await importWithAi("photo.pdf", "%PDF-1.4");
+  const pdfJson = await pdfImport.json();
+  assert.equal(pdfImport.status, 200, pdfJson.error);
+  assert.equal(pdfJson.slides.length, 2);
+  assert.deepEqual(lastVisionUrls, [`data:image/jpeg;base64,${Buffer.from("small").toString("base64")}`]);
+  assert.equal(pdfJson.aiWarning, "Слайдов, картинки которых ИИ не видел: 1. Проверьте их вручную.");
+  const slow = path.join(fakeBin, "slow");
+  const started = path.join(fakeBin, "started");
+  fs.writeFileSync(slow, "");
+  const leavingPdf = new AbortController();
+  const abandonedPdf = importWithAi("slow.pdf", "%PDF-1.4", leavingPdf.signal);
+  await waitFor("the slow render must start", () => fs.existsSync(started));
+  fs.rmSync(slow);
+  const queuedAt = Date.now();
+  const queued = importWithAi("next.pdf", "%PDF-1.4");
+  leavingPdf.abort();
+  await assert.rejects(abandonedPdf, { name: "AbortError" });
+  assert.equal((await queued).status, 200);
+  assert.ok(Date.now() - queuedAt < 5000, "The next import must not wait for an abandoned one");
+  importBatch = undefined;
 
   // 10. Dynamic Design Packs, Semantic Layouts, Originals & Live Team Presets in AI Prompts
   const defaultImportSysPrompt = seenSystemPrompts[2] || "";

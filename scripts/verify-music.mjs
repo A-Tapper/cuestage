@@ -52,7 +52,12 @@ for (const teamMode of [false, true]) {
     await api("/api/uploads", "POST", form(audio.subarray(0, 100)), owner, 400);
     await api("/api/uploads", "POST", { mimeType: "audio/mpeg", dataBase64: Buffer.from("garbage").toString("base64") }, owner, 400);
     if (teamMode) await api("/api/uploads", "POST", form(Buffer.alloc(20 * 1024 * 1024 + 1)), owner, 400);
+    await api("/api/uploads", "POST", form(randomBytes(5000)), owner, 400);
     assert.deepEqual(fs.readdirSync(uploadsDir), []);
+    // An interrupted download still plays: the last frame may be cut, trailing tags may be unknown.
+    const song = Buffer.concat(Array(10).fill(frame));
+    await api("/api/uploads", "POST", form(song.subarray(0, -200)));
+    await api("/api/uploads", "POST", form(Buffer.concat([song, Buffer.from("LYRICSBEGIN...LYRICS200")])));
     const file = await (await api("/api/uploads", "POST", form(audio))).json();
     assert.equal(file.mimeType, "audio/mpeg");
     assert.equal(file.size, audio.length);

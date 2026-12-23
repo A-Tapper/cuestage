@@ -112,6 +112,16 @@ try {
   assert.ok(!deckJsonStr.includes("/uploads/"), "deck.json inside package must rewrite /uploads/ to media/");
   assert.equal(Object.keys(zip.files).filter((k) => k.startsWith("media/") && !zip.files[k].dir).length, 2);
 
+  // A package that import would refuse is not exported. The sparse file takes no disk space.
+  const videoPath = path.join(uploadsDir, path.basename(vidUp.json.url));
+  const videoSize = fs.statSync(videoPath).size;
+  fs.truncateSync(videoPath, 201 * 1024 * 1024);
+  const tooBig = await fetch(`${base}/api/studio/decks/${deckId}/package`, { headers: { cookie } });
+  if (tooBig.status === 200) await tooBig.body.cancel();
+  assert.equal(tooBig.status, 413);
+  assert.match((await tooBig.json()).error, /больше 200 МБ/);
+  fs.truncateSync(videoPath, videoSize);
+
   // 4. Import package as new deck -> restores both files with fresh UUIDs + ACL
   const formNew = new FormData();
   formNew.append("file", new Blob([zipBuf], { type: "application/zip" }), "demo.cuestage.zip");
