@@ -32,7 +32,7 @@
 .show-page[data-idle=true] {cursor:none}
 .show-window {width:min(100vw,177.77778dvh); position:relative}
 .show-toolbar,.show-alert,.show-timer {position:fixed; z-index:55; display:flex; align-items:center; gap:6px; font-variant-numeric:tabular-nums; background:#191625f5; color:#fff; box-shadow:0 6px 24px #0a052733; padding:6px; border:1px solid #ffffff26; border-radius:16px; font-size:14px}
-.show-toolbar {bottom:max(18px,env(safe-area-inset-bottom)); transition:opacity .18s; flex-wrap:wrap; justify-content:center; max-width:96%; pointer-events:auto}
+.show-toolbar {bottom:max(14px,env(safe-area-inset-bottom)); transition:opacity .18s; flex-wrap:wrap; justify-content:center; max-width:96%; pointer-events:auto}
 .show-toolbar:hover {opacity:1}
 .show-page[data-idle=true] .show-toolbar:not(:focus-within) {opacity:0; pointer-events:none}
 .show-toolbar button,.show-alert button {display:inline-flex; align-items:center; gap:8px; min-height:var(--ui-h); padding:0 13px; border-radius:var(--ui-r); cursor:pointer}

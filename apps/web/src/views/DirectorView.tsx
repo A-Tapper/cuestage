@@ -258,7 +258,7 @@ export function DirectorView() {
           <div className="dc-row dc-caption">
             <strong>{blackout ? "Чёрный экран" : intro?"Заставка":interactive.qaScreenOpen?"Вопросы из зала":live?"На экране":"Предпросмотр"}</strong>
             {/* Occasional actions grow to the left; the tools at the right edge never move. */}
-            {intro ? <button className="dc-btn" title="Настроить заставку" onClick={()=>setTab("settings")}><Settings2/>Настроить</button>
+            {intro ? <button className="dc-btn" aria-label="Настроить заставку" title="Настроить заставку" onClick={()=>setTab("settings")}><Settings2/>Настроить</button>
               : interactive.featuredQaId && <button className="dc-btn" title="Убрать вопрос"
                 onClick={()=>getSocket()?.emit("qa:feature",{questionId:null})}><X/>Убрать вопрос</button>}
             {slideHasVideo && <div className="dc-stage-tools" role="toolbar" aria-label="Видео на слайде">
