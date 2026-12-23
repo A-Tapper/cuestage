@@ -298,6 +298,37 @@ async function run() {
     assert.equal(snapAfterReset.interactive.quizzes["activity-q1"]?.phase, "revealed");
     assert.equal(snapAfterReset.interactive.leaderboardsByGroup?.[bigGroupId]?.leaderboard.length, 2);
     console.log("PASS: multiple separate quizzes & selective quiz:resetGroup isolated cleanly");
+
+    // Use Case 3: the shared top stays at ten, and a player below it still gets their own place
+    const pOpenTop = onceSnapshot(stage.socket, (s) => s.interactive.quizzes["activity-q3"]?.phase === "open");
+    dir.socket.emit("quiz:setPhase", { quizId: "activity-q3", phase: "open" });
+    await pOpenTop;
+    let last;
+    for (let i = 1; i <= 12; i++) {
+      last = await connectRole(baseUrl, { role: "audience", deckId, audienceId: `p-${i}`, name: `Игрок ${i}` });
+      socketsToClose.push(last.socket);
+      await emitWithAck(last.socket, "quiz:answer", { quizId: "activity-q3", optionIndex: 0 });
+    }
+    const nextRanks = (matches) => new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("Timed out waiting for own rank")), 4000);
+      last.socket.on("audience:choices", function check({ quizRanks }) {
+        if (!matches(quizRanks)) return;
+        clearTimeout(timer);
+        last.socket.off("audience:choices", check);
+        resolve(quizRanks);
+      });
+    });
+    const ranked = nextRanks((ranks) => ranks?.[techGroupId]);
+    const pTop = onceSnapshot(stage.socket, (s) => s.interactive.quizzes["activity-q3"]?.phase === "revealed");
+    dir.socket.emit("quiz:setPhase", { quizId: "activity-q3", phase: "revealed" });
+    const { score } = server.db.db.prepare("SELECT points AS score FROM quiz_answers WHERE audience_id = 'p-12'").get();
+    assert.ok(score > 0);
+    assert.deepEqual((await ranked)[techGroupId], { rank: 12, score });
+    assert.equal((await pTop).interactive.leaderboardsByGroup[techGroupId].leaderboard.length, 10);
+    const forgotten = nextRanks((ranks) => !ranks?.[techGroupId]);
+    dir.socket.emit("quiz:resetGroup", { groupId: techGroupId });
+    await forgotten;
+    console.log("PASS: a player outside the top ten receives their own rank and score");
   } finally {
     for (const s of socketsToClose) {
       s.disconnect();

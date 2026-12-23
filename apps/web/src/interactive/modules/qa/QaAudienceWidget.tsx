@@ -19,7 +19,6 @@ interface Props {
 
 export function QaAudienceWidget({ questions, page = 0, total = 0, products, currentProductId, draft, onDraft }: Props) {
   const audienceId = usePresentationStore(s => s.audienceId);
-  const participantId = usePresentationStore(s => s.participantId);
   const myVotes = usePresentationStore(s => s.choices?.qaVotes);
   const audienceName = usePresentationStore(s => s.audienceName);
   const {text, topic} = draft;
@@ -66,7 +65,7 @@ export function QaAudienceWidget({ questions, page = 0, total = 0, products, cur
     {upvote.error && <div role="alert" className="aud-error">{upvote.error}</div>}
     {visible.map(q => {
       const product = products.find(p => p.id === q.productId);
-      const voted = q.upvotedBy?.includes(participantId) ?? myVotes?.includes(q.id);
+      const voted = myVotes?.includes(q.id);
       return <article key={q.id} className="aud-card aud-flex">
         <div>
           <small>{[q.author, product?.name, q.featured && "На экране", q.answered && "Есть ответ"].filter(Boolean).join(" · ")}</small>

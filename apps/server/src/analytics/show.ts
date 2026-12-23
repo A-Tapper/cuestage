@@ -1,6 +1,7 @@
 import { createHmac, randomUUID } from 'node:crypto';
 import type { BroadcastRoom } from '../state/broadcastManager.js';
 import type { AppDatabase } from '../db/database.js';
+import { mergeWords } from '../interactive/plugins/poll.plugin.js';
 
 type Screen = ReturnType<BroadcastRoom['store']['getSnapshot']>;
 type SlideStat = { id:string; number:number; ms:number; visits:number; peak:number; actions:number };
@@ -42,8 +43,10 @@ function save(room:BroadcastRoom,t:Tracker,force=false) {
   const now=Date.now(), a=t.active;
   if(!a || (!force && now-t.written<1000)) return;
   advance(t,now);
-  t.db.setKv(liveKey(room.deckId),{...a,broadcast:room.startedAt,seen:[...a.seen],engaged:[...a.engaged]});
   t.written=now;
+  // Statistics must not interrupt the show: the next save repeats everything.
+  try { t.db.setKv(liveKey(room.deckId),{...a,broadcast:room.startedAt,seen:[...a.seen],engaged:[...a.engaged]}); }
+  catch(error) { console.error('Show report was not saved',error); }
 }
 export function flushReport(room:BroadcastRoom|null) {
   if(!room) return;
@@ -129,17 +132,17 @@ export function recordAction(room:BroadcastRoom,id:string,code:string) {
 function pollResults(t:Tracker,room:BroadcastRoom,start:number,end:number) {
   const votes=t.db.db.prepare(`SELECT option_index AS value,COUNT(*) AS n,MAX(is_winner) AS winner
     FROM poll_votes WHERE poll_id=? AND updated_at BETWEEN ? AND ? GROUP BY option_index`);
-  const words=t.db.db.prepare(`SELECT word, COUNT(*) AS n FROM poll_words WHERE poll_id=?
-    AND created_at BETWEEN ? AND ? GROUP BY LOWER(word) ORDER BY n DESC`);
+  const words=t.db.db.prepare(`SELECT word, COUNT(*) AS count FROM poll_words WHERE poll_id=?
+    AND created_at BETWEEN ? AND ? GROUP BY word ORDER BY count DESC, word`);
   return (room.interactive.poll?.getExportData()??[]).flatMap(p=>{
     const key=`${room.deckId}::${p.id}`;
     const rows=votes.all(key,start,end) as {value:number;n:number;winner:number}[];
     const labels:string[]=[];
     let total=rows.reduce((sum,r)=>sum+r.n,0);
     if(p.pollMode==='wordcloud') {
-      const entries=words.all(key,start,end) as {word:string;n:number}[];
-      total=entries.reduce((sum,r)=>sum+r.n,0);
-      labels.push(...entries.slice(0,40).map(r=>`${r.word}: ${r.n}`));
+      const entries=mergeWords(words.all(key,start,end) as {word:string;count:number}[]);
+      total=entries.reduce((sum,r)=>sum+r.count,0);
+      labels.push(...entries.map(r=>`${r.word}: ${r.count}`));
     } else if(p.pollMode==='guess'||p.pollMode==='wheel') {
       if(p.targetNumber!==undefined) labels.push(`Загадано: ${p.targetNumber}`);
       if(p.winnerName && rows.some(r=>r.winner)) labels.push(p.winnerGuess!==undefined?`Ответ победителя: ${p.winnerGuess}`:'Победитель выбран');

@@ -4,6 +4,7 @@ import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { promisify } from "node:util";
 import JSZip from "jszip";
 import { io } from "socket.io-client";
@@ -16,6 +17,16 @@ const uploadsDir = path.join(tmpDir, "uploads");
 const bootstrapToken = randomBytes(32).toString("base64url");
 const PNG_1X1_B64 =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+
+const nextSnapshot = (socket, matches) => new Promise((resolve, reject) => {
+  const timer = setTimeout(() => reject(new Error("Timed out waiting for a snapshot")), 5000);
+  socket.on("session:snapshot", function check(snapshot) {
+    if (!matches(snapshot)) return;
+    clearTimeout(timer);
+    socket.off("session:snapshot", check);
+    resolve(snapshot);
+  });
+});
 
 let srv;
 const sockets = [];
@@ -448,10 +459,11 @@ try {
   const room = srv.broadcastManager.getRoomIfLoaded(deckId);
   const pollId = pollRes.json.poll.id;
   assert.equal(room.interactive.poll.setPhase(pollId, "open").ok, true);
-  const openViewer = async (audienceId) => {
+  const openViewer = async (audienceId, wait = true, fields = {}) => {
     const socket = io(base, { transports: ["websocket"], forceNew: true, reconnection: false,
-      auth: { role: "audience", deckId, audienceId, name: "Зритель" } });
+      auth: { role: "audience", deckId, audienceId, name: "Зритель", ...fields } });
     sockets.push(socket);
+    if (!wait) return socket;
     await new Promise((resolve, reject) => { socket.once("connect", resolve); socket.once("connect_error", reject); });
     return socket;
   };
@@ -487,6 +499,110 @@ try {
   assert.equal((await ask(secondViewer, "Вопрос 501")).ok, false);
   room.interactive.qa.setAnswered(questionId, true);
   assert.equal((await ask(secondViewer, "Вопрос после ответа")).ok, true);
+
+  // 12. Oversized or unknown fields from a viewer are neither stored nor broadcast
+  const qa = room.interactive.qa;
+  const asked = text => qa.getQuestions().list.find(q => q.text === text);
+  const snapshotSize = () => JSON.stringify(room.store.getSnapshot()).length;
+  const productId = "prod-test";
+  qa.syncProducts([{ id: productId }]);
+  for (const q of qa.getQuestions().list.slice(0, 5)) qa.setAnswered(q.id, true);
+  const third = await openViewer("viewer-3");
+  const sizeBefore = snapshotSize();
+  const topic = (text, id) => third.timeout(3000).emitWithAck("qa:submit", { productId: id, text });
+  assert.equal((await topic("Длинная тема", "x".repeat(10_000))).ok, true);
+  assert.equal((await topic("Известная тема", productId)).ok, true);
+  assert.equal(asked("Длинная тема").productId, null);
+  assert.equal(asked("Известная тема").productId, productId);
+  assert.equal(srv.db.db.prepare("SELECT MAX(length(product_id)) AS n FROM qa_questions").get().n, productId.length);
+  // A row saved by an older version stays in the database but never reaches a snapshot.
+  srv.db.db.prepare("UPDATE qa_questions SET product_id = ? WHERE id = ?").run("x".repeat(1_000_000), asked("Длинная тема").id);
+  assert.equal(asked("Длинная тема").productId, null);
+  assert.ok(snapshotSize() - sizeBefore < 2000);
+  const oversized = new Promise(resolve => third.once("disconnect", resolve));
+  third.emit("qa:submit", { productId: "x".repeat(100_000), text: "Слишком большой пакет" });
+  await oversized;
+  assert.equal(asked("Слишком большой пакет"), undefined);
+  assert.equal(viewer.connected && secondViewer.connected, true);
+  const projector = io(base, { transports: ["websocket"], forceNew: true, reconnection: false,
+    extraHeaders: { cookie: memberCookie }, auth: { role: "stage", deckId } });
+  sockets.push(projector);
+  await nextSnapshot(projector, () => true);
+  const played = nextSnapshot(projector, s => s.videoPlayback);
+  projector.emit("stage:videoCommand", { slideId: "x".repeat(10_000), action: "play" });
+  projector.emit("stage:videoCommand", { slideId: firstSlideId, action: "play" });
+  assert.equal((await played).videoPlayback.slideId, firstSlideId);
+
+  // 13. A flooding viewer is cut off while the others keep getting quick answers
+  await sleep(1100);
+  const flooder = await openViewer("viewer-flood");
+  const { id: votedId } = qa.getQuestions().list.find(q => !q.answered);
+  let handled = 0;
+  for (let i = 0; i < 70; i++) flooder.emit("qa:upvote", { questionId: votedId }, () => { handled++; });
+  await sleep(1100);
+  // The burst can cross a one-second boundary only if this machine stalls.
+  assert.ok(handled >= 50 && handled < 70, `Burst handled ${handled} packets`);
+  assert.equal(flooder.connected, true);
+  const cutOff = new Promise(resolve => flooder.once("disconnect", resolve));
+  for (let i = 0; i < 20_000; i++) flooder.emit("qa:upvote", { questionId: votedId }, () => { handled++; });
+  const asking = performance.now();
+  assert.equal((await secondViewer.timeout(3000).emitWithAck("qa:upvote", { questionId: votedId })).ok, true);
+  assert.ok(performance.now() - asking < 1000);
+  await cutOff;
+  assert.ok(handled < 200, `Flood handled ${handled} packets`);
+
+  // 14. A failed database write at the quiz deadline, or a broken snapshot, does not stop the server
+  const quizId = q1.json.quiz.id;
+  room.views.config.quizzes[quizId].durationSec = 1;
+  assert.equal(room.interactive.quiz.setPhase(quizId, "open").ok, true);
+  const { setKv } = srv.db;
+  const { getSnapshot } = room.store;
+  console.error = () => {};
+  try {
+    // The same failure a full disk gives: every state write throws.
+    srv.db.setKv = () => { throw new Error("database or disk is full"); };
+    const locked = nextSnapshot(secondViewer, s => s.interactive.quizzes[quizId].phase === "locked");
+    assert.equal((await secondViewer.timeout(3000).emitWithAck("qa:upvote", { questionId: votedId })).ok, true);
+    await locked;
+    const late = await nextSnapshot(await openViewer("viewer-late", false), () => true);
+    assert.equal(late.interactive.quizzes[quizId].phase, "locked");
+
+    // A read that fails: first in the broadcast timer, then while a viewer connects.
+    room.store.getSnapshot = () => { throw new Error("database disk image is malformed"); };
+    await secondViewer.timeout(3000).emitWithAck("qa:upvote", { questionId: votedId });
+    await sleep(400);
+    const refused = await openViewer("viewer-refused", false);
+    await new Promise(resolve => refused.once("disconnect", resolve));
+  } finally {
+    console.error = consoleError;
+    srv.db.setKv = setKv;
+    room.store.getSnapshot = getSnapshot;
+  }
+  await nextSnapshot(await openViewer("viewer-refused", false), () => true);
+
+  // 15. Exports keep every word, screens show 40, and a phone gets words only for the poll on screen
+  const clouds = [];
+  for (const question of ["Первое облако", "Второе облако"]) {
+    const res = await req(`/api/studio/decks/${deckId}/interactive`, {
+      method: "POST", cookie: memberCookie, body: { kind: "poll", pollMode: "wordcloud", question, options: [] }
+    });
+    assert.equal(res.status, 200, res.text);
+    clouds.push(res.json);
+  }
+  for (const [n, { poll }] of clouds.entries()) {
+    assert.equal(room.interactive.poll.setPhase(poll.id, "open").ok, true);
+    for (let i = 0; i < 60; i++) assert.equal(room.interactive.poll.submitWord(poll.id, `Слово ${n}-${i}`, `cloud-${i}`).ok, true);
+  }
+  const exported = await req(`/api/decks/${deckId}/export/json`, { cookie: memberCookie });
+  assert.equal(exported.json.polls.find(p => p.id === clouds[0].poll.id).words.length, 60);
+  const csv = await req(`/api/decks/${deckId}/export/csv`, { cookie: memberCookie });
+  assert.equal(csv.text.match(/Слово 0-/g).length, 60);
+  room.store.gotoSlide(room.views.stage.slides.findIndex(s => s.id === clouds[0].slide.id));
+  const { polls } = (await nextSnapshot(await openViewer("viewer-phone", false, { qaPaging: true }),
+    s => s.interactive.activePollId === clouds[0].poll.id)).interactive;
+  assert.equal(polls[clouds[0].poll.id].words.length, 40);
+  assert.equal(polls[clouds[1].poll.id].words, undefined);
+  assert.equal(polls[clouds[1].poll.id].totalVotes, 60);
 
   console.log("PASS: hardening, rate-limit, password reset/change, templateValues uploads, interactive API & cleanup");
 } finally {
