@@ -96,7 +96,7 @@ export function StorySlide({ design, slide, stepIndex, story, ordinal = 1, showA
 
   return <div className={"ho-content ho-story" + (quiz ? " ho-quiz" : "") + (dense ? " ho-dense" : "") +
     (hasItemImages ? " ho-has-media" : "") + (split ? " ho-plan" : "") + (pair ? " ho-combo" : "")}>
-    <Heading text={headline} badge={badge} lead={lead} large={split ? 76 : undefined} />
+    <Heading text={headline} badge={badge} lead={lead} large={split ? 76 : undefined} kpi={slide.layout === "kpi"} />
     <div className="ho-main">
       <div ref={grid} className={rows ? "ho-rows" : "ho-tiles"} data-banner={banner || undefined}
         data-trio={count === 3 || undefined} data-short={shortTiles || undefined}
@@ -107,6 +107,7 @@ export function StorySlide({ design, slide, stepIndex, story, ordinal = 1, showA
           const correct = reveal && i === quizCorrectIndex;
           const tag = item.tag?.trim() || (quiz || slide.layout === "hero" || slide.layout === "showcase" ? String(i + 1) : "");
           const styles = item.textStyles;
+          const metric = (key: "value" | "label" | "delta") => slide.layout === "kpi" ? `metrics.${i}.${key}` : undefined;
           const on = correct || active === i;
           const arrow = rows && brand && !quiz && !item.tag && !!tag;
           const showItemImage =
@@ -115,18 +116,18 @@ export function StorySlide({ design, slide, stepIndex, story, ordinal = 1, showA
             className={"ho-item ho-up" + (pair ? " ho-pair" : "") + (on ? " ho-on" : active !== -1 ? " ho-dim" : "")}>
             {windows ? <div className="ho-window">
               <img src={artworkUrl(agenda[i])} alt="" />
-              {item.tag?.trim() && <span className="ho-tag" style={slideText(styles?.tag,true)}>{item.tag}</span>}
+              {item.tag?.trim() && <span data-kpi={metric("delta")} className="ho-tag" style={slideText(styles?.tag,true)}>{item.tag}</span>}
             </div> :
               arrow ? <ArrowRight className="ho-arrow" aria-hidden /> :
-              tag && <span style={slideText(styles?.tag,true)} className={tag.length > 2 ? "ho-tag ho-long-tag" : "ho-tag"}>{tag}</span>}
+              tag && <span data-kpi={metric("delta")} style={slideText(styles?.tag,true)} className={tag.length > 2 ? "ho-tag ho-long-tag" : "ho-tag"}>{tag}</span>}
             {!rows && showItemImage && item.imageUrl && (
               <div className="ho-item-media ho-pop">
                 <img src={item.imageUrl} alt="" style={{ objectFit: item.imageFit ?? "contain" }} />
               </div>
             )}
             {(item.value?.trim() || item.title?.trim() || item.detail?.trim()) && <div className="ho-item-copy">
-              {item.value?.trim() && <strong style={slideText(styles?.value,true)}>{item.value}</strong>}
-              {item.title?.trim() && <h3 style={slideText(styles?.title,true)}>{pair ? <>{lines[i][0]}<span style={{fontSize:"calc(" + Math.min(108, 1240 / lines[i][1].length) + " * var(--em))"}}>
+              {item.value?.trim() && <strong data-kpi={metric("value")} style={slideText(styles?.value,true)}>{item.value}</strong>}
+              {item.title?.trim() && <h3 data-kpi={metric("label")} style={slideText(styles?.title,true)}>{pair ? <>{lines[i][0]}<span style={{fontSize:"calc(" + Math.min(108, 1240 / lines[i][1].length) + " * var(--em))"}}>
                 {lines[i][1]}</span></> : item.title}</h3>}
               {item.detail?.trim() && <p style={slideText(styles?.detail,true)}>{item.detail}</p>}
             </div>}

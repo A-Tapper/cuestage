@@ -2,8 +2,7 @@ import { useEffect, useRef, useState, type MouseEvent } from "react";
 import type { Slide } from "@annual/shared";
 import { getOriginalSlots } from "../../handoff/originals";
 
-// Text is edited where it is drawn. Layouts carry no field markers, so the
-// element under the pointer is matched to the stored string it shows.
+// Prefer explicit bindings. Unmarked layouts can only edit unambiguous text.
 type Path = (string | number)[];
 export type TextSource = { root: unknown; set: (path: Path, value: string) => void };
 type Hit = { el: HTMLElement; value: string; plain: boolean; save: (value: string) => void };
@@ -41,23 +40,29 @@ export function findText(target: Element, stage: Element, slide: Slide, sources:
     return { el: field, value: field.textContent ?? "", plain: field.childElementCount > 0, save: value =>
       sources[0].set(key === "title" ? ["headline"] : ["templateValues", key], slot.max ? value.slice(0, slot.max) : value) };
   }
+  if (slide.layout === "kpi") {
+    const el = target.closest<HTMLElement>("[data-kpi]");
+    if (!el || !stage.contains(el) || !sources[0]) return null;
+    // Resolve only actual string fields, never a path supplied by the DOM.
+    const leaf = leaves(slide.data).find(({ path }) => path.join(".") === el.dataset.kpi);
+    if (!leaf) return null;
+    return { el, value: leaf.value, plain: el.childElementCount > 0 || el.textContent !== leaf.value,
+      save: value => sources[0].set(leaf.path, value) };
+  }
   const all = sources.flatMap(source => leaves(source.root).map(leaf => ({ ...leaf, source, key: norm(leaf.value) })));
-  let best: { el: HTMLElement; text: string } | null = null;
+  let hit: Hit | null = null;
   for (let el: Element | null = target; el && el !== stage; el = el.parentElement) {
     const text = norm(el.textContent);
-    // The longest match wins: a word of a title is the title, not a badge with the same word.
-    if (el instanceof HTMLElement && text && (!best || text.length > best.text.length) &&
-        all.some(leaf => leaf.key === text || leaf.key === bare(text))) best = { el, text };
+    if (!(el instanceof HTMLElement) || !text) continue;
+    const matched = all.filter(leaf => leaf.key === text || leaf.key === bare(text));
+    if (!matched.length) continue;
+    // Neither DOM order nor a longer concatenated ancestor identifies the intended field.
+    if (matched.length > 1 || (hit && hit.value !== matched[0].value)) return null;
+    const leaf = matched[0];
+    hit ??= { el, value: leaf.value, plain: el.childElementCount > 0 || leaf.key !== text,
+      save: value => leaf.source.set(leaf.path, value) };
   }
-  if (!best) return null;
-  const { el, text } = best;
-  const same = all.filter(leaf => leaf.key === text || leaf.key === bare(text));
-  // Two fields with the same text: the n-th one on the slide is the n-th one in the data.
-  const twins = same.length < 2 ? [] : [...stage.querySelectorAll<HTMLElement>("*")].filter(node =>
-    norm(node.textContent) === text && ![...node.children].some(child => norm(child.textContent) === text));
-  const leaf = same[Math.max(0, Math.min(same.length - 1, twins.findIndex(node => node === el || el.contains(node))))];
-  return { el, value: leaf.value, plain: el.childElementCount > 0 || leaf.key !== text,
-    save: value => leaf.source.set(leaf.path, value) };
+  return hit;
 }
 
 export function useInlineText<V extends { slide?: Slide }>(view: V, sources: TextSource[]) {

@@ -665,8 +665,8 @@ def check_slide_text(browser, owner, base):
              {"tag": "Возможность", "title": "Рост дохода", "detail": "Оптимизация затрат"}]
     slides = [slide("chapter", milestone="Связь", statusLabel=""),
               dict(slide("bento", headline="Как устроены расчёты", subtitle="Итоги года", items=cards), designLayout="tiles"),
-              slide("kpi", headline="Результат", metrics=[{"value":"55", "label":"Звонки", "delta":"Тренд"},
-                                                        {"value":"40", "label":"Заявки", "delta":"Рост"}]),
+              slide("kpi", headline="Результат", metrics=[{"value":"55", "label":"продаж", "delta":"Тренд"},
+                                                        {"value":"55", "label":"Заявки", "delta":"Рост"}]),
               slide("hero", headline="Планы", badge="", lead="", highlights=["Текст"])]
     del slides[-1]["design"]
     config = {"title":"Проверка текста","slides":slides, "polls":{}, "quizzes":{}, "speakers":[],
@@ -712,6 +712,9 @@ def check_slide_text(browser, owner, base):
             s.fontWeight === "400" && Math.abs(parseFloat(s.fontSize)-18)<0.1
     }""")
     capture(page, "04-card-font")
+    # No field marker: repeated text must not be assigned by DOM order.
+    preview.get_by_text("Среднее за месяц", exact=True).last.click()
+    assert not preview.locator("[data-le-edit=on]").count()
     outline.nth(2).click()
     page.get_by_placeholder("Дельта / тренд").first.fill("")
     assert not first.locator(".ho-tag").count()
@@ -720,18 +723,20 @@ def check_slide_text(browser, owner, base):
     on_slide = preview.locator(".ho-heading h2")
     on_slide.click()
     page.keyboard.press("ControlOrMeta+a")
-    page.keyboard.type("Итог года")
-    preview.get_by_text("55", exact=True).first.click()
-    preview.locator("[data-le-edit=on]", has_text="55").wait_for()
+    # The first card's combined text matches the headline, and both cards have 55.
+    page.keyboard.type("55 продаж")
+    first.locator("strong").click()
+    first.locator("strong[data-le-edit=on]", has_text="55").wait_for()
     page.keyboard.press("ControlOrMeta+a")
     page.keyboard.type("56")
     page.keyboard.press("Enter")
-    assert on_slide.text_content() == "Итог года"
+    assert on_slide.text_content() == "55 продаж"
+    assert preview.locator(".ho-item-copy strong").all_text_contents() == ["56", "55"]
     on_slide.click()
     page.keyboard.type("Черновик")
     page.keyboard.press("Escape")
-    assert on_slide.text_content() == "Итог года" and not preview.locator("[data-le-edit=on]").count()
-    assert page.get_by_role("textbox", name="Заголовок", exact=True).input_value() == "Итог года"
+    assert on_slide.text_content() == "55 продаж" and not preview.locator("[data-le-edit=on]").count()
+    assert page.get_by_role("textbox", name="Заголовок", exact=True).input_value() == "55 продаж"
     outline.nth(3).click()
     thesis = page.get_by_label("Тезис 1", exact=True)
     thesis.press("End")
@@ -741,8 +746,9 @@ def check_slide_text(browser, owner, base):
     deck = page.request.get(url).json()["deck"]
     assert deck["products"][0]["name"] == "Связь"
     assert deck["slides"][0]["data"]["headline"] == "Новая\nглава"
-    assert deck["slides"][2]["data"]["headline"] == "Итог года"
+    assert deck["slides"][2]["data"]["headline"] == "55 продаж"
     assert deck["slides"][2]["data"]["metrics"][0]["value"] == "56"
+    assert deck["slides"][2]["data"]["metrics"][1]["value"] == "55"
     assert deck["slides"][3]["data"]["highlights"] == ["Текст\nЕщё"]
     page.reload()
     outline.nth(1).click()

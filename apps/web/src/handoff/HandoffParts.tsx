@@ -43,20 +43,21 @@ function titleWords(text: string) {
   return result;
 }
 
-export function Heading({ text, badge, lead, large }: {
+export function Heading({ text, badge, lead, large, kpi }: {
   text: string;
   badge?: string;
   lead?: string;
   large?: number;
+  kpi?: boolean;
 }) {
   if (!text?.trim() && !badge?.trim() && !lead?.trim()) return null;
   const titleSize = large ?? (text?.length > 68 ? 60 : text?.length > 45 ? 76 : 92);
   return <div className="ho-heading">
     {badge?.trim() && <div className="ho-badge ho-up">{badge}</div>}
-    {text?.trim() && <h2 style={{ "--title-size": size(titleSize) } as CSSProperties}>
+    {text?.trim() && <h2 data-kpi={kpi ? "headline" : undefined} style={{ "--title-size": size(titleSize) } as CSSProperties}>
       {titleWords(text)}
     </h2>}
-    {lead?.trim() && <p className="ho-lead ho-up">{lead}</p>}
+    {lead?.trim() && <p data-kpi={kpi ? "summaryText" : undefined} className="ho-lead ho-up">{lead}</p>}
   </div>;
 }
 

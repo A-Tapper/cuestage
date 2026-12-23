@@ -5,9 +5,10 @@ import { slideText } from "../../design-system/slideText";
 interface Props {
   slide: Extract<Slide, { layout: "kpi" }>;
   product: Product | undefined;
+  animate: boolean;
 }
 
-export function KpiGridLayout({ slide, product }: Props) {
+export function KpiGridLayout({ slide, product, animate }: Props) {
   const metrics = slide.data.metrics;
   const count = metrics.length;
   const hasQuarters = Boolean(slide.data.quarters && slide.data.quarters.length > 0);
@@ -52,7 +53,7 @@ export function KpiGridLayout({ slide, product }: Props) {
         <span className="text-xs uppercase tracking-widest font-semibold st-accent-text">
           {product ? `${product.code} · ${product.name}` : "Ключевые показатели"}
         </span>
-        <h2 className="text-[44px] font-black tracking-tight leading-tight mt-1 st-text whitespace-pre-line">
+        <h2 data-kpi="headline" className="text-[44px] font-black tracking-tight leading-tight mt-1 st-text whitespace-pre-line">
           {slide.data.headline}
         </h2>
       </div>
@@ -61,17 +62,17 @@ export function KpiGridLayout({ slide, product }: Props) {
         {metrics.map((m, idx) => (
           <div key={idx} className={`st-card ${cardClass} flex flex-col justify-between`}>
             <div className="space-y-1">
-              {m.label?.trim() && <div style={slideText(m.textStyles?.title)} className="text-sm st-muted font-medium">{m.label}</div>}
+              {m.label?.trim() && <div data-kpi={`metrics.${idx}.label`} style={slideText(m.textStyles?.title)} className="text-sm st-muted font-medium">{m.label}</div>}
               {m.delta?.trim() && (
-                <div style={slideText(m.textStyles?.tag)} className="text-xs st-accent-text font-semibold">{m.delta}</div>
+                <div data-kpi={`metrics.${idx}.delta`} style={slideText(m.textStyles?.tag)} className="text-xs st-accent-text font-semibold">{m.delta}</div>
               )}
             </div>
-            {m.value?.trim() && <div style={slideText(m.textStyles?.value)}
+            {m.value?.trim() && <div data-kpi={`metrics.${idx}.value`} style={slideText(m.textStyles?.value)}
               className={`tabular font-black ${valueClass} leading-none mt-3 ${
                 idx === 0 ? "st-accent-text" : "st-text"
               }`}
             >
-              <AnimatedMetric value={m.value} />
+              {animate ? <AnimatedMetric value={m.value} /> : m.value}
             </div>}
           </div>
         ))}
@@ -81,7 +82,7 @@ export function KpiGridLayout({ slide, product }: Props) {
         <div className="st-card-subtle px-7 py-5 grid grid-cols-12 gap-6 items-center shrink-0">
           {hasSummary && (
             <div className={hasQuarters ? "col-span-6" : "col-span-12"}>
-              <p className="text-[17px] st-text leading-relaxed font-normal whitespace-pre-line">
+              <p data-kpi="summaryText" className="text-[17px] st-text leading-relaxed font-normal whitespace-pre-line">
                 {slide.data.summaryText}
               </p>
             </div>
@@ -106,7 +107,7 @@ export function KpiGridLayout({ slide, product }: Props) {
                     />
                   </div>
                   <div className="flex items-center gap-1.5 text-xs">
-                    <span className="font-semibold st-text">{q.label}</span>
+                    <span data-kpi={`quarters.${i}.label`} className="font-semibold st-text">{q.label}</span>
                     <span className="st-muted tabular">{q.value}%</span>
                   </div>
                 </div>
