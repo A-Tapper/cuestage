@@ -9,7 +9,9 @@ const MB = 1024 * 1024;
 export const MAX_UPLOAD_BYTES = 20 * MB;
 /** One media file inside a PPTX or .cuestage.zip. Matches the 200 MB cap on the archive itself. */
 export const MAX_MEDIA_BYTES = 200 * MB;
-export const MAX_DECK_JSON_BYTES = 20 * MB;
+/** Local projects may embed images in JSON. Match the Studio JSON request limit. */
+export const MAX_DECK_JSON_BYTES = 65 * MB;
+export const MAX_MANIFEST_BYTES = 3 * MB;
 const MAX_MEDIA_TOTAL_BYTES = 300 * MB;
 const MAX_XML_BYTES = 3 * MB;
 const MAX_XML_TOTAL_BYTES = 60 * MB;
