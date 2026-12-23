@@ -5,6 +5,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
+import JSZip from "jszip";
+import { io } from "socket.io-client";
 import { startPresentationServer } from "../apps/server/dist/index.js";
 
 const run = promisify(execFile);
@@ -16,6 +18,7 @@ const PNG_1X1_B64 =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
 
 let srv;
+const sockets = [];
 try {
   srv = await startPresentationServer({
     port: 0,
@@ -140,6 +143,11 @@ try {
   });
   assert.equal(selfReset.status, 409);
 
+  const mcpKey = await req("/api/auth/mcp-token", { method: "POST", cookie: memberCookie, body: {} });
+  assert.equal(mcpKey.status, 200);
+  const mcpHeaders = { Authorization: `Bearer ${mcpKey.json.token}` };
+  assert.equal((await req("/api/studio/decks", { headers: mcpHeaders })).status, 200);
+
   const resetRes = await req("/api/admin/users/alice/reset-password", {
     method: "POST",
     cookie: adminCookie,
@@ -150,6 +158,8 @@ try {
   assert.equal(resetRes.json.user.onboarding.complete, true);
   // Old member session must be dead immediately
   assert.equal((await req("/api/studio/decks", { cookie: memberCookie })).status, 401);
+  assert.equal(resetRes.json.user.hasMcpToken, false);
+  assert.equal((await req("/api/studio/decks", { headers: mcpHeaders })).status, 401);
 
   const reAccept = await req("/api/auth/accept", {
     method: "POST",
@@ -158,6 +168,7 @@ try {
   assert.equal(reAccept.status, 200);
   memberCookie = reAccept.cookie;
   assert.equal((await req("/api/studio/decks", { cookie: memberCookie })).status, 200);
+  assert.equal((await req("/api/studio/decks", { headers: mcpHeaders })).status, 401);
 
   // 5. TeamUploads inside hero.data.templateValues + live broadcast visibility
   const up1 = await req("/api/uploads", {
@@ -385,8 +396,101 @@ try {
   assert.equal(fs.existsSync(path.join(uploadsDir, path.basename(usedUploadUrl))), true);
   assert.equal(fs.existsSync(path.join(uploadsDir, orphanName)), false);
 
+  // 8. A file becomes readable once attached to a live deck, and unreadable once its slide or deck is gone
+  const uploadPng = async (cookie) => {
+    const res = await req("/api/uploads", {
+      method: "POST", cookie, body: { filename: "x.png", mimeType: "image/png", dataBase64: PNG_1X1_B64 }
+    });
+    assert.equal(res.status, 200);
+    return res.json.url;
+  };
+  const attach = async (cookie, id, imageUrl) => {
+    const res = await req(`/api/studio/decks/${id}/slides`, {
+      method: "POST", cookie, body: { productId: null, slides: [{ layout: "media", data: { headline: "Фото", imageUrl } }] }
+    });
+    assert.equal(res.status, 200);
+    return res.json.slides[0].id;
+  };
+  assert.equal((await req(`/api/studio/decks/${deckId}/broadcast/start`, { method: "POST", cookie: memberCookie })).status, 200);
+  const lateUrl = await uploadPng(memberCookie);
+  assert.equal((await req(usedUploadUrl)).status, 200);
+  assert.equal((await req(lateUrl)).status, 404);
+  const lateSlideId = await attach(memberCookie, deckId, lateUrl);
+  assert.equal((await req(lateUrl)).status, 200);
+  assert.equal((await req(`/api/studio/decks/${deckId}/slides/${lateSlideId}`, { method: "DELETE", cookie: memberCookie })).status, 200);
+  assert.equal((await req(lateUrl)).status, 404);
+  assert.equal((await req(usedUploadUrl)).status, 200);
+
+  // 9. A package cannot attach a colleague's private file
+  const privateUrl = await uploadPng(adminCookie);
+  const sharedDeckId = (await req("/api/studio/decks", {
+    method: "POST", cookie: adminCookie, body: { title: "Admin deck", isPublic: true }
+  })).json.deck.id;
+  await attach(adminCookie, sharedDeckId, privateUrl);
+  assert.equal((await req(privateUrl, { cookie: memberCookie })).status, 200);
+  const importPackage = async (imageUrl) => {
+    const zip = new JSZip();
+    zip.file("deck.json", JSON.stringify({
+      title: "Package", slides: [{ id: "s1", productId: null, layout: "media", speakerNotes: "", data: { headline: "Фото", imageUrl } }]
+    }));
+    const form = new FormData();
+    form.set("file", new Blob([await zip.generateAsync({ type: "nodebuffer" })]), "deck.cuestage.zip");
+    return fetch(`${base}/api/studio/decks/import-package`, { method: "POST", headers: { cookie: memberCookie }, body: form });
+  };
+  assert.equal((await req(`/api/studio/decks/${sharedDeckId}`, { method: "DELETE", cookie: adminCookie })).status, 200);
+  assert.equal((await req(privateUrl, { cookie: memberCookie })).status, 404);
+  assert.equal((await importPackage(lateUrl)).status, 200);
+  const stolen = await importPackage(privateUrl);
+  assert.ok([400, 403].includes(stolen.status), `Package import returned ${stolen.status}`);
+  assert.equal((await req(privateUrl, { cookie: memberCookie })).status, 404);
+
+  // 10. Malformed viewer packets are refused without stopping the server
+  const room = srv.broadcastManager.getRoomIfLoaded(deckId);
+  const pollId = pollRes.json.poll.id;
+  assert.equal(room.interactive.poll.setPhase(pollId, "open").ok, true);
+  const openViewer = async (audienceId) => {
+    const socket = io(base, { transports: ["websocket"], forceNew: true, reconnection: false,
+      auth: { role: "audience", deckId, audienceId, name: "Зритель" } });
+    sockets.push(socket);
+    await new Promise((resolve, reject) => { socket.once("connect", resolve); socket.once("connect_error", reject); });
+    return socket;
+  };
+  const viewer = await openViewer("viewer-1");
+  let notices = 0;
+  viewer.on("error:notice", () => { notices++; });
+  const consoleError = console.error;
+  console.error = () => {};
+  try {
+    for (const event of ["reactions:send", "qa:submit", "qa:upvote", "poll:vote", "poll:submitWord", "quiz:answer",
+      "slide:goto", "qa:feature", "qa:screen", "qa:ticker", "qa:page", "stage:setBlackout"]) {
+      viewer.emit(event);
+      viewer.emit(event, null);
+    }
+    assert.equal((await viewer.timeout(3000).emitWithAck("poll:vote", { pollId, optionIndex: 0 })).ok, true);
+  } finally {
+    console.error = consoleError;
+  }
+  assert.equal(notices, 24);
+  assert.equal((await req("/api/health")).status, 200);
+
+  // 11. One viewer cannot flood the room with questions, even after withdrawing an upvote
+  const ask = (socket, text) => socket.timeout(3000).emitWithAck("qa:submit", { productId: null, text });
+  for (let i = 1; i <= 10; i++) assert.equal((await ask(viewer, `Вопрос ${i}`)).ok, true);
+  const questionId = room.interactive.qa.getQuestions().list[0].id;
+  assert.equal((await viewer.timeout(3000).emitWithAck("qa:upvote", { questionId })).ok, true);
+  assert.equal((await ask(viewer, "Вопрос 11")).ok, false);
+  const secondViewer = await openViewer("viewer-2");
+  assert.equal((await ask(secondViewer, "Вопрос соседа")).ok, true);
+  for (let i = 11; i < 500; i++) {
+    assert.equal(room.interactive.qa.submit({ productId: null, author: "Зритель", text: "Вопрос", audienceId: `seed-${i}` }).ok, true);
+  }
+  assert.equal((await ask(secondViewer, "Вопрос 501")).ok, false);
+  room.interactive.qa.setAnswered(questionId, true);
+  assert.equal((await ask(secondViewer, "Вопрос после ответа")).ok, true);
+
   console.log("PASS: hardening, rate-limit, password reset/change, templateValues uploads, interactive API & cleanup");
 } finally {
+  sockets.forEach(socket => socket.disconnect());
   await srv?.close();
   fs.rmSync(tmpDir, { recursive: true, force: true });
 }

@@ -51,7 +51,7 @@ import { Fields } from "./Fields";
 import { Preview } from "./Preview";
 import { checkProjectImages, checkImage, projectImageSize } from "./images";
 import { draftSession, listDrafts } from "./storage";
-import { message, useTeam } from "../team/api";
+import { message, useTeam, downloadFile } from "../team/api";
 import { type DesignId } from "@annual/shared";
 import { Logo } from "../team/Logo";
 import { ReviewDialog } from "./ReviewDialog";
@@ -65,11 +65,8 @@ import "./local.css";
 type Revision = { project: Project; selected: string };
 const start = (project: Project): Revision => ({ project, selected: project.slides[0].id });
 function download(project: Project) {
-  const link = document.createElement("a");
-  link.href = URL.createObjectURL(new Blob([JSON.stringify(project, null, 2)], { type: "application/json" }));
-  link.download = (project.title || "Презентация") + ".cue.json";
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+  downloadFile(new Blob([JSON.stringify(project, null, 2)], { type: "application/json" }),
+    (project.title || "Презентация") + ".cue.json");
 }
 export default function LocalEditor() {
   const team = useTeam();

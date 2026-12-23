@@ -4,6 +4,7 @@ import { transitionTime } from "@annual/shared";
 import type { CanvasElement, PresentationSnapshot, PublicPresentationConfig, Slide } from "@annual/shared";
 import { sectionOrdinal } from "../handoff/HandoffParts";
 import { HandoffSlide, usesHandoff } from "../handoff/HandoffSlide";
+import { SlideBoundary } from "./SlideBoundary";
 import { AnchorLayout } from "./layouts/AnchorLayout";
 import { BentoLayout } from "./layouts/BentoLayout";
 import { ChapterDividerLayout } from "./layouts/ChapterDividerLayout";
@@ -111,7 +112,12 @@ function renderLayout(
   }
 }
 
-export function SlideRenderer({
+export function SlideRenderer(props: SlideRendererProps) {
+  const slide = props.overrideSlide ?? props.deck.slides[props.snapshot.currentSlideIndex] ?? props.deck.slides[0];
+  return <SlideBoundary slide={slide}><SlideContent {...props} /></SlideBoundary>;
+}
+
+function SlideContent({
   deck,
   snapshot,
   overrideSlide,

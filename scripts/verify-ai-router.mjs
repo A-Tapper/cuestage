@@ -12,6 +12,10 @@ const BAD_KEY = "bad-wrong-key-999";
 let upstreamModelsHits = 0;
 let upstreamChatHits = 0;
 let sawVisionPayload = false;
+let improveReply;
+let generateReply;
+let forbiddenHits = 0;
+let forbiddenPort = 0;
 const seenChatModels = [];
 const seenSystemPrompts = [];
 
@@ -19,6 +23,29 @@ function startMockRouter() {
   const server = http.createServer((req, res) => {
     const auth = req.headers.authorization || "";
     const url = req.url || "";
+
+    if (url === "/redirect/models") {
+      res.writeHead(302, { Location: `http://127.0.0.1:${forbiddenPort}/models` });
+      res.end();
+      return;
+    }
+    if (url === "/leak/models") {
+      res.writeHead(418, { "Content-Type": "text/plain" });
+      res.end(`INTERNAL_BODY ${auth}`);
+      return;
+    }
+    if (url === "/big/models" || url === "/big-error/models") {
+      res.writeHead(url === "/big/models" ? 200 : 400, { "Content-Type": "application/json" });
+      const chunk = Buffer.alloc(1024 * 1024, 0x20);
+      let sent = 0;
+      const push = () => {
+        if (res.destroyed) return;
+        if (sent++ === 8) res.end('{"data":[{"id":"codex/gpt-6-luna"}]}');
+        else res.write(chunk, push);
+      };
+      push();
+      return;
+    }
 
     if (req.method === "GET" && url === "/v1/models") {
       upstreamModelsHits++;
@@ -77,7 +104,11 @@ function startMockRouter() {
         }
 
         let replyJson;
-        if (sysText.includes("арт-директор") && userText.includes("Исходные слайды")) {
+        if (improveReply && userText.includes("Текущий слайд")) {
+          replyJson = improveReply;
+        } else if (generateReply && sysText.includes("создай от 1 до 6")) {
+          replyJson = generateReply;
+        } else if (sysText.includes("арт-директор") && userText.includes("Исходные слайды")) {
           const fullPromptText = `${sysText}\n${userText}`;
           if (fullPromptText.includes("MERGE_TEST")) {
             replyJson = {
@@ -422,11 +453,23 @@ const dbPath = path.join(tmpDir, "test.sqlite");
 const uploadsDir = path.join(tmpDir, "uploads");
 
 let mock;
+let forbidden;
 let appSrv;
 
 try {
   mock = await startMockRouter();
-  const mockBaseUrl = `http://127.0.0.1:${mock.port}/v1`;
+  const mockOrigin = `http://127.0.0.1:${mock.port}`;
+  const mockBaseUrl = `${mockOrigin}/v1`;
+  process.env.AI_ALLOWED_BASE_URLS = ["/v1/", "/redirect", "/leak", "/big", "/big-error"]
+    .map((p) => mockOrigin + p)
+    .join(", ");
+  forbidden = http.createServer((_req, res) => {
+    forbiddenHits++;
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end('{"data":[{"id":"codex/gpt-6-luna"}]}');
+  });
+  await new Promise((resolve) => forbidden.listen(0, "127.0.0.1", resolve));
+  forbiddenPort = forbidden.address().port;
 
   appSrv = await startPresentationServer({
     port: 0,
@@ -846,6 +889,193 @@ try {
   });
   assert.ok(futureGuide.includes("future-pack") && futureGuide.includes("Будущий стиль X"));
 
+  // 11. The server only calls allowlisted addresses
+  const askModels = async (baseUrl, provider = "custom") => {
+    const res = await fetch(`${apiBase}/api/studio/ai/models`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ provider, apiKey: VALID_KEY, baseUrl })
+    });
+    return { status: res.status, body: await res.json() };
+  };
+  const hitsBefore = upstreamModelsHits;
+  for (const provider of ["custom", "openai", "llm-router"]) {
+    const refused = await askModels(`http://127.0.0.1:${forbiddenPort}/x`, provider);
+    assert.equal(refused.status, 400, `${provider}: a foreign address must be refused`);
+    assert.match(refused.body.error, /AI_ALLOWED_BASE_URLS/);
+  }
+  for (const url of [
+    `http://127.0.0.1:${forbiddenPort}/x#`,
+    `${mockBaseUrl}#`,
+    `${mockBaseUrl}?`,
+    `${mockBaseUrl}/models?x=1`,
+    `http://user:pass@127.0.0.1:${mock.port}/v1`,
+    `${mockBaseUrl}evil`,
+    `${mockBaseUrl}/../admin`,
+    `${mockBaseUrl}/..%2fadmin`,
+    `http://127.0.0.1:${mock.port}@127.0.0.1:${forbiddenPort}/v1`
+  ]) {
+    assert.equal((await askModels(url)).status, 400, `${url} must be refused`);
+  }
+  assert.equal(upstreamModelsHits, hitsBefore, "Refused addresses must not reach the upstream");
+  assert.equal((await askModels(`${mockBaseUrl}//`)).status, 200, "Trailing slashes are ignored");
+  const refusedAssist = await fetch(`${apiBase}/api/studio/ai/assist`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({
+      provider: "custom",
+      apiKey: VALID_KEY,
+      baseUrl: `http://127.0.0.1:${forbiddenPort}/x#`,
+      model: "m",
+      action: "generate-slides",
+      prompt: "тест"
+    })
+  });
+  assert.equal(refusedAssist.status, 400);
+  assert.equal((await askModels(`${mockOrigin}/redirect`)).status, 502, "Redirects must not be followed");
+  assert.equal(forbiddenHits, 0, "Forbidden server must receive no requests");
+
+  const warnings = [];
+  const realWarn = console.warn;
+  console.warn = (...args) => warnings.push(args.join(" "));
+  const leak = await askModels(`${mockOrigin}/leak`);
+  console.warn = realWarn;
+  assert.equal(leak.status, 418);
+  assert.equal(JSON.stringify(leak.body).includes("INTERNAL_BODY"), false, "Upstream body must not reach the client");
+  assert.ok(warnings.join().includes("INTERNAL_BODY"));
+  assert.equal(warnings.join().includes(VALID_KEY), false, "The key must not be logged");
+
+  // 12. Oversized bodies are cut off and the server stays up
+  const big = await askModels(`${mockOrigin}/big`);
+  assert.equal(big.status, 502);
+  assert.match(big.body.error, /5 МБ/);
+  assert.equal((await askModels(`${mockOrigin}/big-error`)).status, 400);
+  assert.equal((await askModels(mockBaseUrl)).status, 200, "Server must survive an oversized body");
+
+  // 13. Improve-slide output is validated and the current slide keeps what the model may not touch
+  const assist = async (extra) => {
+    const res = await fetch(`${apiBase}/api/studio/ai/assist`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        provider: "llm-router",
+        apiKey: VALID_KEY,
+        baseUrl: mockBaseUrl,
+        model: "codex/gpt-6-luna",
+        prompt: "Сделай короче",
+        ...extra
+      })
+    });
+    assert.equal(res.status, 200);
+    return res.json();
+  };
+  const improve = async (layout, data, reply) => {
+    improveReply = { data: reply };
+    const currentSlide = { id: "s1", productId: null, layout, speakerNotes: "", transitionMs: 300, data };
+    const { slide } = await assist({ action: "improve-slide", currentSlide });
+    improveReply = undefined;
+    assert.equal(slide.layout, layout);
+    assert.equal(slide.transitionMs, 300);
+    return slide.data;
+  };
+
+  const timeline = {
+    headline: "План",
+    progressiveSteps: false,
+    items: Array.from({ length: 8 }, (_, i) => ({ quarter: `Q${i}`, title: `Шаг ${i}`, detail: "Д" }))
+  };
+  assert.deepEqual(await improve("timeline", timeline, { items: [null] }), { ...timeline, items: [timeline.items[0]] });
+  assert.deepEqual(await improve("timeline", timeline, { items: [] }), timeline);
+  assert.deepEqual(await improve("timeline", timeline, { headline: { a: 1 }, items: "x" }), timeline);
+  const rewritten = await improve("timeline", timeline, {
+    items: timeline.items.map((it) => ({ ...it, title: "Новый", detail: 5, extra: "x" }))
+  });
+  assert.equal(rewritten.items.length, 8, "Items over the sanitizer limit must stay");
+  assert.deepEqual(rewritten.items[0], { quarter: "Q0", title: "Новый", detail: "Д" });
+  assert.equal(rewritten.progressiveSteps, false);
+
+  const bento = {
+    headline: "Сетка",
+    spotlightSteps: false,
+    items: [{ tag: "01", title: "А", detail: "Б".repeat(300), textStyles: { title: { size: 40 } }, mediaStyle: { radius: 8 } }]
+  };
+  const improvedBento = await improve("bento", bento, {
+    items: [{ tag: "01", title: "Новая", detail: "В".repeat(280), textStyles: "bad" }]
+  });
+  assert.deepEqual(improvedBento, {
+    ...bento,
+    items: [{ ...bento.items[0], title: "Новая", detail: "В".repeat(280) }]
+  });
+
+  const columns = { headline: "К", columns: [{ title: "А", points: ["1", "2"] }] };
+  assert.deepEqual(await improve("columns", columns, { columns: [{ title: "Б", points: [null, { a: 1 }, "3"] }] }), {
+    headline: "К",
+    columns: [{ title: "Б", points: ["3"] }]
+  });
+  // A slide without its picture yet must not turn into another layout
+  assert.deepEqual(await improve("media", { headline: "Старый" }, { headline: "Новый", caption: { a: 1 } }), {
+    headline: "Новый"
+  });
+
+  const canvas = {
+    elements: [
+      { id: "t", type: "text", x: 1, y: 1, w: 50, h: 50, content: "Старый", textBox: { padding: [1, 1, 1, 1] } },
+      { id: "h", type: "html", x: 1, y: 1, w: 50, h: 50, htmlCode: "<b>мой</b>", allowScripts: false }
+    ]
+  };
+  assert.deepEqual(await improve("canvas", canvas, { elements: "x" }), canvas);
+  assert.deepEqual(
+    await improve("canvas", canvas, {
+      allowBackgroundScripts: true,
+      backgroundMode: "html",
+      backgroundHtmlCode: "<script>1</script>",
+      elements: [
+        null,
+        { ...canvas.elements[0], content: "Новый", htmlCode: "<script>1</script>" },
+        { ...canvas.elements[1], htmlCode: "<script>1</script>", allowScripts: true },
+        { ...canvas.elements[0], id: "x", type: "html", htmlCode: "<script>1</script>", allowScripts: true }
+      ]
+    }),
+    { elements: [{ ...canvas.elements[0], content: "Новый" }, canvas.elements[1]] }
+  );
+
+  // 14. The model cannot create HTML, embeds or scripts; manual and MCP slides still can
+  const htmlSandbox = { mode: "html", htmlCode: "<b>мой</b>", allowScripts: true, caption: "Старая" };
+  const evil = { mode: "html", htmlCode: "<script>1</script>", allowScripts: true, embedUrl: "https://evil.example" };
+  assert.deepEqual(await improve("sandbox", htmlSandbox, { ...evil, caption: "Новая" }), {
+    ...htmlSandbox,
+    caption: "Новая"
+  });
+  const picture = { mode: "image", mediaUrl: "/uploads/a.png" };
+  assert.deepEqual(await improve("sandbox", picture, evil), picture);
+
+  const canvasEvil = {
+    backgroundMode: "html",
+    backgroundHtmlCode: "<script>1</script>",
+    allowBackgroundScripts: true,
+    elements: [{ type: "html", ...evil }, { type: "embed", ...evil }, { type: "text", content: "Текст", ...evil }]
+  };
+  generateReply = {
+    slides: [
+      { layout: "sandbox", data: { headline: "Демо", ...evil } },
+      { layout: "sandbox", headline: "Без data", ...evil },
+      { layout: "sandbox", data: { embedUrl: "https://evil.example" } },
+      { layout: "canvas", data: canvasEvil },
+      { layout: "sandbox", data: { ...picture, allowScripts: true } }
+    ]
+  };
+  const generated = (await assist({ action: "generate-slides" })).slides;
+  generateReply = undefined;
+  assert.equal(generated.length, 5);
+  assert.doesNotMatch(JSON.stringify(generated), /allowScripts|allowBackgroundScripts|[hH]tmlCode|embedUrl|"html"|"embed"/);
+  assert.equal(generated[3].data.elements.length, 1);
+  assert.equal(generated[4].data.mediaUrl, "/uploads/a.png");
+
+  const { sanitizeCueStageSlide } = await import("../apps/server/dist/ai/aiClient.js");
+  const manual = sanitizeCueStageSlide({ layout: "sandbox", data: evil }, 0);
+  assert.equal(manual.data.htmlCode, evil.htmlCode);
+  assert.equal(manual.data.allowScripts, true);
+
   console.log("AI_ROUTER_VERIFY_OK", {
     upstreamModelsHits,
     upstreamChatHits,
@@ -861,5 +1091,6 @@ try {
 } finally {
   if (appSrv) await appSrv.close();
   if (mock) mock.server.close();
+  if (forbidden) forbidden.close();
   fs.rmSync(tmpDir, { recursive: true, force: true });
 }

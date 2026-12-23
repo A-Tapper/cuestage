@@ -133,6 +133,51 @@ try {
   assert.ok(newCanvas?.data.elements?.[0]?.imageUrl?.startsWith("/uploads/"));
   assert.notEqual(newCanvas.data.elements[0].imageUrl, imgUp.json.url);
 
+  // Videos larger than a direct upload come from PPTX. They must survive a round trip, .mov included.
+  const bigVideo = Buffer.concat([Buffer.from(MP4_HDR_B64, "base64"), randomBytes(25 * 1024 * 1024)]);
+  const pptx = new JSZip();
+  const relationships = (list) => `<Relationships>${list.map(([id, type, target]) =>
+    `<Relationship Id="${id}" Type="x/${type}" Target="${target}"/>`).join("")}</Relationships>`;
+  const video = (id) => `<p:pic><p:nvPicPr><p:cNvPr id="2" name="v"/><p:nvPr><a:videoFile r:link="${id}"/></p:nvPr></p:nvPicPr><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="952500" cy="952500"/></a:xfrm></p:spPr></p:pic>`;
+  pptx.file("ppt/presentation.xml", `<p:presentation><p:sldIdLst><p:sldId r:id="s"/></p:sldIdLst><p:sldSz cx="12192000" cy="6858000"/></p:presentation>`);
+  pptx.file("ppt/_rels/presentation.xml.rels", relationships([["s", "slide", "slides/slide1.xml"]]));
+  pptx.file("ppt/slides/slide1.xml", `<p:sld><p:cSld><p:spTree>${video("a")}${video("b")}</p:spTree></p:cSld></p:sld>`);
+  pptx.file("ppt/slides/_rels/slide1.xml.rels", relationships([["a", "video", "../media/a.mp4"], ["b", "video", "../media/b.mov"]]));
+  pptx.file("ppt/media/a.mp4", bigVideo);
+  pptx.file("ppt/media/b.mov", Buffer.from("quicktime clip"));
+  const pptxForm = new FormData();
+  pptxForm.append("file", new Blob([await pptx.generateAsync({ type: "nodebuffer" })]), "video.pptx");
+  const previewRes = await fetch(`${base}/api/studio/import-pptx/preview`, { method: "POST", headers: { cookie }, body: pptxForm });
+  const preview = await previewRes.json();
+  assert.equal(previewRes.status, 200, preview.error);
+  const pptxCanvas = preview.slides[0].canvasSlide;
+  const videoUrls = (slide) => slide.data.elements.filter((e) => e.type === "video").map((e) => e.mediaUrl);
+  assert.deepEqual(videoUrls(pptxCanvas).map((u) => path.extname(u)), [".mp4", ".mov"]);
+  const videoDeck = (await req("/api/studio/decks", { method: "POST", cookie, body: { title: "Видео" } })).json.deck.id;
+  assert.equal((await req(`/api/studio/decks/${videoDeck}/slides`, { method: "POST", cookie,
+    body: { productId: null, slides: [pptxCanvas] } })).status, 200);
+  const videoPkg = await (await fetch(`${base}/api/studio/decks/${videoDeck}/package`, { headers: { cookie } })).arrayBuffer();
+  const videoZip = await JSZip.loadAsync(videoPkg);
+  videoZip.file("media/notes.exe", "x");
+  const videoForm = new FormData();
+  videoForm.append("file", new Blob([await videoZip.generateAsync({ type: "nodebuffer" })]), "video.cuestage.zip");
+  const videoImp = await fetch(`${base}/api/studio/decks/import-package`, { method: "POST", headers: { cookie }, body: videoForm });
+  const videoRes = await videoImp.json();
+  assert.equal(videoImp.status, 200, videoRes.error);
+  assert.equal(videoRes.importedMedia, 2);
+  assert.deepEqual(videoRes.skippedMedia, ["media/notes.exe"]);
+  const videoSlides = (await req(`/api/studio/decks/${videoRes.deck.id}`, { cookie })).json.deck.slides;
+  const [mp4Url, movUrl] = videoUrls(videoSlides.find((s) => s.layout === "canvas"));
+  const fetchMedia = async (url) => {
+    const res = await fetch(base + url, { headers: { cookie } });
+    assert.equal(res.status, 200);
+    return [res.headers.get("content-type"), Buffer.from(await res.arrayBuffer())];
+  };
+  const [mp4Type, mp4Bytes] = await fetchMedia(mp4Url);
+  assert.equal(mp4Type, "video/mp4");
+  assert.ok(mp4Bytes.equals(bigVideo));
+  assert.deepEqual(await fetchMedia(movUrl), ["video/quicktime", Buffer.from("quicktime clip")]);
+
   // 5. Update existing deck in-place via import-package + targetDeckId
   const beforeVer = (await req(`/api/studio/decks/${deckId}`, { cookie })).json.version;
   assert.equal(manifest.sourceVersion, beforeVer);

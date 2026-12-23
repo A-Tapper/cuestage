@@ -6,19 +6,13 @@ import { ExportFrame, framesFor } from "./ExportFrame";
 import { captureStyles, frameImage, height, prepareMarkup, width } from "./capture";
 import { htmlWriter } from "./html";
 import { extractEditableText } from "./powerpointText";
+import { downloadFile } from "../team/api";
 
 export type ExportFormat = "html" | "pdf" | "pptx";
 
 function download(file: Blob, title: string, format: ExportFormat) {
   const name = title.replace(/[\u0000-\u001f<>:"/\\|?*]/g, " ").replace(/\s+/g, " ").trim().slice(0, 100);
-  const url = URL.createObjectURL(file);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = `${name || "Презентация"}.${format}`;
-  document.body.append(anchor);
-  anchor.click();
-  anchor.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 60000);
+  downloadFile(file, `${name || "Презентация"}.${format}`, 60000);
 }
 
 export async function exportPresentation(

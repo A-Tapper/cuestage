@@ -3,10 +3,8 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { pipeline } from "node:stream/promises";
 import { promisify } from "node:util";
-import JSZip from "jszip";
-import yauzl from "yauzl";
+import { mediaTypeOf, openZipArchive } from "./archive.js";
 import { createCanvasReader, readSpeakerNotes } from "./editableCanvas.js";
 import { XMLParser } from "fast-xml-parser";
 import {
@@ -125,6 +123,12 @@ function pickRenderWidth(input: DeckBinaryInput): string {
   return getInputByteSize(input) > 60 * 1024 * 1024 ? "1920" : "2560";
 }
 
+// A run stopped by the timeout would only burn the render queue for another three minutes.
+function rethrowIfKilled(err: unknown): void {
+  const { killed, signal } = err as { killed?: boolean; signal?: string | null };
+  if (killed || signal) throw err;
+}
+
 async function renderPdfPagesWithPdftoppm(
   pdftoppmCmd: string,
   pdfPath: string,
@@ -140,123 +144,13 @@ async function renderPdfPagesWithPdftoppm(
         maxBuffer: 10 * 1024 * 1024
       }
     );
-  } catch {
+  } catch (err) {
+    rethrowIfKilled(err);
     await execFileAsync(pdftoppmCmd, ["-png", "-r", "200", pdfPath, outPrefix], {
       timeout: 180_000,
       maxBuffer: 10 * 1024 * 1024
     });
   }
-}
-
-interface PptxArchive {
-  has(entryPath: string): boolean;
-  listPaths(): string[];
-  readText(entryPath: string): Promise<string | undefined>;
-  extractToFile(entryPath: string, destPath: string): Promise<boolean>;
-  close(): void;
-}
-
-function openZipFromFile(filePath: string): Promise<PptxArchive> {
-  return new Promise((resolve, reject) => {
-    yauzl.open(filePath, { lazyEntries: true, autoClose: false }, (err, zipfile) => {
-      if (err || !zipfile) {
-        reject(err || new Error("Не удалось открыть PPTX-архив"));
-        return;
-      }
-      const entries = new Map<string, yauzl.Entry>();
-      let settled = false;
-
-      const fail = (e: Error) => {
-        if (settled) return;
-        settled = true;
-        try {
-          zipfile.close();
-        } catch {
-          // ignore
-        }
-        reject(e);
-      };
-
-      zipfile.on("error", fail);
-      zipfile.on("entry", (entry: yauzl.Entry) => {
-        const norm = entry.fileName.replace(/\\/g, "/");
-        if (!norm.endsWith("/")) {
-          entries.set(norm, entry);
-        }
-        zipfile.readEntry();
-      });
-      zipfile.on("end", () => {
-        if (settled) return;
-        settled = true;
-        zipfile.removeListener("error", fail);
-
-        const openEntryStream = (entry: yauzl.Entry): Promise<NodeJS.ReadableStream> =>
-          new Promise((resStream, rejStream) => {
-            zipfile.openReadStream(entry, (streamErr, readStream) => {
-              if (streamErr || !readStream) {
-                rejStream(streamErr || new Error(`Не удалось прочитать ${entry.fileName}`));
-                return;
-              }
-              resStream(readStream);
-            });
-          });
-
-        resolve({
-          has: (p) => entries.has(p),
-          listPaths: () => Array.from(entries.keys()),
-          readText: async (p) => {
-            const entry = entries.get(p);
-            if (!entry) return undefined;
-            const stream = await openEntryStream(entry);
-            const chunks: Buffer[] = [];
-            let total = 0;
-            for await (const chunk of stream) {
-              const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-              total += buf.length;
-              if (total > 20 * 1024 * 1024) {
-                throw new Error(`XML-файл ${p} превышает лимит 20 МБ`);
-              }
-              chunks.push(buf);
-            }
-            return Buffer.concat(chunks).toString("utf8");
-          },
-          extractToFile: async (p, destPath) => {
-            const entry = entries.get(p);
-            if (!entry) return false;
-            const stream = await openEntryStream(entry);
-            await pipeline(stream, fs.createWriteStream(destPath));
-            return true;
-          },
-          close: () => {
-            try {
-              zipfile.close();
-            } catch {
-              // ignore
-            }
-          }
-        });
-      });
-
-      zipfile.readEntry();
-    });
-  });
-}
-
-async function openZipFromBuffer(buffer: Buffer): Promise<PptxArchive> {
-  const zip = await JSZip.loadAsync(buffer);
-  return {
-    has: (p) => Boolean(zip.file(p)),
-    listPaths: () => Object.keys(zip.files),
-    readText: async (p) => zip.file(p)?.async("string"),
-    extractToFile: async (p, destPath) => {
-      const f = zip.file(p);
-      if (!f) return false;
-      const buf = await f.async("nodebuffer");
-      await fs.promises.writeFile(destPath, buf);
-      return true;
-    },
-    close: () => {}
-  };
 }
 
 async function renderPdfToPngUploads(
@@ -325,15 +219,17 @@ async function renderPptxExactToPngUploads(
         pptxPath
       ];
       const losslessPdfFilter =
-        'pdf:impress_pdf_Export:{"UseLosslessCompression":{"type":"boolean","value":"true"},"ReduceImageResolution":{"type":"boolean","value":"false"}}';
+        'pdf:impress_pdf_Export:{"UseLosslessCompression":{"type":"boolean","value":"true"},"ReduceImageResolution":{"type":"boolean","value":"false"},"ExportHiddenSlides":{"type":"boolean","value":"true"}}';
+      const plainPdfFilter = 'pdf:impress_pdf_Export:{"ExportHiddenSlides":{"type":"boolean","value":"true"}}';
       try {
         await execFileAsync(sofficeCmd, loArgs(losslessPdfFilter), {
           timeout: 180_000,
           maxBuffer: 10 * 1024 * 1024,
           env: loEnv
         });
-      } catch {
-        await execFileAsync(sofficeCmd, loArgs("pdf"), {
+      } catch (err) {
+        rethrowIfKilled(err);
+        await execFileAsync(sofficeCmd, loArgs(plainPdfFilter), {
           timeout: 180_000,
           maxBuffer: 10 * 1024 * 1024,
           env: loEnv
@@ -1601,9 +1497,7 @@ export async function parseUploadedPresentation(opts: {
     throw new Error("Поддерживаются файлы .pptx и .pdf");
   }
 
-  const archive = opts.filePath
-    ? await openZipFromFile(opts.filePath)
-    : await openZipFromBuffer(opts.buffer!);
+  const archive = await openZipArchive(opts.filePath ?? opts.buffer!);
 
   const artifacts: RawSlideArtifact[] = [];
   const fontXmlTexts: string[] = [];
@@ -1674,23 +1568,14 @@ export async function parseUploadedPresentation(opts: {
     ): Promise<{ url: string; kind: "image" | "gif" | "video" } | undefined> => {
       if (mediaCache.has(zipPath)) return mediaCache.get(zipPath);
       if (!archive.has(zipPath)) return undefined;
-      const extLower = path.posix.extname(zipPath).toLowerCase().replace(".", "");
-      const isVideo = ["mp4", "webm", "mov", "m4v"].includes(extLower);
-      const allowedExt = isVideo
-        ? extLower
-        : extLower === "jpeg"
-          ? "jpg"
-          : ["png", "jpg", "webp", "gif"].includes(extLower)
-            ? extLower
-            : null;
-      if (!allowedExt) return undefined;
-      const storedName = `${crypto.randomUUID()}.${allowedExt}`;
-      const ok = await archive.extractToFile(zipPath, path.join(opts.uploadsDir, storedName));
-      if (!ok) return undefined;
+      const type = mediaTypeOf(zipPath);
+      if (!type) return undefined;
+      const storedName = `${crypto.randomUUID()}.${type.ext}`;
+      await archive.extractToFile(zipPath, path.join(opts.uploadsDir, storedName));
       opts.onUpload?.(storedName);
       const saved = {
         url: `/uploads/${storedName}`,
-        kind: (isVideo ? "video" : allowedExt === "gif" ? "gif" : "image") as "image" | "gif" | "video"
+        kind: (type.mime.startsWith("video/") ? "video" : type.ext === "gif" ? "gif" : "image") as "image" | "gif" | "video"
       };
       mediaCache.set(zipPath, saved);
       return saved;
@@ -1914,6 +1799,7 @@ export async function parseUploadedPresentation(opts: {
   }
 
   let exactUrls: string[] = [];
+  let renderWarning: string | undefined;
   if (!prepared && opts.generateExact && caps.exactAvailable) {
     try {
       exactUrls = await renderPptxExactToPngUploads(
@@ -1923,8 +1809,11 @@ export async function parseUploadedPresentation(opts: {
         opts.onUpload,
         opts.fontsDir
       );
+      if (exactUrls.length !== artifacts.length) {
+        renderWarning = `Точный рендер не применён: получено страниц — ${exactUrls.length}, слайдов в файле — ${artifacts.length}. Импортируйте PDF, сохранённый из PowerPoint, или выберите другой режим.`;
+      }
     } catch {
-      exactUrls = [];
+      renderWarning = "Точный рендер не применён: не удалось обработать файл. Импортируйте PDF, сохранённый из PowerPoint, или выберите другой режим.";
     }
   }
 
@@ -1937,7 +1826,7 @@ export async function parseUploadedPresentation(opts: {
       speakerNotes: art.speakerNotes,
       data: art.canvasData
     };
-    // A renderer may omit hidden slides. Never pair a page with the wrong source.
+    // Never pair a page with the wrong source.
     const exactUrl = art.canvasData.pptxRender?.referenceUrl ??
       (exactUrls.length===artifacts.length ? exactUrls[i] : undefined);
     if (exactUrl && !canvasSlide.data.pptxRender) {
@@ -2003,7 +1892,7 @@ export async function parseUploadedPresentation(opts: {
     preservedMediaCount: aiResult.preservedMediaCount,
     capabilities: caps,
     slides: aiResult.transformedSlides ?? previews,
-    aiWarning: aiResult.aiWarning,
+    aiWarning: [renderWarning, aiResult.aiWarning].filter(Boolean).join(" ") || undefined,
     missingFonts
   };
 }

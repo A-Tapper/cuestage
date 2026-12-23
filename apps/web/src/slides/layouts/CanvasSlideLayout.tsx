@@ -2,6 +2,7 @@ import { currentCanvas, isMovingMedia } from "@annual/shared";
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import type { CanvasElement, Slide } from "@annual/shared";
 import { StyledMedia } from "./StyledMedia";
+import { embedSrc, EMBED_SANDBOX } from "../embed";
 import { CanvasText, patchCanvasText, textStyle } from "./CanvasText";
 import { CanvasChart } from "./CanvasChart";
 import { slidePicture } from "../../design-system/stageAppearance";
@@ -36,7 +37,10 @@ export function CanvasSlideLayout({
   const [guides, setGuides] = useState<SnapGuide[]>([]);
   const [editingId, setEditingId] = useState<string | null>(null);
 
-  const data = useMemo(() => currentCanvas(slide.data), [slide.data]);
+  const data = useMemo(
+    () => currentCanvas({ ...slide.data, elements: slide.data.elements.filter(Boolean) }),
+    [slide.data]
+  );
   const [unavailable, setUnavailable] = useState<Set<string>>(new Set());
   const failed = (url: string) => setUnavailable((prev) => new Set(prev).add(url));
   const usable = (url?: string) => (url && !unavailable.has(url) ? url : undefined);
@@ -498,9 +502,11 @@ export function CanvasSlideLayout({
                   ))}
 
                 {el.type === "embed" &&
-                  (el.embedUrl ? (
+                  (embedSrc(el.embedUrl) ? (
                     <iframe
-                      src={el.embedUrl}
+                      src={embedSrc(el.embedUrl)}
+                      sandbox={EMBED_SANDBOX}
+                      referrerPolicy="no-referrer"
                       title="Встроенный фрейм"
                       allow="fullscreen"
                       className="w-full h-full border-0 bg-white"

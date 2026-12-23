@@ -100,6 +100,7 @@ import { TransitionEditor } from "../components/TransitionEditor";
 import { StageCanvas } from "../design-system/StageCanvas";
 import { PlaybackStage } from "../design-system/PlaybackStage";
 import { SlideRenderer } from "../slides/SlideRenderer";
+import { SlideBoundary } from "../slides/SlideBoundary";
 
 const STUDIO_LOGIN_STORAGE = "annual_user_login";
 
@@ -2484,69 +2485,72 @@ export function DeckStudioView() {
           </div>
 
           {selectedSlide && (
-            <SlideEditorPanel
-              slide={selectedSlide}
-              deckTransition={draft.transitionMs}
-              product={draft.products.find(p => p.id === selectedSlide.productId)}
-              allSlides={draft.slides}
-              onSeparate={() => {
-                const copy = duplicateSlide(draft, selectedSlide, selectedSlide.id);
-                pushHistory();
-                setDraft({ ...draft, polls: copy.polls, quizzes: copy.quizzes,
-                  slides: draft.slides.map(s => s.id === selectedSlide.id ? copy.slide : s) });
-              }}
-              onCopyStyle={(ids) => {
-                if (selectedSlide.layout !== "interactive") return;
-                pushHistory();
-                const slides = draft.slides.map(s => {
-                  if (!ids.has(s.id) || s.layout !== "interactive") return s;
-                  return { ...s, design: selectedSlide.design, themeOverride: selectedSlide.themeOverride,
-                    bgStyle: selectedSlide.bgStyle, accentOverride: selectedSlide.accentOverride,
-                    data: { ...s.data, backgroundColor: selectedSlide.data.backgroundColor,
-                      style: structuredClone(selectedSlide.data.style) } };
-                });
-                setDraft({ ...draft, slides });
-                flashStatus("Оформление скопировано на слайды · " + ids.size);
-              }}
-              authHeaders={authHeaders}
-              polls={draft.polls}
-              quizzes={draft.quizzes}
-              selectedCanvasElementId={selectedCanvasElementId}
-              onSelectCanvasElement={setSelectedCanvasElementId}
-              onChangeSlide={(updater) => {
-                const base = draftRef.current;
-                const cur = base?.slides.find((s) => s.id === selectedSlide.id);
-                if (!base || !cur) return;
-                pushHistory(`slide:${cur.id}`);
-                const updated = currentSlide(updater(cur));
-                const next = {
-                  ...base,
-                  slides: base.slides.map((s) => (s.id === cur.id ? updated : s))
-                };
-                draftRef.current = next;
-                setDraft(next);
-              }}
-              onChangePoll={(pollId, updater) => {
-                const cur = draft.polls[pollId];
-                if (!cur) return;
-                pushHistory(`poll:${pollId}`);
-                const updated = updater(cur);
-                setDraft({
-                  ...draft,
-                  polls: { ...draft.polls, [pollId]: updated }
-                });
-              }}
-              onChangeQuiz={(quizId, updater) => {
-                const cur = draft.quizzes[quizId];
-                if (!cur) return;
-                pushHistory(`quiz:${quizId}`);
-                const updated = updater(cur);
-                setDraft({
-                  ...draft,
-                  quizzes: { ...draft.quizzes, [quizId]: updated }
-                });
-              }}
-            />
+            <SlideBoundary slide={selectedSlide} className="p-6"
+              message="Поля слайда не удалось показать. Удалите слайд или восстановите прежнюю версию.">
+              <SlideEditorPanel
+                slide={selectedSlide}
+                deckTransition={draft.transitionMs}
+                product={draft.products.find(p => p.id === selectedSlide.productId)}
+                allSlides={draft.slides}
+                onSeparate={() => {
+                  const copy = duplicateSlide(draft, selectedSlide, selectedSlide.id);
+                  pushHistory();
+                  setDraft({ ...draft, polls: copy.polls, quizzes: copy.quizzes,
+                    slides: draft.slides.map(s => s.id === selectedSlide.id ? copy.slide : s) });
+                }}
+                onCopyStyle={(ids) => {
+                  if (selectedSlide.layout !== "interactive") return;
+                  pushHistory();
+                  const slides = draft.slides.map(s => {
+                    if (!ids.has(s.id) || s.layout !== "interactive") return s;
+                    return { ...s, design: selectedSlide.design, themeOverride: selectedSlide.themeOverride,
+                      bgStyle: selectedSlide.bgStyle, accentOverride: selectedSlide.accentOverride,
+                      data: { ...s.data, backgroundColor: selectedSlide.data.backgroundColor,
+                        style: structuredClone(selectedSlide.data.style) } };
+                  });
+                  setDraft({ ...draft, slides });
+                  flashStatus("Оформление скопировано на слайды · " + ids.size);
+                }}
+                authHeaders={authHeaders}
+                polls={draft.polls}
+                quizzes={draft.quizzes}
+                selectedCanvasElementId={selectedCanvasElementId}
+                onSelectCanvasElement={setSelectedCanvasElementId}
+                onChangeSlide={(updater) => {
+                  const base = draftRef.current;
+                  const cur = base?.slides.find((s) => s.id === selectedSlide.id);
+                  if (!base || !cur) return;
+                  pushHistory(`slide:${cur.id}`);
+                  const updated = currentSlide(updater(cur));
+                  const next = {
+                    ...base,
+                    slides: base.slides.map((s) => (s.id === cur.id ? updated : s))
+                  };
+                  draftRef.current = next;
+                  setDraft(next);
+                }}
+                onChangePoll={(pollId, updater) => {
+                  const cur = draft.polls[pollId];
+                  if (!cur) return;
+                  pushHistory(`poll:${pollId}`);
+                  const updated = updater(cur);
+                  setDraft({
+                    ...draft,
+                    polls: { ...draft.polls, [pollId]: updated }
+                  });
+                }}
+                onChangeQuiz={(quizId, updater) => {
+                  const cur = draft.quizzes[quizId];
+                  if (!cur) return;
+                  pushHistory(`quiz:${quizId}`);
+                  const updated = updater(cur);
+                  setDraft({
+                    ...draft,
+                    quizzes: { ...draft.quizzes, [quizId]: updated }
+                  });
+                }}
+              />
+            </SlideBoundary>
           )}
         </section>
       </div>

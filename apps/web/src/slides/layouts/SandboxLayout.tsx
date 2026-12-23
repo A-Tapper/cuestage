@@ -1,6 +1,7 @@
 import type { Product, Slide } from "@annual/shared";
 import { Code2, Film, Globe, ImageIcon } from "lucide-react";
 import { StyledMedia } from "./StyledMedia";
+import { embedSrc, EMBED_SANDBOX } from "../embed";
 import { slidePicture } from "../../design-system/stageAppearance";
 
 interface Props {
@@ -102,9 +103,11 @@ export function SandboxLayout({ slide, product }: Props) {
               ))}
 
             {mode === "embed" &&
-              (embedUrl ? (
+              (embedSrc(embedUrl) ? (
                 <iframe
-                  src={embedUrl}
+                  src={embedSrc(embedUrl)}
+                  sandbox={EMBED_SANDBOX}
+                  referrerPolicy="no-referrer"
                   title={headline || "Встроенный фрейм"}
                   className="absolute inset-0 w-full h-full bg-white border-0"
                   allow="fullscreen"

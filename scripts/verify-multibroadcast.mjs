@@ -278,16 +278,21 @@ async function run() {
     assert.deepEqual(soundLog, [["stage1",cue],["stage1",{action:"volume",volume:.2}],["stage1",{action:"stop"}]]);
     console.log("PASS: sound commands require a director and only reach enabled outputs in the same room");
 
-    const studio = io(baseUrl, { transports: ["websocket"], auth: { role: "studio", login: "alice" } });
-    socketsToClose.push(studio);
-    await onceEvent(studio, "connect");
+    const addInteractive = async (body) => {
+      const res = await fetch(`${baseUrl}/api/studio/decks/${deck1Id}/interactive`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-user-login": "alice" },
+        body: JSON.stringify(body)
+      });
+      assert.equal(res.status, 200);
+    };
     const { newPoll } = createDefaultSlide(null, "interactive", "poll");
     const { newQuiz } = createDefaultSlide(null, "interactive", "quiz");
     const quizId = newQuiz.id;
     const pollId = newPoll.id;
     const quizUpdated = onceEvent(aud1.socket, "deck:updated", config => Boolean(config.quizzes[quizId]));
     const directorUpdated = onceEvent(dir1.socket, "deck:updated", config => Boolean(config.quizzes[quizId]));
-    studio.emit("studio:patchInteractive", { deckId: deck1Id, kind: "quiz", id: quizId, config: newQuiz });
+    await addInteractive({ ...newQuiz, kind: "quiz", quizId });
     assert.equal((await quizUpdated).quizzes[quizId].correctIndex, -1);
     assert.equal((await directorUpdated).quizzes[quizId].correctIndex, newQuiz.correctIndex);
     const guestView = await fetch(`${baseUrl}/api/decks/${deck1Id}/public`).then(r => r.json());
@@ -296,7 +301,7 @@ async function run() {
     assert.equal(guestView.stageKey, "");
     assert.ok(guestView.speakers.every(s => !s.token));
     const pollUpdated = onceEvent(aud1.socket, "deck:updated", config => Boolean(config.polls[pollId]));
-    studio.emit("studio:patchInteractive", { deckId: deck1Id, kind: "poll", id: pollId, config: newPoll });
+    await addInteractive({ ...newPoll, kind: "poll", pollId });
     await pollUpdated;
     let opened = onceSnapshot(aud1.socket, s => s.interactive.quizzes[quizId]?.phase === "open");
     dir1.socket.emit("quiz:setPhase", { quizId, phase: "open" });

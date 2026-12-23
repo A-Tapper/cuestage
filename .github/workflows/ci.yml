@@ -55,6 +55,9 @@ jobs:
           node scripts/verify-multiquiz.mjs
           node scripts/verify-collab-pptx.mjs
           node --import tsx scripts/verify-editable-canvas.mts
+          node scripts/verify-section-import.mjs
+          node scripts/verify-fonts.mjs
+          node scripts/verify-archive-limits.mjs
 
       - name: Check a media-heavy live presentation with 216 connections
         run: node scripts/stress-test.mjs --team --heavy --timeout=90000 --join-interval=3

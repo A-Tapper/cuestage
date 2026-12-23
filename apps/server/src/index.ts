@@ -3,6 +3,7 @@ import JSZip from "jszip";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
 import Fastify, { type FastifyRequest } from "fastify";
@@ -47,6 +48,16 @@ import {
   sanitizeCueStageSlide
 } from "./ai/aiClient.js";
 import { createDatabase } from "./db/database.js";
+import {
+  ArchiveError,
+  MAX_DECK_JSON_BYTES,
+  MAX_MANIFEST_BYTES,
+  MAX_UPLOAD_BYTES,
+  mediaTypeOf,
+  mediaTypeOfMime,
+  openZipArchive,
+  type ZipArchive
+} from "./import/archive.js";
 import { detectExactCapabilities, parseUploadedPresentation } from "./import/pptxImporter.js";
 import {
   checkFontsAvailability,
@@ -57,13 +68,20 @@ import {
 import { InteractiveEngine } from "./interactive/engine.js";
 import { attachSocketGateway } from "./realtime/socketGateway.js";
 import { BroadcastManager } from "./state/broadcastManager.js";
-import { DeckStore, normalizeLogin } from "./state/deckStore.js";
+import { DeckImportError, DeckStore, normalizeLogin } from "./state/deckStore.js";
 import { TeamAccess, digest, readSessionCookie } from "./team/access.js";
 import { TeamUploads } from "./team/uploads.js";
 import { DesignRegistry } from "./team/designs.js";
 import { registerTeamAccess, teamRequestOrigin } from "./team/routes.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const REPO_ROOT = path.resolve(__dirname, "../../..");
+const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMain && fs.existsSync(path.join(REPO_ROOT, ".env"))) {
+  process.loadEnvFile(path.join(REPO_ROOT, ".env"));
+  // npm starts the server from apps/server; relative paths in .env are meant from the repo root.
+  process.chdir(REPO_ROOT);
+}
 const DEFAULT_DB_PATH = path.resolve(__dirname, "../../../data/presentation.sqlite");
 const DEFAULT_UPLOADS_DIR = path.resolve(__dirname, "../../../data/uploads");
 const DEFAULT_SERVER_TEMPLATES_PATH = path.resolve(
@@ -71,29 +89,7 @@ const DEFAULT_SERVER_TEMPLATES_PATH = path.resolve(
   "../../../data/server-templates/templates.json"
 );
 const TEAM_ARCHIVE_DIR = path.resolve(__dirname, "../../../data");
-const WEB_DIST_DIR = process.env.CUESTAGE_WEB_DIR || path.resolve(__dirname, "../../web/dist");
-
-const ALLOWED_MEDIA_MIME: Record<string, string> = {
-  "image/png": "png",
-  "image/jpeg": "jpg",
-  "image/jpg": "jpg",
-  "image/webp": "webp",
-  "image/gif": "gif",
-  "video/mp4": "mp4",
-  "video/webm": "webm"
-};
-
-const EXT_TO_MIME: Record<string, string> = {
-  ".png": "image/png",
-  ".jpg": "image/jpeg",
-  ".jpeg": "image/jpeg",
-  ".webp": "image/webp",
-  ".gif": "image/gif",
-  ".mp4": "video/mp4",
-  ".webm": "video/webm",
-  ".mov": "video/quicktime",
-  ".m4v": "video/mp4"
-};
+const WEB_DIST_DIR = path.resolve(process.env.CUESTAGE_WEB_DIR || path.join(__dirname, "../../web/dist"));
 
 export interface ServerOptions {
   port?: number;
@@ -114,17 +110,22 @@ function escapeCsvCell(value: string | number | boolean | null): string {
 
 export async function startPresentationServer(options: ServerOptions = {}) {
   const port = options.port ?? Number(process.env.PORT ?? 3001);
-  const host = options.host ?? process.env.HOST ?? "0.0.0.0";
+  const host = options.host ?? process.env.HOST ?? "127.0.0.1";
   const dbPath = options.dbPath ?? process.env.DB_PATH ?? DEFAULT_DB_PATH;
   const uploadsDir = options.uploadsDir ?? process.env.UPLOADS_DIR ?? DEFAULT_UPLOADS_DIR;
   const fontsDir = options.fontsDir ?? process.env.FONTS_DIR ?? path.join(path.dirname(uploadsDir), "fonts");
   const directorPin = options.directorPin ?? process.env.DIRECTOR_PIN ?? PRESENTATION_CONFIG.directorPin;
+  const teamMode = options.teamMode ?? process.env.CUESTAGE_TEAM === "1";
+  if (!teamMode && directorPin === PRESENTATION_CONFIG.directorPin && !/^(localhost|::1|127\.[\d.]+)$/.test(host)) {
+    throw new Error(
+      `HOST=${host} открывает сервер в сеть со стандартным PIN. Задайте свой DIRECTOR_PIN или включите командный режим (CUESTAGE_TEAM=1, см. README.md).`
+    );
+  }
 
   fs.mkdirSync(uploadsDir, { recursive: true });
   ensureFontConfigFile(fontsDir);
 
   const db = createDatabase(dbPath);
-  const teamMode = options.teamMode ?? process.env.CUESTAGE_TEAM === "1";
   const teamAccess = teamMode ? new TeamAccess(db, options.bootstrapToken ?? process.env.CUESTAGE_BOOTSTRAP_TOKEN) : undefined;
   const designs = new DesignRegistry(db, teamMode);
   const uploads = teamMode ? new TeamUploads(db) : undefined;
@@ -139,7 +140,16 @@ export async function startPresentationServer(options: ServerOptions = {}) {
   }
   const broadcastManager = new BroadcastManager(db, deckStore, originals, icons);
 
-  const app = Fastify({ logger: false, bodyLimit: 65 * 1024 * 1024, trustProxy: "loopback" });
+  const app = Fastify({
+    // Method and path only: bodies, headers and query strings carry API keys, sessions and director keys.
+    logger: { level: "warn", serializers: { req: (req) => ({ method: req.method, url: req.url.split("?")[0] }) } },
+    bodyLimit: MAX_DECK_JSON_BYTES,
+    trustProxy: "loopback"
+  });
+  // Fastify logs thrown errors itself; this also covers routes that answer 5xx on their own.
+  app.addHook("onResponse", async (req, reply) => {
+    if (reply.statusCode >= 500) req.log.error({ req, statusCode: reply.statusCode }, "request failed");
+  });
   if (!teamMode) await app.register(cors, { origin: true });
   await app.register(multipart, {
     limits: {
@@ -362,27 +372,26 @@ export async function startPresentationServer(options: ServerOptions = {}) {
       let invalidType = false;
 
       try {
-        for await (const part of req.parts({ limits: { fileSize: 20 * 1024 * 1024, files: 1 } })) {
+        for await (const part of req.parts({ limits: { fileSize: MAX_UPLOAD_BYTES, files: 1 } })) {
           if (part.type !== "file" || storedName) {
             if (part.type === "file") part.file.resume();
             continue;
           }
           const rawMime = (part.mimetype || "").toLowerCase().split(";")[0].trim();
-          const mimeFromExt = EXT_TO_MIME[path.extname(part.filename || "").toLowerCase()] || "";
-          mime = ALLOWED_MEDIA_MIME[rawMime] ? rawMime : mimeFromExt;
-          const ext = ALLOWED_MEDIA_MIME[mime];
-          if (!ext) {
+          const type = mediaTypeOfMime(rawMime) ?? mediaTypeOf(part.filename || "");
+          if (!type) {
             invalidType = true;
             part.file.resume();
             continue;
           }
-          storedName = `${crypto.randomUUID()}.${ext}`;
+          mime = type.mime;
+          storedName = `${crypto.randomUUID()}.${type.ext}`;
           targetPath = path.join(uploadsDir, storedName);
           part.file.on("data", (chunk: Buffer) => {
             size += chunk.length;
           });
           await pipeline(part.file, fs.createWriteStream(targetPath));
-          if (part.file.truncated || size > 20 * 1024 * 1024) {
+          if (part.file.truncated || size > MAX_UPLOAD_BYTES) {
             tooLarge = true;
           }
         }
@@ -396,7 +405,7 @@ export async function startPresentationServer(options: ServerOptions = {}) {
 
       if (invalidType) {
         if (targetPath) fs.rmSync(targetPath, { force: true });
-        return reply.code(400).send({ error: "Поддерживаются PNG, JPEG, WebP, GIF, MP4 и WebM" });
+        return reply.code(400).send({ error: "Поддерживаются PNG, JPEG, WebP, GIF, MP4, WebM и MOV" });
       }
       if (tooLarge) {
         if (targetPath) fs.rmSync(targetPath, { force: true });
@@ -416,10 +425,9 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     }
 
     const body = (req.body ?? {}) as { filename?: string; mimeType?: string; dataBase64?: string };
-    const mime = (body.mimeType || "").toLowerCase().trim();
-    const ext = ALLOWED_MEDIA_MIME[mime];
-    if (!ext) {
-      return reply.code(400).send({ error: "Поддерживаются PNG, JPEG, WebP, GIF, MP4 и WebM" });
+    const type = mediaTypeOfMime((body.mimeType || "").toLowerCase().trim());
+    if (!type) {
+      return reply.code(400).send({ error: "Поддерживаются PNG, JPEG, WebP, GIF, MP4, WebM и MOV" });
     }
 
     const rawBase64 = (body.dataBase64 || "").replace(/^data:[^;]+;base64,/, "").trim();
@@ -428,11 +436,11 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     }
 
     const buffer = Buffer.from(rawBase64, "base64");
-    if (buffer.length === 0 || buffer.length > 20 * 1024 * 1024) {
+    if (buffer.length === 0 || buffer.length > MAX_UPLOAD_BYTES) {
       return reply.code(400).send({ error: "Размер файла должен быть до 20 МБ" });
     }
 
-    const storedName = `${crypto.randomUUID()}.${ext}`;
+    const storedName = `${crypto.randomUUID()}.${type.ext}`;
     const targetPath = path.join(uploadsDir, storedName);
     await fs.promises.writeFile(targetPath, buffer);
     uploads?.register(storedName, userLogin);
@@ -440,7 +448,7 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     return {
       url: `/uploads/${storedName}`,
       size: buffer.length,
-      mimeType: mime
+      mimeType: type.mime
     };
   });
 
@@ -477,8 +485,7 @@ export async function startPresentationServer(options: ServerOptions = {}) {
       return reply.code(404).send({ error: "Not found" });
     }
 
-    const ext = path.extname(safeName).toLowerCase();
-    const mime = EXT_TO_MIME[ext] || "application/octet-stream";
+    const mime = mediaTypeOf(safeName)?.mime ?? "application/octet-stream";
     const stat = fs.statSync(filePath);
     const range = req.headers.range;
     const etag = `"${safeName}-${stat.size}"`;
@@ -848,6 +855,9 @@ export async function startPresentationServer(options: ServerOptions = {}) {
         transactionOpen = false;
       }
       return { ok: true, deck: summary };
+    } catch (err) {
+      if (err instanceof DeckImportError) return reply.code(err.status).send({ error: err.message });
+      throw err;
     } finally {
       if (transactionOpen) db.db.exec("ROLLBACK");
     }
@@ -875,22 +885,20 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     const source = deckStore.getDeckForStudio(req.params.deckId, login, isDirector);
     if (!source.ok) return reply.code(source.status).send({ error: source.message });
     const { deck: exported, version: sourceVersion } = source.payload;
-    let deckJson = JSON.stringify(exported, null, 2);
-    const UPLOAD_RE = /\/uploads\/([a-zA-Z0-9_-]+\.[a-zA-Z0-9]+)/g;
-    const foundNames = new Set<string>();
-    for (const m of deckJson.matchAll(UPLOAD_RE)) {
-      if (m[1]) foundNames.add(m[1]);
+    const deckJson = JSON.stringify(exported);
+    if (Buffer.byteLength(deckJson) > MAX_DECK_JSON_BYTES) {
+      return reply.code(413).send({ error: "Проект превышает лимит пакета 65 МБ. Уменьшите встроенные изображения или выгрузите JSON." });
     }
+    const UPLOAD_RE = /\/uploads\/([a-zA-Z0-9_-]+\.[a-zA-Z0-9]+)/g;
     const zip = new JSZip();
-    let mediaCount = 0;
-    for (const name of foundNames) {
+    const packed = new Map<string, Readable>();
+    for (const [, name] of deckJson.matchAll(UPLOAD_RE)) {
       const fullPath = path.join(uploadsDir, name);
-      if (!fs.existsSync(fullPath)) continue;
-      const stat = await fs.promises.stat(fullPath);
-      if (!stat.isFile()) continue;
-      zip.file(`media/${name}`, await fs.promises.readFile(fullPath));
-      deckJson = deckJson.replaceAll(`/uploads/${name}`, `media/${name}`);
-      mediaCount += 1;
+      if (packed.has(name) || !fs.existsSync(fullPath) || !fs.statSync(fullPath).isFile()) continue;
+      // The generator opens the file only when its turn comes, so a large deck does not hold hundreds of descriptors.
+      const media = Readable.from((async function* () { yield* fs.createReadStream(fullPath); })());
+      packed.set(name, media);
+      zip.file(`media/${name}`, media);
     }
     const manifest: CuestagePackageManifest = {
       format: "cuestage-package-1",
@@ -898,11 +906,14 @@ export async function startPresentationServer(options: ServerOptions = {}) {
       sourceDeckId: req.params.deckId,
       sourceVersion,
       sourceTitle: exported.title,
-      mediaCount
+      mediaCount: packed.size
     };
-    zip.file("manifest.json", JSON.stringify(manifest, null, 2));
-    zip.file("deck.json", deckJson);
-    const buf = await zip.generateAsync({ type: "nodebuffer", compression: "DEFLATE" });
+    zip.file("manifest.json", JSON.stringify(manifest, null, 2), { compression: "DEFLATE" });
+    zip.file(
+      "deck.json",
+      deckJson.replace(UPLOAD_RE, (url, name) => (packed.has(name) ? `media/${name}` : url)),
+      { compression: "DEFLATE" }
+    );
     const safeSlug = (exported.title || req.params.deckId)
       .replace(/[^a-zA-Z0-9а-яА-ЯёЁ_-]+/g, "-")
       .replace(/^-+|-+$/g, "")
@@ -912,7 +923,8 @@ export async function startPresentationServer(options: ServerOptions = {}) {
       "Content-Disposition",
       `attachment; filename="${encodeURIComponent(safeSlug)}.cuestage.zip"; filename*=UTF-8''${encodeURIComponent(safeSlug)}.cuestage.zip`
     );
-    return reply.send(buf);
+    reply.raw.once("close", () => packed.forEach((media) => media.destroy()));
+    return reply.send(zip.generateNodeStream({ streamFiles: true }));
   });
 
   app.post("/api/studio/decks/import-package", async (req, reply) => {
@@ -921,158 +933,168 @@ export async function startPresentationServer(options: ServerOptions = {}) {
       return reply.code(401).send({ error: "Введите логин" });
     }
     const query = (req.query ?? {}) as { targetDeckId?: string; title?: string; isPublic?: string };
-    let zipBuffer: Buffer | null = null;
+    let zipSource: string | Buffer | null = null;
+    let tmpFilePath: string | null = null;
+    let archive: ZipArchive | undefined;
     let targetDeckId = typeof query.targetDeckId === "string" ? query.targetDeckId.trim() : "";
     let titleOverride = typeof query.title === "string" ? query.title.trim() : "";
     let isPublic = query.isPublic === "1" || query.isPublic === "true";
 
-    if (req.isMultipart()) {
-      for await (const part of req.parts({ limits: { fileSize: 200 * 1024 * 1024, files: 1 } })) {
-        if (part.type === "file") {
-          const chunks: Buffer[] = [];
-          for await (const chunk of part.file) {
-            chunks.push(chunk as Buffer);
+    try {
+      if (req.isMultipart()) {
+        for await (const part of req.parts({ limits: { fileSize: 200 * 1024 * 1024, files: 1 } })) {
+          if (part.type === "file") {
+            tmpFilePath = path.join(os.tmpdir(), `cuestage-upload-${crypto.randomUUID()}.zip`);
+            await pipeline(part.file, fs.createWriteStream(tmpFilePath));
+            if (fs.statSync(tmpFilePath).size > 0) zipSource = tmpFilePath;
+          } else {
+            const val = String(part.value ?? "").trim();
+            if (part.fieldname === "targetDeckId" && val) targetDeckId = val;
+            else if (part.fieldname === "title" && val) titleOverride = val;
+            else if (part.fieldname === "isPublic") isPublic = val === "1" || val === "true";
           }
-          zipBuffer = Buffer.concat(chunks);
-        } else {
-          const val = String(part.value ?? "").trim();
-          if (part.fieldname === "targetDeckId" && val) targetDeckId = val;
-          else if (part.fieldname === "title" && val) titleOverride = val;
-          else if (part.fieldname === "isPublic") isPublic = val === "1" || val === "true";
         }
+      } else if (Buffer.isBuffer(req.body) && req.body.length > 0) {
+        zipSource = req.body;
       }
-    } else if (Buffer.isBuffer(req.body)) {
-      zipBuffer = req.body;
-    }
 
-    if (!zipBuffer || zipBuffer.length === 0) {
-      return reply.code(400).send({ error: "Загрузите архив .cuestage.zip" });
-    }
-    if (isPublic && needsAgentConfirmation(req)) {
-      return reply.code(400).send({ error: "Подтвердите доступ всей команды" });
-    }
-
-    let zip: JSZip;
-    try {
-      zip = await JSZip.loadAsync(zipBuffer);
-    } catch {
-      return reply.code(400).send({ error: "Не удалось прочитать архив .cuestage.zip" });
-    }
-
-    let deckEntry = zip.file("deck.json");
-    if (!deckEntry) {
-      const candidates = Object.values(zip.files).filter(
-        (f) => !f.dir && f.name.endsWith(".json") && path.basename(f.name) !== "manifest.json"
-      );
-      deckEntry = candidates[0] ?? null;
-    }
-    if (!deckEntry) {
-      return reply.code(400).send({ error: "В архиве не найден deck.json" });
-    }
-
-    let baseVersion: number | undefined;
-    if (targetDeckId) {
-      if (!deckStore.canAccessDeck(targetDeckId, login)) {
-        return reply.code(403).send({ error: "Нет доступа к этой презентации" });
+      if (!zipSource) {
+        return reply.code(400).send({ error: "Загрузите архив .cuestage.zip" });
       }
-      let manifest: CuestagePackageManifest | undefined;
+      if (isPublic && needsAgentConfirmation(req)) {
+        return reply.code(400).send({ error: "Подтвердите доступ всей команды" });
+      }
+
       try {
-        const manifestText = await zip.file("manifest.json")?.async("string");
-        if (manifestText) manifest = JSON.parse(manifestText);
-      } catch {
-        return reply.code(400).send({ error: "Не удалось прочитать manifest.json" });
-      }
-      if (manifest?.format !== "cuestage-package-1" || manifest.sourceDeckId !== targetDeckId ||
-          !Number.isSafeInteger(manifest.sourceVersion)) {
-        return reply.code(409).send({ error: "Пакет без версии или от другой презентации. Откройте его как отдельную копию." });
-      }
-      baseVersion = manifest.sourceVersion;
-      if (baseVersion !== deckStore.getDeckVersionInfo(targetDeckId)?.version) {
-        return reply.code(409).send({ error: "После выгрузки пакета презентация изменилась. Откройте пакет как копию или скачайте свежую версию." });
-      }
-    }
-
-    const writtenFiles: string[] = [];
-    const cleanupWritten = () => {
-      for (const f of writtenFiles) {
-        try { fs.rmSync(f, { force: true }); } catch {}
-        uploads?.unregister(path.basename(f));
-      }
-    };
-
-    try {
-      const replacements = new Map<string, string>();
-      for (const entry of Object.values(zip.files)) {
-        if (entry.dir || !entry.name.startsWith("media/")) continue;
-        const rel = entry.name.slice("media/".length);
-        if (!rel || rel.includes("/") || rel.includes("\\") || rel.includes("..")) continue;
-        const extRaw = path.extname(rel).toLowerCase();
-        const mime = EXT_TO_MIME[extRaw];
-        const safeExt = mime ? ALLOWED_MEDIA_MIME[mime] : undefined;
-        if (!safeExt) continue;
-        const data = await entry.async("nodebuffer");
-        if (data.length === 0 || data.length > 20 * 1024 * 1024) {
-          cleanupWritten();
-          return reply.code(400).send({ error: "В пакете есть пустое вложение или файл больше 20 МиБ." });
-        }
-        const storedName = `${crypto.randomUUID()}.${safeExt}`;
-        const targetPath = path.join(uploadsDir, storedName);
-        await fs.promises.writeFile(targetPath, data);
-        writtenFiles.push(targetPath);
-        uploads?.register(storedName, login);
-        replacements.set(`media/${rel}`, `/uploads/${storedName}`);
+        // Package metadata is independent of the smaller cumulative PPTX XML budget.
+        archive = await openZipArchive(zipSource, MAX_DECK_JSON_BYTES + MAX_MANIFEST_BYTES);
+      } catch (err) {
+        return reply.code(400).send({
+          error: err instanceof ArchiveError ? err.message : "Не удалось прочитать архив .cuestage.zip"
+        });
       }
 
-      let deckText = await deckEntry.async("string");
-      for (const [from, to] of replacements) {
-        deckText = deckText.replaceAll(from, to);
+      const deckPath = archive.has("deck.json")
+        ? "deck.json"
+        : archive.listPaths().find((name) => name.endsWith(".json") && path.basename(name) !== "manifest.json");
+      if (!deckPath) {
+        return reply.code(400).send({ error: "В архиве не найден deck.json" });
       }
 
-      const parsed = JSON.parse(deckText) as Record<string, unknown>;
-      const config: Partial<PresentationConfig> =
-        parsed.format === "cuestage-local-1"
-          ? toStudioDeck(parsed as unknown as LocalProject, true)
-          : (parsed as Partial<PresentationConfig>);
-
-      if (!Array.isArray(config.slides) || config.slides.length < 1) {
-        cleanupWritten();
-        return reply.code(400).send({ error: "В пакете нет слайдов" });
-      }
-      if (config.slides.some(slide => !slide?.id || typeof slide.id !== "string" || !slide.data) ||
-          new Set(config.slides.map(slide => slide.id)).size !== config.slides.length) {
-        cleanupWritten();
-        return reply.code(400).send({ error: "В пакете есть повреждённые слайды или повторяющиеся идентификаторы." });
-      }
-      if (teamMode) {
-        const designError = designs.validateChanges(config.slides);
-        if (designError) {
-          cleanupWritten();
-          return reply.code(400).send({ error: designError });
-        }
-      }
-
+      let baseVersion: number | undefined;
       if (targetDeckId) {
-        const updated = deckStore.updateDeckFromImport(targetDeckId, config, login, baseVersion, titleOverride || undefined);
-        if (!updated.ok) {
-          cleanupWritten();
-          return reply.code(updated.status).send({ error: updated.message });
+        if (!deckStore.canAccessDeck(targetDeckId, login)) {
+          return reply.code(403).send({ error: "Нет доступа к этой презентации" });
         }
-        writtenFiles.length = 0;
-        syncActiveDeckIfMatched(targetDeckId);
-        return {
-          ok: true,
-          deck: updated.deck,
-          version: updated.version,
-          updated: true,
-          importedMedia: replacements.size
-        };
+        let manifest: CuestagePackageManifest | undefined;
+        try {
+          const manifestText = await archive.readText("manifest.json", MAX_MANIFEST_BYTES);
+          if (manifestText) manifest = JSON.parse(manifestText);
+        } catch {
+          return reply.code(400).send({ error: "Не удалось прочитать manifest.json" });
+        }
+        if (manifest?.format !== "cuestage-package-1" || manifest.sourceDeckId !== targetDeckId ||
+            !Number.isSafeInteger(manifest.sourceVersion)) {
+          return reply.code(409).send({ error: "Пакет без версии или от другой презентации. Откройте его как отдельную копию." });
+        }
+        baseVersion = manifest.sourceVersion;
+        if (baseVersion !== deckStore.getDeckVersionInfo(targetDeckId)?.version) {
+          return reply.code(409).send({ error: "После выгрузки пакета презентация изменилась. Откройте пакет как копию или скачайте свежую версию." });
+        }
       }
 
-      const created = deckStore.importDeckForUser(config, login, titleOverride || undefined, isPublic);
-      return { ok: true, deck: created, importedMedia: replacements.size };
-    } catch {
-      cleanupWritten();
-      return reply.code(400).send({ error: "Некорректное содержимое архива .cuestage.zip" });
+      const skippedMedia: string[] = [];
+      const writtenFiles: string[] = [];
+      const cleanupWritten = () => {
+        for (const f of writtenFiles) {
+          try { fs.rmSync(f, { force: true }); } catch {}
+          uploads?.unregister(path.basename(f));
+        }
+      };
+
+      try {
+        const replacements = new Map<string, string>();
+        for (const name of archive.listPaths()) {
+          if (!name.startsWith("media/")) continue;
+          const rel = name.slice("media/".length);
+          const type = rel.includes("/") ? undefined : mediaTypeOf(rel);
+          if (!type) {
+            skippedMedia.push(name);
+            continue;
+          }
+          if (archive.sizeOf(name) === 0) {
+            cleanupWritten();
+            return reply.code(400).send({ error: "В пакете есть пустое вложение." });
+          }
+          const storedName = `${crypto.randomUUID()}.${type.ext}`;
+          const targetPath = path.join(uploadsDir, storedName);
+          await archive.extractToFile(name, targetPath);
+          writtenFiles.push(targetPath);
+          uploads?.register(storedName, login);
+          replacements.set(name, `/uploads/${storedName}`);
+        }
+
+        let deckText = (await archive.readText(deckPath, MAX_DECK_JSON_BYTES))!;
+        if (replacements.size > 0) {
+          // One pass: thousands of replaceAll calls over a large deck.json would block live shows.
+          const names = [...replacements.keys()].sort((a, b) => b.length - a.length);
+          const pattern = names.map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
+          deckText = deckText.replace(new RegExp(pattern, "g"), (name) => replacements.get(name)!);
+        }
+
+        const parsed = JSON.parse(deckText) as Record<string, unknown>;
+        const config: Partial<PresentationConfig> =
+          parsed.format === "cuestage-local-1"
+            ? toStudioDeck(parsed as unknown as LocalProject, true)
+            : (parsed as Partial<PresentationConfig>);
+
+        if (!Array.isArray(config.slides) || config.slides.length < 1) {
+          cleanupWritten();
+          return reply.code(400).send({ error: "В пакете нет слайдов" });
+        }
+        if (config.slides.some(slide => !slide?.id || typeof slide.id !== "string" || !slide.data) ||
+            new Set(config.slides.map(slide => slide.id)).size !== config.slides.length) {
+          cleanupWritten();
+          return reply.code(400).send({ error: "В пакете есть повреждённые слайды или повторяющиеся идентификаторы." });
+        }
+        if (teamMode) {
+          const designError = designs.validateChanges(config.slides);
+          if (designError) {
+            cleanupWritten();
+            return reply.code(400).send({ error: designError });
+          }
+        }
+
+        if (targetDeckId) {
+          const updated = deckStore.updateDeckFromImport(targetDeckId, config, login, baseVersion, titleOverride || undefined);
+          if (!updated.ok) {
+            cleanupWritten();
+            return reply.code(updated.status).send({ error: updated.message });
+          }
+          writtenFiles.length = 0;
+          syncActiveDeckIfMatched(targetDeckId);
+          return {
+            ok: true,
+            deck: updated.deck,
+            version: updated.version,
+            updated: true,
+            importedMedia: replacements.size,
+            skippedMedia
+          };
+        }
+
+        const created = deckStore.importDeckForUser(config, login, titleOverride || undefined, isPublic);
+        return { ok: true, deck: created, importedMedia: replacements.size, skippedMedia };
+      } catch (err) {
+        cleanupWritten();
+        if (err instanceof ArchiveError || err instanceof DeckImportError) {
+          return reply.code(err.status).send({ error: err.message });
+        }
+        return reply.code(400).send({ error: "Некорректное содержимое архива .cuestage.zip" });
+      }
+    } finally {
+      archive?.close();
+      if (tmpFilePath) fs.rmSync(tmpFilePath, { force: true });
     }
   });
 
@@ -1652,6 +1674,31 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     }
   });
 
+  const importPresentation = async (
+    login: string,
+    opts: Omit<Parameters<typeof parseUploadedPresentation>[0], "uploadsDir" | "fontsDir" | "onUpload" | "designCatalog">
+  ) => {
+    const stored: string[] = [];
+    try {
+      return await parseUploadedPresentation({
+        ...opts,
+        uploadsDir,
+        fontsDir,
+        onUpload: name => {
+          stored.push(name);
+          uploads?.register(name, login);
+        },
+        designCatalog: designs.catalog(login, false)
+      });
+    } catch (err) {
+      for (const name of stored) {
+        fs.rmSync(path.join(uploadsDir, name), { force: true });
+        uploads?.unregister(name);
+      }
+      throw err;
+    }
+  };
+
   app.post("/api/studio/import-pptx/preview", async (req, reply) => {
     const login = getStudioLogin(req);
     const isDirector = isDirectorHeader(req);
@@ -1691,12 +1738,9 @@ export async function startPresentationServer(options: ServerOptions = {}) {
           return reply.code(400).send({ error: "Файл не передан" });
         }
 
-        const preview = await parseUploadedPresentation({
+        const preview = await importPresentation(login, {
           filename,
           filePath: tmpFilePath,
-          uploadsDir,
-          fontsDir,
-          onUpload: name => uploads?.register(name, login),
           generateExact: fields.generateExact === "true" || fields.generateExact === "1",
           aiApiKey: fields.aiApiKey || undefined,
           aiProvider: (fields.aiProvider as AiProviderType | undefined) || undefined,
@@ -1706,8 +1750,7 @@ export async function startPresentationServer(options: ServerOptions = {}) {
           aiUseVision: fields.aiUseVision !== undefined ? fields.aiUseVision !== "false" : undefined,
           aiRestructureSlides:
             fields.aiRestructureSlides !== undefined ? fields.aiRestructureSlides !== "false" : undefined,
-          aiDesign: fields.aiDesign || undefined,
-          designCatalog: designs.catalog(login, false)
+          aiDesign: fields.aiDesign || undefined
         });
         return { ok: true, ...preview };
       } catch (err) {
@@ -1747,12 +1790,9 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     }
 
     try {
-      const preview = await parseUploadedPresentation({
+      const preview = await importPresentation(login, {
         filename: body.filename || "presentation.pptx",
         buffer,
-        uploadsDir,
-        fontsDir,
-        onUpload: name => uploads?.register(name, login),
         generateExact: Boolean(body.generateExact),
         aiApiKey: body.aiApiKey,
         aiProvider: body.aiProvider,
@@ -1761,8 +1801,7 @@ export async function startPresentationServer(options: ServerOptions = {}) {
         aiCustomPrompt: body.aiCustomPrompt,
         aiUseVision: body.aiUseVision,
         aiRestructureSlides: body.aiRestructureSlides,
-        aiDesign: body.aiDesign,
-        designCatalog: designs.catalog(login, false)
+        aiDesign: body.aiDesign
       });
       return { ok: true, ...preview };
     } catch (err) {
@@ -1968,7 +2007,6 @@ export async function startPresentationServer(options: ServerOptions = {}) {
   };
 }
 
-const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMain) {
   startPresentationServer()
     .then(({ port }) => {

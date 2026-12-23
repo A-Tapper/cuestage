@@ -1,12 +1,10 @@
 import type {
   CurtainEffect,
-  Product,
   PublicPresentationConfig,
   Slide,
-  StudioCollaborator,
-  StudioStructureOp
+  StudioCollaborator
 } from "../types/deck.js";
-import type { InteractivePhase, PollConfig, QuizConfig, ReactionEmoji } from "../types/interactive.js";
+import type { InteractivePhase, ReactionEmoji } from "../types/interactive.js";
 import type { FloorControlMode, PresentationSnapshot } from "../types/session.js";
 
 export type OriginalNode = string | {
@@ -47,13 +45,10 @@ export interface ClientToServerEvents {
   "sound:ready": (ready: boolean) => void;
   "sound:check": () => void;
   "sound:command": (command: SoundCommand) => void;
-  "slide:next": () => void;
-  "slide:prev": () => void;
   "slide:goto": (payload: { slideIndex: number }) => void;
 
   "step:next": () => void;
   "step:prev": () => void;
-  "step:goto": (payload: { stepIndex: number }) => void;
 
   "curtain:setOpen": (payload: { open: boolean }) => void;
   "curtain:setEffect": (payload: { effect: CurtainEffect }) => void;
@@ -90,21 +85,7 @@ export interface ClientToServerEvents {
 
   // Collaborative Studio events
   "studio:join": (payload: { deckId: string }) => void;
-  "studio:leave": (payload: { deckId: string }) => void;
   "studio:presence": (payload: { deckId: string; activeSlideId: string | null }) => void;
-  "studio:patchSlide": (payload: { deckId: string; slideId: string; slide: Slide }) => void;
-  "studio:patchProduct": (payload: { deckId: string; productId: string; product: Product }) => void;
-  "studio:patchMeta": (payload: {
-    deckId: string;
-    patch: Partial<Pick<PublicPresentationConfig, "title" | "subtitle" | "year" | "bgStyle" | "zoomCleanMode" | "transitionMs" | "curtain">>;
-  }) => void;
-  "studio:patchInteractive": (payload: {
-    deckId: string;
-    kind: "poll" | "quiz";
-    id: string;
-    config: PollConfig | QuizConfig;
-  }) => void;
-  "studio:structureOp": (payload: { deckId: string; op: StudioStructureOp }) => void;
 }
 
 export interface ReactionBurstPayload {
@@ -135,21 +116,4 @@ export interface ServerToClientEvents {
   // Collaborative Studio broadcasts
   "studio:collaborators": (payload: { deckId: string; collaborators: StudioCollaborator[] }) => void;
   "studio:version": (payload: { deckId: string; version: number }) => void;
-  "studio:slidePatched": (payload: { deckId: string; slideId: string; slide: Slide; byLogin: string; version: number }) => void;
-  "studio:productPatched": (payload: { deckId: string; productId: string; product: Product; byLogin: string; version: number }) => void;
-  "studio:metaPatched": (payload: {
-    deckId: string;
-    patch: Partial<Pick<PublicPresentationConfig, "title" | "subtitle" | "year" | "bgStyle" | "zoomCleanMode" | "transitionMs" | "curtain">>;
-    byLogin: string;
-    version: number;
-  }) => void;
-  "studio:interactivePatched": (payload: {
-    deckId: string;
-    kind: "poll" | "quiz";
-    id: string;
-    config: PollConfig | QuizConfig;
-    byLogin: string;
-    version: number;
-  }) => void;
-  "studio:deckSynced": (payload: { deckId: string; deck: PublicPresentationConfig; byLogin: string; version: number }) => void;
 }

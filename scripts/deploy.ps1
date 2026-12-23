@@ -124,6 +124,9 @@ try {
   if ($defaultLlmRouterUrl) {
     $envLines += "DEFAULT_LLM_ROUTER_URL=$defaultLlmRouterUrl"
   }
+  if ($cfg["AI_ALLOWED_BASE_URLS"]) {
+    $envLines += "AI_ALLOWED_BASE_URLS=$($cfg["AI_ALLOWED_BASE_URLS"])"
+  }
   $b64Env = [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes(($envLines -join "`n")))
 
   $remoteScript = @"
@@ -152,6 +155,11 @@ cat > /etc/cron.d/cuestage-cleanup-uploads <<'CRON'
 0 4 * * 0 root /usr/local/bin/node /opt/annual-presentation/scripts/cleanup-uploads.mjs --db /var/lib/annual-presentation/presentation.sqlite --uploads /var/lib/annual-presentation/uploads --min-age-hours 168 --apply >> /var/log/cuestage-cleanup.log 2>&1
 CRON
 chmod 644 /etc/cron.d/cuestage-cleanup-uploads
+# Nightly database copy (VACUUM INTO is safe with WAL), last 14 kept. Uploads are NOT backed up.
+cat > /etc/cron.d/cuestage-backup <<'CRON'
+30 3 * * * root umask 077 && /usr/local/bin/node -e 'const fs=require("node:fs"),{DatabaseSync}=require("node:sqlite"),d="/var/lib/annual-presentation/backups/";new DatabaseSync("/var/lib/annual-presentation/presentation.sqlite",{readOnly:true}).prepare("VACUUM INTO ?").run(d+"nightly-"+new Date().toISOString().slice(0,10)+".sqlite");fs.readdirSync(d).filter(f=>f.startsWith("nightly-")).sort().slice(0,-14).forEach(f=>fs.unlinkSync(d+f))' >> /var/log/cuestage-backup.log 2>&1
+CRON
+chmod 644 /etc/cron.d/cuestage-backup
 systemctl start annual-presentation
 sleep 2
 systemctl is-active annual-presentation
@@ -161,6 +169,7 @@ systemctl is-active annual-presentation
   if ($LASTEXITCODE -ne 0) { throw "Remote deploy command failed" }
 
   Write-Host "DEPLOY_OK url=$publicUrl"
+  Write-Host "Not backed up: /var/lib/annual-presentation/uploads"
 } finally {
   if (Test-Path $tmpRoot) {
     Remove-Item -Recurse -Force $tmpRoot -ErrorAction SilentlyContinue

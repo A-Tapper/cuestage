@@ -163,18 +163,6 @@ export class LiveSessionStore {
     return this.gotoSlide(this.currentSlideIndex + 1);
   }
 
-  prevSlide(): boolean {
-    return this.gotoSlide(this.currentSlideIndex - 1);
-  }
-
-  gotoStep(stepIndex: number): boolean {
-    const clamped = this.clampStepIndex(stepIndex);
-    if (clamped === this.currentStepIndex) return false;
-    this.currentStepIndex = clamped;
-    this.persistNav();
-    return true;
-  }
-
   nextStep(): boolean {
     const maxStep = getSlideMaxStep(this.getCurrentSlide());
     if (this.currentStepIndex < maxStep) {

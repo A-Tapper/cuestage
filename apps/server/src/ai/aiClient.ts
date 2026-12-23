@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import {
   buildCueStageAiDesignGuide,
   DESIGN_IDS,
@@ -44,6 +45,7 @@ export function getDefaultLlmRouterUrl(): string {
 }
 export const DEFAULT_OPENAI_URL = "https://api.openai.com/v1";
 const GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta";
+const MAX_RESPONSE_BYTES = 5 * 1024 * 1024;
 
 const RECOMMENDED_MODEL_ORDER = [
   "codex/gpt-6.2-sol",
@@ -80,7 +82,7 @@ export class AiRequestError extends Error {
 }
 
 export function normalizeBaseUrl(url: string): string {
-  const trimmed = (url || "").trim().replace(/\/+$/, "");
+  const trimmed = (url || "").trim();
   if (!trimmed) {
     throw new AiRequestError(400, "Пустой базовый URL API");
   }
@@ -93,7 +95,38 @@ export function normalizeBaseUrl(url: string): string {
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
     throw new AiRequestError(400, "Базовый URL должен начинаться с http:// или https://");
   }
-  return trimmed;
+  // URL drops an empty "?" or "#", so look at the raw text: either one would cut off the path we append.
+  if (parsed.username || parsed.password || /[?#]/.test(trimmed)) {
+    throw new AiRequestError(400, "Уберите из базового URL логин, пароль и всё после «?» или «#»");
+  }
+  return `${parsed.origin}${parsed.pathname}`.replace(/\/+$/, "");
+}
+
+function allowedBaseUrls(): string[] {
+  const configured = [getDefaultLlmRouterUrl(), ...(process.env.AI_ALLOWED_BASE_URLS || "").split(",")];
+  return [DEFAULT_OPENAI_URL, GEMINI_BASE_URL, ...configured].flatMap((entry) => {
+    try {
+      return [normalizeBaseUrl(entry)];
+    } catch {
+      return [];
+    }
+  });
+}
+
+/** The server makes the request, so the server decides where it may go. */
+function requireAllowedBaseUrl(url: string): string {
+  const baseUrl = normalizeBaseUrl(url);
+  const allowed = allowedBaseUrls().some(
+    // An encoded slash or dot could climb out of the allowed prefix on the upstream side.
+    (entry) => baseUrl === entry || (baseUrl.startsWith(`${entry}/`) && !baseUrl.includes("%"))
+  );
+  if (!allowed) {
+    throw new AiRequestError(
+      400,
+      "Этот адрес API не разрешён на сервере. Выберите другого провайдера или попросите администратора добавить адрес в AI_ALLOWED_BASE_URLS."
+    );
+  }
+  return baseUrl;
 }
 
 export function resolveAiBaseUrl(provider: AiProviderType, customBaseUrl?: string): string {
@@ -104,10 +137,10 @@ export function resolveAiBaseUrl(provider: AiProviderType, customBaseUrl?: strin
     if (!customBaseUrl || !customBaseUrl.trim()) {
       throw new AiRequestError(400, "Укажите базовый URL OpenAI-совместимого API");
     }
-    return normalizeBaseUrl(customBaseUrl);
+    return requireAllowedBaseUrl(customBaseUrl);
   }
   if (provider === "openai") {
-    return normalizeBaseUrl(customBaseUrl?.trim() || DEFAULT_OPENAI_URL);
+    return requireAllowedBaseUrl(customBaseUrl?.trim() || DEFAULT_OPENAI_URL);
   }
   const resolved = customBaseUrl?.trim() || getDefaultLlmRouterUrl();
   if (!resolved) {
@@ -116,7 +149,7 @@ export function resolveAiBaseUrl(provider: AiProviderType, customBaseUrl?: strin
       "Укажите базовый URL LLM-роутера (или задайте переменную окружения DEFAULT_LLM_ROUTER_URL на сервере)"
     );
   }
-  return normalizeBaseUrl(resolved);
+  return requireAllowedBaseUrl(resolved);
 }
 
 export function isTextChatModel(modelId: string): boolean {
@@ -125,7 +158,7 @@ export function isTextChatModel(modelId: string): boolean {
   return !NON_TEXT_MODEL_RE.test(id);
 }
 
-function mapHttpStatusToError(status: number, detail?: string): AiRequestError {
+function mapHttpStatusToError(status: number): AiRequestError {
   if (status === 401) {
     return new AiRequestError(
       401,
@@ -156,17 +189,49 @@ function mapHttpStatusToError(status: number, detail?: string): AiRequestError {
   }
   return new AiRequestError(
     status >= 400 && status < 500 ? status : 400,
-    detail ? `Ошибка API (${status}): ${detail}` : `Ошибка API (${status})`
+    `Ошибка API (${status}). Проверьте адрес API и модель.`
   );
 }
 
-async function readErrorSnippet(resp: Response): Promise<string> {
+async function readBodyText(resp: Response): Promise<string> {
+  const chunks: Uint8Array[] = [];
+  let size = 0;
   try {
-    const txt = await resp.text();
-    return txt.slice(0, 220).replace(/\s+/g, " ").trim();
-  } catch {
-    return "";
+    for await (const chunk of resp.body ?? []) {
+      size += chunk.length;
+      if (size > MAX_RESPONSE_BYTES) {
+        throw new AiRequestError(502, "Ответ провайдера больше 5 МБ. Выберите другую модель или сократите запрос.");
+      }
+      chunks.push(chunk);
+    }
+  } catch (err) {
+    if (err instanceof AiRequestError) throw err;
+    throw new AiRequestError(502, "Провайдер не прислал ответ до конца. Повторите запрос.");
   }
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+async function readBodyJson(resp: Response): Promise<unknown> {
+  const text = await readBodyText(resp);
+  let data: unknown;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    data = null;
+  }
+  if (!data || typeof data !== "object") {
+    throw new AiRequestError(502, "Провайдер прислал ответ не в формате JSON. Проверьте адрес API.");
+  }
+  return data;
+}
+
+async function upstreamError(resp: Response, key: string): Promise<AiRequestError> {
+  const body = await readBodyText(resp).catch(() => "");
+  // The body stays in the server log only; a provider may echo the key back in it.
+  console.warn(
+    `[AI] upstream ${resp.status}: ${body.replaceAll(key, "***").slice(0, 220).replace(/\s+/g, " ").trim()}`
+  );
+  return mapHttpStatusToError(resp.status);
 }
 
 function sortModels(models: AiModelInfo[]): AiModelInfo[] {
@@ -197,6 +262,7 @@ export async function listAvailableModels(opts: {
     try {
       resp = await fetch(`${baseUrl}/models?key=${encodeURIComponent(key)}`, {
         method: "GET",
+        redirect: "error",
         signal: AbortSignal.timeout(15_000)
       });
     } catch (err) {
@@ -207,11 +273,10 @@ export async function listAvailableModels(opts: {
     }
 
     if (!resp.ok) {
-      const detail = await readErrorSnippet(resp);
-      throw mapHttpStatusToError(resp.status, detail);
+      throw await upstreamError(resp, key);
     }
 
-    const data = (await resp.json()) as {
+    const data = (await readBodyJson(resp)) as {
       models?: { name?: string; displayName?: string; supportedGenerationMethods?: string[] }[];
     };
 
@@ -245,6 +310,7 @@ export async function listAvailableModels(opts: {
       headers: {
         Authorization: `Bearer ${key}`
       },
+      redirect: "error",
       signal: AbortSignal.timeout(15_000)
     });
   } catch (err) {
@@ -255,11 +321,10 @@ export async function listAvailableModels(opts: {
   }
 
   if (!resp.ok) {
-    const detail = await readErrorSnippet(resp);
-    throw mapHttpStatusToError(resp.status, detail);
+    throw await upstreamError(resp, key);
   }
 
-  const data = (await resp.json()) as {
+  const data = (await readBodyJson(resp)) as {
     data?: { id?: string; owned_by?: string }[];
   };
 
@@ -372,6 +437,7 @@ export async function requestAiJson(opts: {
               responseMimeType: "application/json"
             }
           }),
+          redirect: "error",
           signal: AbortSignal.timeout(timeoutMs)
         }
       );
@@ -383,11 +449,10 @@ export async function requestAiJson(opts: {
     }
 
     if (!resp.ok) {
-      const detail = await readErrorSnippet(resp);
-      throw mapHttpStatusToError(resp.status, detail);
+      throw await upstreamError(resp, key);
     }
 
-    const data = (await resp.json()) as {
+    const data = (await readBodyJson(resp)) as {
       candidates?: { content?: { parts?: { text?: string }[] } }[];
     };
     const text = data.candidates?.[0]?.content?.parts?.[0]?.text || "";
@@ -422,6 +487,7 @@ export async function requestAiJson(opts: {
           { role: "user", content: userContent }
         ]
       }),
+      redirect: "error",
       signal: AbortSignal.timeout(timeoutMs)
     });
   } catch (err) {
@@ -432,11 +498,10 @@ export async function requestAiJson(opts: {
   }
 
   if (!resp.ok) {
-    const detail = await readErrorSnippet(resp);
-    throw mapHttpStatusToError(resp.status, detail);
+    throw await upstreamError(resp, key);
   }
 
-  const data = (await resp.json()) as {
+  const data = (await readBodyJson(resp)) as {
     choices?: { message?: { content?: unknown } }[];
   };
   const raw = extractMessageText(data.choices?.[0]?.message?.content);
@@ -517,6 +582,30 @@ function sanitizeTemplateValues(
   return { values: finalValues, valid: true };
 }
 
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return Boolean(v) && typeof v === "object" && !Array.isArray(v);
+}
+
+/** Fields that make a slide run or embed foreign markup. A model reads untrusted files, so it never sets them. */
+const ACTIVE_CONTENT_KEYS = ["allowScripts", "allowBackgroundScripts", "htmlCode", "backgroundHtmlCode", "embedUrl"];
+
+function isActiveMode(v: unknown): boolean {
+  return typeof v === "string" && /^\s*(html|embed)\s*$/i.test(v);
+}
+
+function stripActiveContent(raw: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(raw)) {
+    if (ACTIVE_CONTENT_KEYS.includes(k)) continue;
+    if ((k === "mode" || k === "backgroundMode") && isActiveMode(v)) continue;
+    if (k === "data" && isRecord(v)) out[k] = stripActiveContent(v);
+    else if (k === "elements" && Array.isArray(v)) {
+      out[k] = v.filter((el) => isRecord(el) && !isActiveMode(el.type)).map(stripActiveContent);
+    } else out[k] = v;
+  }
+  return out;
+}
+
 export function sanitizeCueStageSlide(
   raw: Record<string, unknown>,
   index: number,
@@ -526,7 +615,8 @@ export function sanitizeCueStageSlide(
     lenientTemplates?: boolean;
   }
 ): Slide {
-  const slide = sanitizeNativeSlide(raw, index, opts);
+  // lenientTemplates marks model output; MCP and manual edits come without it and keep their HTML.
+  const slide = sanitizeNativeSlide(opts?.lenientTemplates ? stripActiveContent(raw) : raw, index, opts);
   if (!opts?.lenientTemplates) {
     const design = DESIGN_IDS.find((id) => id === raw.design);
     const layout = DESIGN_LAYOUTS.find((id) => id === raw.designLayout);
@@ -1126,17 +1216,86 @@ function sanitizeNativeSlide(
   return { id, productId, layout: "hero", speakerNotes, data: heroData };
 }
 
+/** HTML, embeds and script flags always come from the current element, matched by id. */
+function mergeCanvasElements(prev: unknown[], next: unknown[]): Record<string, unknown>[] {
+  const originals = new Map(prev.filter(isRecord).map((el) => [el.id, el]));
+  return next.filter(isRecord).flatMap((el) => {
+    const orig = originals.get(el.id);
+    if (isActiveMode(el.type) && orig?.type !== el.type) return [];
+    const merged = { ...el };
+    for (const key of ACTIVE_CONTENT_KEYS) {
+      if (orig && key in orig) merged[key] = orig[key];
+      else delete merged[key];
+    }
+    return [merged];
+  });
+}
+
+/**
+ * The sanitizer knows only the fields a model may write and caps list sizes.
+ * Take everything else (styles, switches, untouched and extra items) back from the current slide.
+ */
+function keepCurrentFields(
+  prev: Record<string, unknown>,
+  merged: Record<string, unknown>,
+  clean: Record<string, unknown>
+): Record<string, unknown> {
+  const out = { ...clean };
+  for (const k of Object.keys(clean)) {
+    if (!(k in merged) && (typeof clean[k] === "boolean" || k === "imageFit")) delete out[k];
+  }
+  for (const [k, before] of Object.entries(prev)) {
+    const after = merged[k];
+    const cleaned = clean[k];
+    if (typeof before !== typeof after || isDeepStrictEqual(before, after)) {
+      out[k] = before;
+    } else if (!(k in clean)) {
+      out[k] = typeof after === "string" ? after : before;
+    } else if (typeof before === "string" && typeof after === "string" && typeof cleaned === "string") {
+      // Do not cut a rewrite mid-word when the current text was already over the limit (the shortest limit is 20).
+      if (cleaned.length >= 20 && before.length > cleaned.length && after.trim().startsWith(cleaned)) {
+        out[k] = after.trim().slice(0, before.length);
+      }
+    } else if (Array.isArray(before) && Array.isArray(after) && Array.isArray(cleaned)) {
+      if (before.some(isRecord)) {
+        out[k] = [
+          ...cleaned.map((item, i) =>
+            isRecord(before[i]) && isRecord(after[i]) ? keepCurrentFields(before[i], after[i], item) : item
+          ),
+          ...before.slice(cleaned.length, after.length)
+        ];
+      } else {
+        const texts = after.filter((t) => typeof t === "string" && t.trim());
+        out[k] = texts.length > 0 ? texts : before;
+      }
+    }
+  }
+  return out;
+}
+
 function mergeImprovedSlideData(currentSlide: Slide, nextData: Record<string, unknown>): Slide["data"] {
   const prev = currentSlide.data as unknown as Record<string, unknown>;
   const merged: Record<string, unknown> = { ...prev };
 
   for (const [k, v] of Object.entries(nextData)) {
     if (v === undefined || v === null) continue;
+    if (ACTIVE_CONTENT_KEYS.includes(k) || k === "mode" || k === "backgroundMode") continue;
     // Preserve media URLs from original slide if AI omitted or emptied them
     if ((k === "imageUrl" || k === "backgroundImageUrl" || k === "avatarUrl" || k === "mediaUrl") && !v) {
       continue;
     }
-    if (Array.isArray(prev[k]) && !Array.isArray(v)) {
+    const before = prev[k];
+    if (k === "elements") {
+      const elements = Array.isArray(before) && Array.isArray(v) ? mergeCanvasElements(before, v) : [];
+      if (elements.length > 0) merged[k] = elements;
+      continue;
+    }
+    if (before !== undefined && before !== null) {
+      if (typeof before !== typeof v || Array.isArray(before) !== Array.isArray(v)) continue;
+    }
+    if (Array.isArray(before) && before.some(isRecord)) {
+      const items = (v as unknown[]).map((item, i) => (isRecord(item) ? item : before[i])).filter(isRecord);
+      if (items.length > 0) merged[k] = items;
       continue;
     }
     merged[k] = v;
@@ -1201,10 +1360,21 @@ function mergeImprovedSlideData(currentSlide: Slide, nextData: Record<string, un
       }
       const checked = sanitizeTemplateValues(candidate, currentSlide.design, currentSlide.designLayout);
       merged.templateValues = checked.valid ? checked.values : prev.templateValues;
+    } else {
+      merged.templateValues = prev.templateValues;
     }
   }
 
-  return merged as unknown as Slide["data"];
+  if (["canvas", "sandbox", "interactive"].includes(currentSlide.layout)) {
+    return merged as unknown as Slide["data"];
+  }
+  const clean = sanitizeCueStageSlide({ ...currentSlide, data: merged }, 0);
+  // An unfinished slide (no picture yet, empty list) sanitizes into a hero: then accept only new texts.
+  const cleanData = clean.layout === currentSlide.layout ? (clean.data as unknown as Record<string, unknown>) : {};
+  const result = keepCurrentFields(prev, merged, cleanData);
+  // Gallery items above are the current ones with new captions, already safe and never reordered.
+  if (currentSlide.layout === "gallery" && Array.isArray(prev.items)) result.items = merged.items;
+  return result as unknown as Slide["data"];
 }
 
 export async function assistSlidesWithAi(opts: {

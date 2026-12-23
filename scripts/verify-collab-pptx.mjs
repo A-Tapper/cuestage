@@ -170,18 +170,13 @@ async function main() {
     ]);
 
     let latestCollabs = [];
-    const alicePatches = [];
-    const bobPatches = [];
-    let syncedDeck = null;
+    const seenVersions = { alice: 0, bob: 0 };
 
     sAlice.on("studio:collaborators", (p) => {
       latestCollabs = p.collaborators;
     });
-    sAlice.on("studio:slidePatched", (p) => alicePatches.push(p));
-    sBob.on("studio:slidePatched", (p) => bobPatches.push(p));
-    sBob.on("studio:deckSynced", (p) => {
-      syncedDeck = p.deck;
-    });
+    sAlice.on("studio:version", (p) => { seenVersions.alice = p.version; });
+    sBob.on("studio:version", (p) => { seenVersions.bob = p.version; });
 
     sAlice.emit("studio:join", { deckId });
     sBob.emit("studio:join", { deckId });
@@ -191,17 +186,28 @@ async function main() {
     }
 
     // Simultaneous per-slide patches on different slides
-    const updated1 = { ...slide1, data: { ...slide1.data, headline: "Правка Алисы" } };
-    const updated2 = { ...slide2, data: { ...slide2.data, milestone: "Правка Боба" } };
-    sAlice.emit("studio:patchSlide", { deckId, slideId: slide1.id, slide: updated1 });
-    sBob.emit("studio:patchSlide", { deckId, slideId: slide2.id, slide: updated2 });
+    const studioApi = async (login, method, route, body) => {
+      const res = await fetch(`${baseUrl}/api/studio/decks/${deckId}${route}`, {
+        method,
+        headers: { "Content-Type": "application/json", "x-user-login": login },
+        body: body && JSON.stringify(body)
+      });
+      assert.equal(res.status, 200);
+      return res.json();
+    };
+    const edits = await Promise.all([
+      studioApi("alice", "PATCH", `/slides/${slide1.id}`, { data: { headline: "Правка Алисы" } }),
+      studioApi("bob", "PATCH", `/slides/${slide2.id}`, { data: { milestone: "Правка Боба" } })
+    ]);
     await sleep(250);
 
-    if (!bobPatches.some((p) => p.slideId === slide1.id && p.slide.data.headline === "Правка Алисы")) {
-      throw new Error("Bob did not receive Alice's slide 1 patch");
-    }
-    if (!alicePatches.some((p) => p.slideId === slide2.id && p.slide.data.milestone === "Правка Боба")) {
-      throw new Error("Alice did not receive Bob's slide 2 patch");
+    // Each author learns about the other's edit through the revision and reloads the deck.
+    const editedVersion = Math.max(...edits.map((e) => e.version));
+    assert.deepEqual(seenVersions, { alice: editedVersion, bob: editedVersion });
+    for (const login of ["alice", "bob"]) {
+      const { deck } = await studioApi(login, "GET", "");
+      assert.equal(deck.slides[0].data.headline, "Правка Алисы");
+      assert.equal(deck.slides[1].data.milestone, "Правка Боба");
     }
 
     // 6. Test PPTX upload & parse preview
@@ -233,19 +239,14 @@ async function main() {
       throw new Error("Canvas slide elements not extracted properly");
     }
 
-    // 7. Import parsed PPTX slides via studio:structureOp
-    sAlice.emit("studio:structureOp", {
-      deckId,
-      op: {
-        type: "importSlides",
-        productId: null,
-        slides: [pSlide.transformSlide, pSlide.canvasSlide]
-      }
+    // 7. Import parsed PPTX slides
+    const { deck: importedDeck, version: importedVersion } = await studioApi("alice", "POST", "/slides", {
+      productId: null,
+      slides: [pSlide.transformSlide, pSlide.canvasSlide]
     });
     await sleep(250);
-    if (!syncedDeck || syncedDeck.slides.length !== 4) {
-      throw new Error(`Expected 4 slides after import, got ${syncedDeck?.slides?.length}`);
-    }
+    assert.equal(seenVersions.bob, importedVersion);
+    assert.equal(importedDeck.slides.length, 4);
 
     // Verify persistence in SQLite
     const persistedRes = await fetch(`${baseUrl}/api/studio/decks/${deckId}`, {
@@ -254,7 +255,7 @@ async function main() {
     const persisted = await persistedRes.json();
     // Both imports are in General. Bob's chapter follows the whole General folder.
     const expected = [slide1.id, pSlide.transformSlide.id, pSlide.canvasSlide.id, slide2.id];
-    for (const deck of [syncedDeck, persisted.deck]) {
+    for (const deck of [importedDeck, persisted.deck]) {
       assert.deepEqual(deck.slides.map(s => s.id), expected);
       assert.equal(deck.slides[0].data.headline, "Правка Алисы");
       assert.equal(deck.slides[3].data.milestone, "Правка Боба");

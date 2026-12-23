@@ -19,7 +19,7 @@ export function AssetPreloader({ slides, currentIndex }: AssetPreloaderProps) {
       if ("avatarUrl" in s.data && s.data.avatarUrl) urls.push(s.data.avatarUrl);
       if (s.layout === "gallery") {
         s.data.items.forEach((item) => {
-          if (item.url) urls.push(item.url);
+          if (item?.url) urls.push(item.url);
         });
       }
       if (s.layout === "sandbox" && s.data.mode === "image" && s.data.mediaUrl) {
@@ -28,7 +28,7 @@ export function AssetPreloader({ slides, currentIndex }: AssetPreloaderProps) {
       if (s.layout === "canvas") {
         if (!picture && s.data.backgroundImageUrl) urls.push(s.data.backgroundImageUrl);
         s.data.elements.forEach((el) => {
-          if (el.imageUrl) urls.push(el.imageUrl);
+          if (el?.imageUrl) urls.push(el.imageUrl);
         });
       }
       for (const imgUrl of urls) {
