@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import http from "node:http";
+import { createServer } from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -359,7 +359,7 @@ try {
 
   // MCP client side of baseVersion, against a stub that always answers with a conflict.
   const received = [];
-  const stub = http.createServer(async (req, res) => {
+  const stub = createServer(async (req, res) => {
     let text = "";
     for await (const chunk of req) text += chunk;
     received.push(JSON.parse(text).baseVersion);

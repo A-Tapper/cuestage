@@ -142,7 +142,7 @@ try {
   await post(ownRoute, { confirm: own }, owner, [403]);
   share(own, ["owner"]);
   await post(ownRoute, { confirm: own }, owner);
-  const unowned = server.deckStore.listDecks().find(d => !d.ownerLogin)?.id;
+  const unowned = server.db.db.prepare("SELECT id FROM decks WHERE coalesce(owner_login, '') = ''").get()?.id;
   assert.ok(unowned, "the default deck has no owner");
   await post(`decks/${unowned}/reset-participation`, { confirm: unowned }, other, [403]);
   await post(`decks/${unowned}/reset-participation`, { confirm: unowned }, owner);
