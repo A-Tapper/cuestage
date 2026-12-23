@@ -1286,3 +1286,7 @@ button.le-outline-empty {min-height:36px; color:#5435c6}
   .le-studio-grid > aside > * {flex:none}
   .le-studio-grid > aside > .le-outline {flex:0 1 auto; min-height:260px}
 }
+
+/* Text edited on the slide itself */
+.le-studio-preview [data-le-edit] {cursor:text; outline:3px solid #7c5cffa6; outline-offset:6px; border-radius:6px}
+.le-studio-preview [data-le-edit=on] {outline-color:#7c5cff; background:#7c5cff14; user-select:text; -webkit-user-select:text; overflow:visible; text-overflow:clip}

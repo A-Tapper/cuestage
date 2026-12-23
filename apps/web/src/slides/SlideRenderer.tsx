@@ -43,6 +43,7 @@ function renderLayout(
   deck: PublicPresentationConfig,
   snapshot: PresentationSnapshot,
   stepIndex: number,
+  animate: boolean,
   canvasOpts?: {
     interactive?: boolean;
     selectedId?: string | null;
@@ -66,7 +67,7 @@ function renderLayout(
     case "hero":
       return <HeroOverviewLayout slide={slide} product={product} stepIndex={stepIndex} />;
     case "kpi":
-      return <KpiGridLayout slide={slide} product={product} />;
+      return <KpiGridLayout slide={slide} product={product} animate={animate} />;
     case "media":
       return <MediaSlideLayout slide={slide} product={product} stepIndex={stepIndex} />;
     case "showcase":
@@ -145,7 +146,7 @@ function SlideContent({
       product={product} staticFrame={!layoutEntrance} showAllSteps={!animate && !overrideSlide && overrideStepIndex === undefined} />;
   }
 
-  const content = renderLayout(slide, deck, snapshot, stepIndex, {
+  const content = renderLayout(slide, deck, snapshot, stepIndex, animate && !reducedMotion, {
     interactive: canvasInteractive,
     selectedId: selectedCanvasElementId,
     onSelect: onSelectCanvasElement,
