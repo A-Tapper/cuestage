@@ -1,6 +1,6 @@
 # What this repo does
 
-CueStage helps a product manager prepare slides on a laptop, save an approved copy to a team workspace and run a live presentation. A personal agent uses a Skill (instructions and an offline checker) and MCP (a set of tools the agent can call). I assumed one Node process with a local SQLite database, two administrators, a few dozen authors and two meetings with tens of people each.
+CoreStudio helps a product manager prepare slides on a laptop, save an approved copy to a team workspace and run a live presentation. A personal agent uses a Skill (instructions and an offline checker) and MCP (a set of tools the agent can call). I assumed one Node process with a local SQLite database, two administrators, a few dozen authors and two meetings with tens of people each.
 
 This is the audit of commit `f0e8bbe`. File and line references point to that version. The fixes and test results below belong to the follow-up work. The assumed load is a design target, not a measured capacity.
 

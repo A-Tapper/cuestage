@@ -10,7 +10,7 @@ export function usePresentationWindow(id: string, clean: boolean) {
   useEffect(() => {
     if (!clean) return;
     const previous = document.title;
-    document.title = "CueStage — Демонстрация";
+    document.title = "CoreStudio — Демонстрация";
     const bus = typeof BroadcastChannel !== "undefined" ? new BroadcastChannel(nameFor(id)) : null;
     const announce = () => bus?.postMessage("open");
     const leave = () => bus?.postMessage("closed");
@@ -75,10 +75,10 @@ export function StageLauncher({deckId, mode}: {deckId:string; mode:"console"|"st
   const card = mode === "card";
   return <div className={card ? "stage-card" : "stage-launcher"}>
     <button type="button" className={card ? undefined : button} aria-label="Открыть экран" onClick={launch}
-      title={`${status} · В Zoom выберите «CueStage — Демонстрация». H — настройки звука, F — полный экран`}>
+      title={`${status} · В Zoom выберите «CoreStudio — Демонстрация». H — настройки звука, F — полный экран`}>
       <Monitor/><i data-open={open} aria-label={status} role="status"/>
       {card ? <span><strong>{open ? "Вернуться к экрану" : "Открыть экран"}</strong>
-        <small>В Zoom выберите «CueStage — Демонстрация». H — панель звука и настроек.</small></span>
+        <small>В Zoom выберите «CoreStudio — Демонстрация». H — панель звука и настроек.</small></span>
         : <span>{mode === "studio" ? "Экран" : open ? "Экран открыт" : "Открыть экран"}</span>}
     </button>
     <a className={card ? undefined : button} href={path} target="_blank" rel="noreferrer" title="Открыть в обычной вкладке" aria-label="Открыть в обычной вкладке">

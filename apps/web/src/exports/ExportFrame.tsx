@@ -69,7 +69,7 @@ export function ExportFrame({ deck, frame, editableText }: { deck: PublicPresent
           <span className="st-pill px-3.5 py-1 text-xs font-semibold uppercase tracking-wider">Итоги квиза</span>
           {slide.data.headline?.trim() && <h2 className="text-[36px] font-extrabold tracking-tight st-text">{slide.data.headline}</h2>}
           <p className="text-lg st-muted">
-            {slide.data.subtitle || "Итоговая таблица лидеров формируется в живом эфире CueStage."}
+            {slide.data.subtitle || "Итоговая таблица лидеров формируется в живом эфире CoreStudio."}
           </p>
         </div>
       </div>
@@ -105,7 +105,7 @@ export function ExportFrame({ deck, frame, editableText }: { deck: PublicPresent
     content = (
       <div className="flex-1 flex flex-col gap-4 py-2">
         <h2 className="text-[38px] font-black tracking-tight st-text">{slide.data.headline}</h2>
-        <div className="st-card flex-1 flex items-center justify-center text-lg st-muted">Этот блок доступен в CueStage.</div>
+        <div className="st-card flex-1 flex items-center justify-center text-lg st-muted">Этот блок доступен в CoreStudio.</div>
         {slide.data.caption && <p className="text-center text-sm st-muted">{slide.data.caption}</p>}
       </div>
     );

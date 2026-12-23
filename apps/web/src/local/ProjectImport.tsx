@@ -18,7 +18,7 @@ export async function readLocalProject(file: File) {
   const parsed = projectSchema.safeParse(data);
   if (!parsed.success)
     throw new Error(
-      "Нужен проект CueStage Local в формате .cue.json. Для JSON из Studio используйте импорт в Studio.",
+      "Нужен проект CoreStudio Local в формате .cue.json. Для JSON из Studio используйте импорт в Studio.",
     );
   return checkProjectImages(parsed.data);
 }
@@ -77,7 +77,7 @@ export function ProjectImport({
         >
           <FileUp size={42} strokeWidth={1.6} />
           <strong>Перетащите сюда .cue.json</strong>
-          <small>Файл CueStage Local до 100 МБ</small>
+          <small>Файл CoreStudio Local до 100 МБ</small>
           <input
             type="file"
             accept=".json,application/json"

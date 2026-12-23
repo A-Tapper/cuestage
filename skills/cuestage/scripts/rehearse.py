@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline rehearsal report for CueStage Local 1. Reads one file, writes only to stdout."""
+"""Offline rehearsal report for CoreStudio Local 1. Reads one file, writes only to stdout."""
 
 import argparse
 import base64
@@ -209,7 +209,7 @@ def report(project, wpm):
     keys(project, "format title theme slides", "design")
     if "design" in project:
         require(project["design"] in ("juicy","brand","bets"), "неизвестный стиль")
-    require(project["format"] == "cuestage-local-1", "нужен CueStage Local 1")
+    require(project["format"] == "cuestage-local-1", "нужен CoreStudio Local 1")
     require(isinstance(project["title"], str), "проверь название проекта")
     require(isinstance(project["theme"], str) and project["theme"] in THEMES, "неизвестная тема Local 1")
     slides = project["slides"]

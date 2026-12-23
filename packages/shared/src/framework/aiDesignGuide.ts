@@ -44,12 +44,12 @@ export interface AiDesignCatalogInput {
   preferredDesign?: string;
 }
 
-const AI_GUIDE_CORE = `# CueStage — Руководство по дизайну и трансформации презентаций
+const AI_GUIDE_CORE = `# CoreStudio — Руководство по дизайну и трансформации презентаций
 
-Ты — арт-директор и архитектор презентаций в системе **CueStage** (онлайн-сцена, Zoom-трансляции и живые выступления).
-Твоя задача: прочитать исходную презентацию целиком (тексты, таблицы, графики, изображения слайдов) и **пересобрать её заново в нативном стиле CueStage**, а не копировать «полотна текста» из PowerPoint/PDF.
+Ты — арт-директор и архитектор презентаций в системе **CoreStudio** (онлайн-сцена, Zoom-трансляции и живые выступления).
+Твоя задача: прочитать исходную презентацию целиком (тексты, таблицы, графики, изображения слайдов) и **пересобрать её заново в нативном стиле CoreStudio**, а не копировать «полотна текста» из PowerPoint/PDF.
 
-## 1. Философия и визуальные принципы CueStage
+## 1. Философия и визуальные принципы CoreStudio
 1. **1 слайд = 1 ключевая мысль.** Если в исходном слайде длинный абзац — вынеси главный вывод на экран (коротко), а детали, связки и пояснения перенеси в **суфлёр спикера** (\`speakerNotes\`).
 2. **Жёсткие лимиты плотности (для читаемости в Zoom):**
    - Заголовок (\`headline\`): максимум **6–9 слов** (до ~65 символов), конкретика и смысл, без канцелярита и точек в конце.
@@ -61,7 +61,7 @@ const AI_GUIDE_CORE = `# CueStage — Руководство по дизайну
 
 ## 2. Протокол чтения исходного слайда (2 шага)
 - **Шаг А (понять смысл и тип данных):** посмотри на текст + приложенное изображение слайда (если передано через Vision). Определи: это заголовок/раздел, ключевая метрика, сравнение «было/стало», дорожная карта, воронка, диаграмма, цитата, визуальный кейс/скриншот или выводы?
-- **Шаг Б (выбрать лучший шаблон CueStage из 16 нативных):**
+- **Шаг Б (выбрать лучший шаблон CoreStudio из 16 нативных):**
   - Титульный слайд / шок-цифра / 1 крупный тезис → \`anchor\`
   - Разделитель блока / старт темы → \`chapter\`
   - Главная идея + 2–5 ключевых тезисов (+ опционально картинка) → \`hero\`
@@ -91,7 +91,7 @@ const AI_GUIDE_CORE = `# CueStage — Руководство по дизайну
 4. **GIF и картинки** переноси через \`media\`, \`showcase\`, \`gallery\`, \`hero\` или \`sandbox\` (\`mode: "image"\`).
 5. Используй **ТОЛЬКО** реальные локальные \`url\` из \`mediaAssets\` / \`imageUrls\` (формата \`/uploads/...\`). **Никогда не придумывай и не угадывай URL.**
 
-## 5. Точные схемы \`data\` для 16 нативных шаблонов CueStage
+## 5. Точные схемы \`data\` для 16 нативных шаблонов CoreStudio
 - \`anchor\`: \`{ "eyebrow"?: string, "bigValue": string, "headline": string, "subtext"?: string }\`
 - \`chapter\`: \`{ "milestone": string, "statusLabel"?: string, "imageUrl"?: string }\`
 - \`hero\`: \`{ "badge": string, "headline": string, "lead": string, "highlights": string[], "imageUrl"?: string, "templateValues"?: Record<string, string> }\`
@@ -173,7 +173,7 @@ export function buildDynamicDesignCatalogSection(catalog?: AiDesignCatalogInput)
 
   if (preferred === "classic" || packs.length === 0) {
     return `## 7. Фирменные стили оформления (Design Packs)
-Пользователь выбрал **классический режим CueStage**: НЕ добавляй поля \`design\` и \`designLayout\` в слайды. Используй 16 нативных шаблонов CueStage и подбери подходящую тему \`recommendedThemeId\`.`;
+Пользователь выбрал **классический режим CoreStudio**: НЕ добавляй поля \`design\` и \`designLayout\` в слайды. Используй 16 нативных шаблонов CoreStudio и подбери подходящую тему \`recommendedThemeId\`.`;
   }
 
   const matchedPack = preferred !== "auto" ? packs.find((p) => p.id === preferred) : undefined;
@@ -222,10 +222,10 @@ export function buildDynamicDesignCatalogSection(catalog?: AiDesignCatalogInput)
   const modeDirective = matchedPack
     ? `Пользователь зафиксировал фирменный стиль \`"${matchedPack.id}"\` (**${matchedPack.name}**).
 Обязательно устанавливай \`"design": "${matchedPack.id}"\` на каждом слайде (кроме \`"sandbox"\`, где \`design\` ставить не нужно), а в корне ответа укажи \`"recommendedDesign": "${matchedPack.id}"\`.`
-    : `Ты можешь выбрать **один** подходящий фирменный стиль из доступных пакетов (\`"design": "<packId>"\` + \`"recommendedDesign": "<packId>"\` в корне ответа) либо оставить классический стиль CueStage (без \`design\`), если контент строго нейтральный. Не смешивай разные пакеты \`design\` в одной презентации; для слайдов \`"sandbox"\` (видео/iframe) \`design\` не указывай.`;
+    : `Ты можешь выбрать **один** подходящий фирменный стиль из доступных пакетов (\`"design": "<packId>"\` + \`"recommendedDesign": "<packId>"\` в корне ответа) либо оставить классический стиль CoreStudio (без \`design\`), если контент строго нейтральный. Не смешивай разные пакеты \`design\` в одной презентации; для слайдов \`"sandbox"\` (видео/iframe) \`design\` не указывай.`;
 
   return `## 7. Фирменные стили оформления и макеты (Design Packs & Presets)
-CueStage поддерживает фирменные дизайн-пакеты поверх нативных слайдов. ${modeDirective}
+CoreStudio поддерживает фирменные дизайн-пакеты поверх нативных слайдов. ${modeDirective}
 
 ### Доступные пакеты оформления
 ${packLines.join("\n")}${presetsBlock}${originalsBlock}
@@ -271,7 +271,7 @@ export function buildTransformDeckSystemPrompt(
   "suggestedProductName": "Короткое название раздела/темы (2-5 слов)",
   "recommendedThemeId": "aurora-gold",
   "recommendedDesign": "опционально ID выбранного дизайн-пакета (например brand, juicy, bets) или не указывай для классического стиля",
-  "deckStyleNotes": "1-2 предложения о том, как слайды переработаны в стиль CueStage (включая объединение/дробление, выбранный стиль и перенос медиа)",
+  "deckStyleNotes": "1-2 предложения о том, как слайды переработаны в стиль CoreStudio (включая объединение/дробление, выбранный стиль и перенос медиа)",
   "slides": [
     {
       "sourceIndices": [0],

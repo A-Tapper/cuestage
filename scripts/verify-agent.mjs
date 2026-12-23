@@ -80,7 +80,7 @@ try {
     assert(!existsSync(config) && !existsSync(skill));
     await install(["--url",url],key);
     assert.equal((await stat(config)).mode & 0o777,0o600);
-    assert((await readFile(skill, "utf8")).includes("CueStage"));
+    assert((await readFile(skill, "utf8")).includes("CoreStudio"));
     const registered = await run(client, ["mcp","get","cuestage"], {env,cwd:home,timeout:25000});
     assert(registered.stdout.includes("launch.mjs") && !registered.stdout.includes(key));
     await install(["--url",url], key, false);

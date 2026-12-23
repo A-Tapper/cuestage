@@ -384,7 +384,7 @@ export function SectionImportModal({
                 <div className="flex items-center justify-between gap-2">
                   <strong className="text-white truncate">{parsedFile.title}</strong>
                   <span className="text-emerald-200 shrink-0">
-                    {parsedFile.isLocalProject ? "CueStage Local (.cue.json)" : "Studio JSON"}
+                    {parsedFile.isLocalProject ? "CoreStudio Local (.cue.json)" : "Studio JSON"}
                   </span>
                 </div>
                 <div className="text-slate-300 flex flex-wrap gap-3">

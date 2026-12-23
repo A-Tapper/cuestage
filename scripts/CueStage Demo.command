@@ -36,5 +36,5 @@ for attempt in {1..100}; do
   fi
   sleep 0.1
 done
-echo "Не удалось запустить CueStage на порту 3010."
+echo "Не удалось запустить CoreStudio на порту 3010."
 exit 1

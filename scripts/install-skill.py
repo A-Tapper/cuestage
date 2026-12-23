@@ -1,4 +1,4 @@
-"""Install the skill from the unpacked CueStage distribution, without network access."""
+"""Install the skill from the unpacked CoreStudio distribution, without network access."""
 import argparse
 from pathlib import Path
 import shutil
@@ -6,7 +6,7 @@ import tempfile
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Установка навыка CueStage в профиль текущего пользователя")
+    parser = argparse.ArgumentParser(description="Установка навыка CoreStudio в профиль текущего пользователя")
     parser.add_argument("--client", required=True, choices=("codex", "claude"))
     args = parser.parse_args()
     root = Path(__file__).resolve().parent / "cuestage"
@@ -20,7 +20,7 @@ def main():
         built = Path(tmp) / "cuestage"
         shutil.copytree(root, built, ignore=shutil.ignore_patterns("__pycache__", "*.pyc", ".DS_Store"))
         built.rename(target)
-    print(f"Навык CueStage установлен в {target}. Откройте новый чат с агентом.")
+    print(f"Навык CoreStudio установлен в {target}. Откройте новый чат с агентом.")
 
 
 if __name__ == "__main__":

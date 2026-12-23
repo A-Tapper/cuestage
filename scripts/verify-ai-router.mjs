@@ -246,13 +246,13 @@ function startMockRouter() {
               ]
             };
           } else {
-            // Full CueStage AI PPTX/PDF deck transformation
+            // Full CoreStudio AI PPTX/PDF deck transformation
             const imgMatch = userText.match(/\/uploads\/[^"\\]+\.(?:png|jpg|jpeg|webp|gif)/i);
             const realImgUrl = imgMatch ? imgMatch[0] : undefined;
             replyJson = {
-              suggestedProductName: "Облачный релиз CueStage",
+              suggestedProductName: "Облачный релиз CoreStudio",
               recommendedThemeId: "ocean-teal",
-              deckStyleNotes: "Пересобрано по стандарту CueStage с выделением KPI и суфлёра.",
+              deckStyleNotes: "Пересобрано по стандарту CoreStudio с выделением KPI и суфлёра.",
               slides: [
                 {
                   sourceIndices: [0],
@@ -826,7 +826,7 @@ try {
     })
   });
   assert.equal(rGenClassic.status, 200);
-  assert.ok((seenSystemPrompts.at(-1) || "").includes("классический режим CueStage"));
+  assert.ok((seenSystemPrompts.at(-1) || "").includes("классический режим CoreStudio"));
 
   // Generate slides with preferredDesign="auto" -> picks up dynamic preset automatically
   const rGenAuto = await fetch(`${apiBase}/api/studio/ai/assist`, {

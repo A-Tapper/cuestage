@@ -6,13 +6,13 @@ import "./logo.css";
 
 export function Logo({compact = false}: {compact?: boolean}) {
   return <span className="cue-logo">
-    <svg width="40" height="36" viewBox="0 0 40 36" role="img" aria-label={compact ? "CueStage" : undefined} aria-hidden={!compact}>
+    <svg width="40" height="36" viewBox="0 0 40 36" role="img" aria-label={compact ? "CoreStudio" : undefined} aria-hidden={!compact}>
       <rect x="3" y="3" width="28" height="25" rx="6" fill="#b4a2ff" transform="rotate(-10 17 16)"/>
       <rect x="6" y="7" width="30" height="25" rx="6" fill="#8461ff" transform="rotate(-5 21 19)"/>
       <rect x="9" y="10" width="31" height="25" rx="6" fill="#5b36df"/>
       <path d="M21 17.8c0-1.2 1.2-1.8 2.2-1.2l7.2 4.6a1.55 1.55 0 010 2.6l-7.2 4.6c-1 .6-2.2 0-2.2-1.2z" fill="white"/>
     </svg>
-    {!compact && "CueStage"}
+    {!compact && "CoreStudio"}
   </span>;
 }
 
@@ -63,7 +63,7 @@ export function TeamHeader() {
         }}>
           <div><strong>{user?.displayName}</strong><p>@{user?.login}</p></div>
           <nav aria-label="Разделы">{links}</nav>
-          <Link to="/demo"><CirclePlay size={18}/>Гид по CueStage</Link>
+          <Link to="/demo"><CirclePlay size={18}/>Гид по CoreStudio</Link>
           <Link to="/agent#security"><KeyRound size={18}/>Сменить пароль</Link>
           <button onClick={() => void logout().catch(e => setError(message(e)))}><LogOut size={18}/>Выйти</button>
           {error && <p role="alert">{error}</p>}

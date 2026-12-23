@@ -1,8 +1,8 @@
-# CueStage MCP Server (`@cuestage/mcp`)
+# CoreStudio MCP Server (`@cuestage/mcp`)
 
-Model Context Protocol (MCP) сервер для подключения внешних ИИ-агентов (Cursor, Claude Desktop, Codex CLI, OpenCode, Antigravity) к живым проектам **CueStage**.
+Model Context Protocol (MCP) сервер для подключения внешних ИИ-агентов (Cursor, Claude Desktop, Codex CLI, OpenCode, Antigravity) к живым проектам **CoreStudio**.
 
-Агенты могут читать руководство по дизайну CueStage, просматривать существующие презентации, пересобирать слайды под единый стиль с суфлёром, добавлять разделы, управлять доступом и выводить презентацию в эфир — все изменения сразу синхронизируются с открытой Студией по WebSocket.
+Агенты могут читать руководство по дизайну CoreStudio, просматривать существующие презентации, пересобирать слайды под единый стиль с суфлёром, добавлять разделы, управлять доступом и выводить презентацию в эфир — все изменения сразу синхронизируются с открытой Студией по WebSocket.
 
 ## Настройка для участника команды
 
@@ -41,8 +41,8 @@ npm run build
 
 | Переменная | Назначение | По умолчанию |
 |---|---|---|
-| `CUESTAGE_URL` | Адрес запущенного сервера CueStage (локально или удалённо по HTTPS) | `http://localhost:3001` |
-| `CUESTAGE_TOKEN` | Персональный ключ MCP из рабочей области CueStage после вводного демо | не задан |
+| `CUESTAGE_URL` | Адрес запущенного сервера CoreStudio (локально или удалённо по HTTPS) | `http://localhost:3001` |
+| `CUESTAGE_TOKEN` | Персональный ключ MCP из рабочей области CoreStudio после вводного демо | не задан |
 | `CUESTAGE_LOGIN` | Логин для локального режима без командной авторизации | `mcp-agent` |
 | `CUESTAGE_DIRECTOR_PIN` | Опциональный PIN режиссёра для доступа к закрытым/чужим проектам и активации эфира | не задан |
 
@@ -96,12 +96,12 @@ CUESTAGE_LOGIN = "your-login"
 ## Что предоставляет MCP
 
 ### Ресурсы (`resources`)
-- `cuestage://design-guide` — полный гайд по стилю CueStage, правилам плотности и JSON-схемам 15 нативных шаблонов
+- `cuestage://design-guide` — полный гайд по стилю CoreStudio, правилам плотности и JSON-схемам 15 нативных шаблонов
 - `cuestage://themes` — 12 тем настроения (`MOOD_THEMES`)
 - `cuestage://archetypes` — 18 архетипов слайдов (`SLIDE_ARCHETYPES`)
 
 ### Промпты (`prompts`)
-- `transform_presentation_to_cuestage` — пошаговый сценарий чтения и пересборки существующей презентации под стиль CueStage
+- `transform_presentation_to_cuestage` — пошаговый сценарий чтения и пересборки существующей презентации под стиль CoreStudio
 - `create_cuestage_presentation` — сценарий создания новой презентации с нуля
 
 ### Инструменты (`tools`)

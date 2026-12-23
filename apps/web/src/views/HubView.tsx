@@ -29,7 +29,7 @@ export function HubView() {
             <div className="w-8 h-8 rounded-xl reflect-btn-primary flex items-center justify-center">
               <Sparkles className="w-4 h-4 text-white" />
             </div>
-            <span className="text-base font-bold tracking-tight text-white">CueStage</span>
+            <span className="text-base font-bold tracking-tight text-white">CoreStudio</span>
           </Link>
 
           <nav className="hidden md:flex items-center gap-7 text-sm text-slate-300">
@@ -320,7 +320,7 @@ export function HubView() {
                 Готово для команд любого размера
               </div>
               <h2 className="reflect-heading text-3xl sm:text-4xl font-bold">
-                Запустите свою следующую презентацию в CueStage
+                Запустите свою следующую презентацию в CoreStudio
               </h2>
               <p className="mt-3 text-sm sm:text-base text-slate-300">
                 Создайте проект в Студии — каждая презентация получает свои изолированные ссылки на экран, пульт режиссёра и QR-вход для зрителей.

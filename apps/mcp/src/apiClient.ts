@@ -70,7 +70,7 @@ export class CueStageApiClient {
         parsed && typeof parsed === "object" && "error" in parsed
           ? String((parsed as { error?: unknown }).error)
           : text || `HTTP ${resp.status}`;
-      throw new Error(`CueStage API ${method} ${path} -> ${resp.status}: ${msg}`);
+      throw new Error(`CoreStudio API ${method} ${path} -> ${resp.status}: ${msg}`);
     }
 
     return parsed as T;

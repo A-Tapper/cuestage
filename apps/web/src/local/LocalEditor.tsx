@@ -115,7 +115,7 @@ export default function LocalEditor() {
 
   useEffect(() => {
     let alive = true;
-    document.title = "CueStage · Локальный редактор";
+    document.title = "CoreStudio · Локальный редактор";
     const requestedId = entry.searchParams.get("id");
     if (session.current && sessionLogin.current === login && requestedId && requestedId === draftId.current) return;
     sessionLogin.current = login;

@@ -58,7 +58,7 @@ try {
   assert.ok(uris.includes("cuestage://archetypes"));
 
   const guideRead = await mcpClient.readResource({ uri: "cuestage://design-guide" });
-  assert.ok(guideRead.contents[0].text.includes("CueStage"));
+  assert.ok(guideRead.contents[0].text.includes("CoreStudio"));
 
   // 2. Prompts
   const promptList = await mcpClient.listPrompts();

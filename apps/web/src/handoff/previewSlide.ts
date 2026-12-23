@@ -12,7 +12,7 @@ export function previewSlide(deck: PublicPresentationConfig, slide: Slide): Slid
         data: {
           headline: headline || "Итоги квиза",
           badge: "Итоги квиза",
-          lead: subtitle || "Таблица лидеров и набранные баллы доступны в эфире CueStage.",
+          lead: subtitle || "Таблица лидеров и набранные баллы доступны в эфире CoreStudio.",
           highlights: [],
         },
       };

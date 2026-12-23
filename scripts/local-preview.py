@@ -8,7 +8,7 @@ from secrets import token_urlsafe
 from urllib.parse import urlsplit
 import webbrowser
 
-parser = argparse.ArgumentParser(description="CueStage Local")
+parser = argparse.ArgumentParser(description="CoreStudio Local")
 parser.add_argument("project", nargs="?", type=Path, help="Optional .cue.json to review")
 parser.add_argument("--port", type=int, default=4107)
 parser.add_argument("--no-browser", action="store_true")
