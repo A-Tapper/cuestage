@@ -5,7 +5,7 @@ import { getSocket } from "../../../app/socketClient";
 import { clips, SoundPlayer } from "./player";
 import "./soundboard.css";
 
-export function Soundboard({ active, connected, live }: {active:boolean; connected:boolean; live:boolean}) {
+export function Soundboard({ active, connected, live, stagePath }: {active:boolean; connected:boolean; live:boolean; stagePath:string}) {
   const local = useRef<SoundPlayer | null>(null);
   const [preview,setPreview] = useState<SoundId | null>(null);
   const [playing,setPlaying] = useState<SoundId | null>(null);
@@ -91,7 +91,8 @@ export function Soundboard({ active, connected, live }: {active:boolean; connect
       <div className="dc-sound-status" role="status" data-on={outputs>0}>
         {preview ? <><Headphones/>У вас · {clips[preview].label}</> :
          error ? "Не удалось включить звук. Попробуйте ещё раз." :
-         !outputs ? "На экране показа нажмите «Включить звуки»." :
+         !outputs ? <span>Звуки играют на экране показа. Откройте его, подвигайте мышью и нажмите «Включить звуки».{" "}
+           <a href={stagePath} target="_blank" rel="noreferrer">Открыть экран</a></span> :
          <><Radio/>{playing ? "В зале · "+clips[playing].label : outputs===1 ? "Экран готов" : "Экранов со звуком · "+outputs}</>}
       </div>
     </div>

@@ -407,7 +407,7 @@ export function DirectorView() {
         </section>
         <section className="dc-pane" hidden={tab!=="qa"}><QaDirectorControls questions={interactive.qa}
           screen={!!interactive.qaScreenOpen} ticker={interactive.qaTickerEnabled !== false} products={deck.products}/></section>
-        <Soundboard key={deckId} active={tab==="sounds"} connected={ready} live={live}/>
+        <Soundboard key={deckId} active={tab==="sounds"} connected={ready} live={live} stagePath={stagePath}/>
         <section className="dc-pane" hidden={tab!=="settings"}>
           <div className="dc-prefs"><button className="dc-btn" onClick={()=>setModal("shortcuts")}>Горячие клавиши</button>{toggle}</div>
           <DirectorSettings deck={deck} snapshot={snapshot} headers={headers} safe={safe} toggleSafe={()=>setSafe(!safe)}/>
