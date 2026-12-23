@@ -42,7 +42,7 @@ for (const slides of [
 }
 assert.equal(projectSchema.safeParse({ ...p, theme: "unknown" }).success, false);
 
-import { DESIGN_IDS, getSlideMaxStep, toStudioDeck } from "@annual/shared";
+import { DESIGN_IDS, getSlideMaxStep, SLIDE_ARCHETYPES, toStudioDeck, type Slide } from "@annual/shared";
 import { applyReview, compareProjects } from "../apps/web/src/local/review.ts";
 for (const design of DESIGN_IDS) {
   const deck = toStudioDeck({ ...p, design });
@@ -54,6 +54,15 @@ for (const design of DESIGN_IDS) {
   const local = toStudioDeck({ ...p, design }, true, false);
   assert.equal(local.slides[0].speakerNotes, p.slides[0].notes);
   assert.equal(getSlideMaxStep(local.slides.find((s) => s.id === question.id)), 1);
+}
+// A stored deck with a missing list must not blank the console or stop the live session.
+const lists = { bento: "items", hero: "highlights", showcase: "features", timeline: "items", gallery: "items", funnel: "stages", columns: "columns" };
+for (const { layout } of SLIDE_ARCHETYPES) {
+  for (const list of [undefined, null]) {
+    const data = { headline: "План", progressiveSteps: true, spotlightSteps: true, revealImagesOnFocus: true,
+      focusPoints: list, ...(layout in lists && { [lists[layout as keyof typeof lists]]: list }) };
+    assert.equal(getSlideMaxStep({ id: "x", productId: null, speakerNotes: "", layout, data } as unknown as Slide), 0, layout);
+  }
 }
 const reordered = structuredClone(p);
 for (const s of reordered.slides)

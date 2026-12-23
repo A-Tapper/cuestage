@@ -23,6 +23,8 @@ interface StageCanvasProps {
   showZoomSafe?: boolean;
   enableCurtain?: boolean;
   thumbnail?: boolean;
+  /** Export copies only .stage-surface-root, so full-screen media must be drawn inside it. */
+  capture?: boolean;
   slotRemainingSec?: number | null;
   children: ReactNode;
   qaOverlay?: ReactNode;
@@ -41,6 +43,7 @@ function Stage({
   showZoomSafe = false,
   enableCurtain = true,
   thumbnail = false,
+  capture = false,
   slotRemainingSec = null,
   children,
   qaOverlay
@@ -161,7 +164,8 @@ function Stage({
     slide.data.showContent !== false &&
     sandboxHasContent;
 
-  const nativeFullscreen = Boolean(isNativeCanvasFullscreen || isNativeSandboxFullscreen);
+  const mediaOnly = Boolean(isNativeCanvasFullscreen || isNativeSandboxFullscreen);
+  const nativeFullscreen = mediaOnly && !capture;
   // Native players sit beside the transformed stage. Keep StyledMedia's internal
   // z-index inside its own layer, below the curtain, QR, and blackout overlays.
   const nativeMediaClass = "absolute inset-0 w-full h-full isolate";
@@ -188,7 +192,7 @@ function Stage({
           : undefined
       }
     >
-      {isNativeCanvasFullscreen && slide?.layout === "canvas" && (
+      {nativeFullscreen && slide?.layout === "canvas" && (
         <>
           {canvasBgMode === "image" && slide.data.backgroundImageUrl && (
             <StyledMedia
@@ -225,7 +229,7 @@ function Stage({
         </>
       )}
 
-      {isNativeSandboxFullscreen && slide?.layout === "sandbox" && (
+      {nativeFullscreen && slide?.layout === "sandbox" && (
         <>
           {slide.data.mode === "image" && slide.data.mediaUrl && (
             <StyledMedia
@@ -285,7 +289,9 @@ function Stage({
           transform: `scale(${scale})`,
           ...(nativeFullscreen
             ? { background: "transparent", backgroundColor: "transparent", backgroundImage: "none" }
-            : {})
+            : mediaOnly
+              ? { background: (isSandboxOrCanvas && slide.data.backgroundColor) || "#050814" }
+              : {})
         }}
       >
         {picture && <div className="absolute inset-0 pointer-events-none" aria-hidden="true">
@@ -296,7 +302,7 @@ function Stage({
         </div>}
         {!picture && slide?.layout === "interactive" && slide.data.style &&
           <ActivityBackdrop style={slide.data.style} ink={theme.text} still={thumbnail} />}
-        {!nativeFullscreen && <div className="stage-dots absolute inset-0 pointer-events-none" />}
+        {!mediaOnly && <div className="stage-dots absolute inset-0 pointer-events-none" />}
 
         {/* Airy minimal top line (clear of Zoom top-right camera corner) */}
         {showHeader && (

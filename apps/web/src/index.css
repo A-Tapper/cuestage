@@ -177,14 +177,12 @@ textarea[rows="1"] {
   color: var(--st-text);
 }
 
-.stage-polarity-dark.stage-with-glow,
 .stage-polarity-dark.stage-bg-glow {
   background-image:
     radial-gradient(760px 480px at 14% 12%, var(--p-accent-glow-strong), transparent 70%),
     radial-gradient(600px 400px at 86% 86%, var(--p-accent-glow), transparent 70%);
 }
 
-.stage-polarity-light.stage-with-glow,
 .stage-polarity-light.stage-bg-glow {
   background-image:
     radial-gradient(700px 420px at 14% 12%, var(--p-accent-glow-strong), transparent 72%),
@@ -233,7 +231,6 @@ textarea[rows="1"] {
   background-size: 36px 36px;
 }
 
-.stage-zoom-clean .stage-dots,
 .stage-bg-clean .stage-dots,
 .stage-bg-grid .stage-dots {
   background-image: none;

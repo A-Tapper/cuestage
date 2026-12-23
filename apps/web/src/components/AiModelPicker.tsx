@@ -64,6 +64,14 @@ export function saveStoredAiConfig(cfg: AiStoredConfig): void {
   }
 }
 
+export function clearAiConfig(): void {
+  try {
+    sessionStorage.removeItem(AI_SESSION_KEY);
+  } catch {
+    // ignore blocked storage
+  }
+}
+
 export interface StudioCapabilities {
   exactAvailable: boolean;
   pdfAvailable: boolean;

@@ -1,5 +1,6 @@
 export const width = 1280;
 export const height = 720;
+export const UNAVAILABLE_BLOCK = "Этот блок доступен в CoreStudio.";
 
 export const freezeCss = `
   .stage-surface-root, .stage-surface-root * { animation: none !important; transition: none !important; }
@@ -101,6 +102,14 @@ function snapshotVideo(video: HTMLVideoElement): Promise<string> {
 }
 
 export async function prepareMarkup(clone: HTMLElement, cache: AssetCache, offlineHtml: boolean): Promise<void> {
+  for (const frame of clone.querySelectorAll("iframe")) {
+    // An HTML background behind other blocks is dropped: a message there would run under their text.
+    if (!frame.closest("[data-canvas-el]") && clone.querySelector("[data-canvas-el]")) continue;
+    const note = document.createElement("div");
+    note.className = `${frame.className} st-card flex items-center justify-center text-center text-lg st-muted`;
+    note.textContent = UNAVAILABLE_BLOCK;
+    frame.replaceWith(note);
+  }
   clone.querySelectorAll("script,iframe,object,embed,link,style,meta").forEach((element) => element.remove());
   const elements = [clone, ...clone.querySelectorAll("*")];
   await Promise.all(elements.map(async (element) => {
