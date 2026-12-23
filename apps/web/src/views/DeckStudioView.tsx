@@ -4,6 +4,7 @@ import { useStudioSync } from "./useStudioSync";
 import { previewActivities, previewPhases, type PreviewPhase } from "../interactive/preview";
 import { slideTitle } from "../interactive/Filmstrip";
 import { ImageUploader } from "../components/ImageUploader";
+import { CurtainMusicEditor } from "../components/CurtainMusicEditor";
 
 import { EditorDialog } from "../local/EditorDialog";
 import { Logo } from "../team/Logo";
@@ -2008,6 +2009,10 @@ export function DeckStudioView() {
               />
               <span>Упростить фон для Zoom</span>
             </label>
+            <CurtainMusicEditor key={deckId} curtain={draft.curtain} headers={authHeaders} change={patch => {
+              pushHistory(patch.musicUrl !== undefined ? undefined : "curtain-volume");
+              setDraft(prev => prev && prev.id === deckId ? { ...prev, curtain: { ...prev.curtain, ...patch } } : prev);
+            }}/>
             <details className="cs-fields">
               <summary>Оформление на телефоне</summary>
               <label>Цвет мероприятия

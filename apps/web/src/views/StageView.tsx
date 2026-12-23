@@ -4,6 +4,7 @@ import { Clock, Keyboard, Maximize2, Minimize2, Monitor, RefreshCw, Scan, X } fr
 import { getSocket } from "../app/socketClient";
 import { ShowScreen } from "../interactive/ShowScreen";
 import { StageSound } from "../interactive/modules/sounds/StageSound";
+import { CurtainMusic } from "../interactive/modules/sounds/CurtainMusic";
 import { readPin, savePin, useRoom } from "../interactive/useRoom";
 import { StagePreflight } from "../preload/Preflight";
 import { usePresentationStore } from "../store/presentationStore";
@@ -125,6 +126,8 @@ export function StageView() {
       <button aria-pressed={safe} onClick={()=>setSafe(v=>!v)}><Scan/>Зона Zoom <kbd>Z</kbd></button>
       <button aria-pressed={timer} onClick={()=>setTimer(v=>!v)}><Clock/>Таймер <kbd>T</kbd></button>
       <StageSound key={deckId} connected={ready} live={!!snapshot.broadcastLive}/>
+      {deck.curtain.musicUrl && <CurtainMusic key={`music:${deckId}`} url={deck.curtain.musicUrl}
+        volume={deck.curtain.musicVolume ?? 35} active={ready && intro && !snapshot.blackout}/>}
       {(permitted || canUnlock) && <button disabled={!ready} aria-pressed={keys && permitted}
         title="Листать стрелками или пробелом" onClick={() => {
           if (!permitted && !keys) {

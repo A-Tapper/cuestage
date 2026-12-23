@@ -22,7 +22,7 @@ interface ImageUploaderProps {
   onChangeFit?: (fit: ImageFitMode) => void;
 }
 
-function uploadMediaMultipart(
+export function uploadMediaMultipart(
   file: File,
   headers: Record<string, string>,
   onProgress: (pct: number) => void

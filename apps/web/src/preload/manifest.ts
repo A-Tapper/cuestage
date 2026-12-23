@@ -125,6 +125,8 @@ function artwork(slide: Slide, add: Add) {
 
 export function collectAssets(deck: PublicPresentationConfig): Asset[] {
   const assets = new Map<string, Asset>();
+  const music = deck.curtain?.musicUrl;
+  if (music && /^\/uploads\/[\w-]+\.mp3$/i.test(music)) assets.set(music, {url:music,kind:"audio",slides:[]});
   deck.slides.forEach((slide, index) => {
     if (!slide?.data) return;
     const add: Add = (value, kind = "image") => {

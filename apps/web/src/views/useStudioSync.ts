@@ -25,12 +25,14 @@ export function useStudioSync({ deckId, login, draft, draftRef, paused, apply }:
   const generation = useRef(0);
   const posting = useRef(false);
   const uncertain = useRef<Deck | null>(null);
-  const selection = useRef<{ el: TextControl; value: string; start: number; end: number } | null>(null);
+  const selection = useRef<{ target: Deck; el: TextControl; value: string; start: number; end: number;
+    direction: TextControl["selectionDirection"] } | null>(null);
   const announce = useCallback((v: number) => setRemoteVersion(prev => Math.max(prev, v)), []);
   const reset = useCallback((deck: Deck | null, v = 1) => {
     generation.current++;
     posting.current = false;
     uncertain.current = null;
+    selection.current = null;
     setSaving(false);
     setBase(deck);
     setVersion(v);
@@ -50,9 +52,11 @@ export function useStudioSync({ deckId, login, draft, draftRef, paused, apply }:
   useLayoutEffect(() => {
     const saved = selection.current;
     selection.current = null;
-    if (saved && saved.el === document.activeElement && saved.el.value !== saved.value) {
-      const { el, value, start, end } = saved;
-      el.setSelectionRange(mapSelection(value, el.value, start), mapSelection(value, el.value, end));
+    // A keystroke can commit before the queued save acknowledgement. Never
+    // project an older caret onto that local edit, only onto the received deck.
+    if (saved && draft === saved.target && saved.el === document.activeElement && saved.el.value !== saved.value) {
+      const { el, value, start, end, direction } = saved;
+      el.setSelectionRange(mapSelection(value, el.value, start), mapSelection(value, el.value, end), direction ?? undefined);
     }
   }, [draft]);
 
@@ -73,10 +77,10 @@ export function useStudioSync({ deckId, login, draft, draftRef, paused, apply }:
       setCollision({ mine: result.deck, theirs, meta: payload.meta, preview: result.preview });
     }
     const el = document.activeElement;
-    if ((el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) &&
-        el.selectionStart !== null && el.selectionEnd !== null) {
-      selection.current = { el, value: el.value, start: el.selectionStart, end: el.selectionEnd };
-    }
+    selection.current = result.deck !== local && (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) &&
+      el.selectionStart !== null && el.selectionEnd !== null
+      ? { target: result.deck, el, value: el.value, start: el.selectionStart, end: el.selectionEnd, direction: el.selectionDirection }
+      : null;
     apply(result.deck, payload.meta, own && !payload.mergedWithRemote ? undefined : ancestor, remote);
     setBase(remote);
     setVersion(payload.version);
