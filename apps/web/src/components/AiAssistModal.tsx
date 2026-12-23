@@ -6,9 +6,9 @@ import {
   Loader2,
   Plus,
   Sparkles,
-  Square,
-  Wand2
+  Square
 } from "lucide-react";
+import { AiSlideEditor } from "../aiEditor/AiSlideEditor";
 import { AiConnection, aiMissing, useAiSource } from "./AiModelPicker";
 import { useTeam } from "../team/api";
 
@@ -20,7 +20,8 @@ interface AiAssistModalProps {
   deckTitle: string;
   authHeaders: Record<string, string>;
   onClose: () => void;
-  onApplySlide: (updated: Slide) => void;
+  slides: Slide[];
+  onApplySlides: (updated: Slide[]) => void;
   onInsertSlides: (payload: { productId: string | null; slides: Slide[] }) => void;
 }
 
@@ -53,7 +54,8 @@ export function AiAssistModal({
   deckTitle,
   authHeaders,
   onClose,
-  onApplySlide,
+  slides,
+  onApplySlides,
   onInsertSlides
 }: AiAssistModalProps) {
   const { catalog } = useTeam();
@@ -83,9 +85,6 @@ export function AiAssistModal({
 
   if (!open) return null;
 
-  const currentProductName =
-    products.find((p) => p.id === (currentSlide?.productId ?? activeProductId))?.name || undefined;
-
   const connection = ai.useTeam
     ? { useTeamDefault: true }
     : {
@@ -101,46 +100,7 @@ export function AiAssistModal({
         ? "ИИ команды отклонил запрос. Сообщите администратору или подключите свой ключ."
         : text || `ИИ не ответил (${status}). Повторите попытку.`
     );
-  const prompt = tab === "improve" ? improvePrompt : generatePrompt;
-  const missing =
-    aiMissing(ai) ??
-    (prompt.trim() ? undefined : tab === "improve" ? "Напишите, что изменить на слайде." : "Опишите, о чём слайды.");
-
-  const handleImproveSlide = async () => {
-    if (!currentSlide) return;
-    setLoading(true);
-    setError(null);
-    setSummaryMsg(null);
-    try {
-      const resp = await fetch("/api/studio/ai/assist", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", ...authHeaders },
-        body: JSON.stringify({
-          ...connection,
-          action: "improve-slide",
-          prompt: improvePrompt.trim(),
-          currentSlide,
-          deckTitle,
-          productName: currentProductName
-        })
-      });
-      const json = (await resp.json()) as {
-        ok?: boolean;
-        slide?: Slide;
-        summary?: string;
-        error?: string;
-      };
-      if (!resp.ok || !json.ok || !json.slide) {
-        throw failure(resp.status, json.error);
-      }
-      onApplySlide(json.slide);
-      setSummaryMsg(json.summary || "Слайд обновлён");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Не удалось улучшить слайд");
-    } finally {
-      setLoading(false);
-    }
-  };
+  const missing = aiMissing(ai) ?? (generatePrompt.trim() ? undefined : "Опишите, о чём слайды.");
 
   const handleGenerateSlides = async () => {
     setLoading(true);
@@ -230,37 +190,41 @@ export function AiAssistModal({
                 setTab(id);
               }}
             >
-              {id === "improve" ? "Улучшить текущий слайд" : "Создать новые слайды"}
+              {id === "improve" ? "Улучшить слайды" : "Создать новые слайды"}
             </button>
           ))}
         </div>
 
         {tab === "improve" && currentSlide && (
-          <div className="space-y-3">
-            <label className="block text-xs text-slate-300">
-              Что изменить на слайде «{previewSlideHeadline(currentSlide).replace(/^«|»$/g, "")}»
-              <textarea
-                rows={3}
-                value={improvePrompt}
-                onChange={(e) => setImprovePrompt(e.target.value)}
-                className="block w-full mt-1.5 rounded-xl border px-3 py-2 text-xs"
-              />
-            </label>
-            <div className="flex flex-wrap gap-1.5">
-              {IMPROVE_CHIPS.map((chip) => (
-                <button
-                  key={chip}
-                  type="button"
-                  aria-pressed={improvePrompt === chip}
-                  onClick={() => setImprovePrompt(chip)}
-                  className="min-h-8 px-3 py-1 rounded-lg bg-white/5 border border-white/10 text-left text-xs text-slate-200"
-                >
-                  {chip}
-                </button>
-              ))}
-            </div>
-            {runButton(<Wand2 />, "Улучшить слайд", handleImproveSlide)}
-          </div>
+          <AiSlideEditor
+            key={currentSlide.id}
+            slides={slides}
+            currentId={currentSlide.id}
+            headline={previewSlideHeadline}
+            prompt={improvePrompt}
+            setPrompt={setImprovePrompt}
+            suggestions={IMPROVE_CHIPS}
+            missing={aiMissing(ai)}
+            request={async (currentSlide, signal) => {
+              const resp = await fetch("/api/studio/ai/assist", {
+                method: "POST",
+                signal,
+                headers: { "Content-Type": "application/json", ...authHeaders },
+                body: JSON.stringify({
+                  ...connection,
+                  action: "improve-slide",
+                  prompt: improvePrompt.trim(),
+                  currentSlide,
+                  deckTitle,
+                  productName: products.find(p => p.id === currentSlide.productId)?.name
+                })
+              });
+              const json = await resp.json();
+              if (!resp.ok || json?.ok !== true) throw failure(resp.status, json?.error);
+              return json.slide;
+            }}
+            onApply={updates => { onApplySlides(updates); onClose(); }}
+          />
         )}
 
         {tab === "generate" && (

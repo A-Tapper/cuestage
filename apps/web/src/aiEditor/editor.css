@@ -1,0 +1,10 @@
+.ai-edit { overflow-wrap: anywhere; line-height: 1.5; }
+.ai-edit summary { cursor: pointer; padding: 8px 0; font-weight: 600; }
+.ai-targets { overflow-y: auto; max-height: 12rem; }
+.ai-edit article { padding: 12px; border: 1px solid color-mix(in srgb,currentColor 18%,transparent); border-radius: 12px; }
+.ai-edit :is(article,.ai-targets) label { display: flex; align-items: center; gap: 8px; padding-block: 8px; cursor: pointer; }
+.ai-diff { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,240px),1fr)); gap: 6px; }
+.ai-diff div { white-space: pre-wrap; padding: 10px; border-radius: 8px; background: rgb(244 114 100 / 12%); font-size: 14px; }
+.ai-diff div + div { background: rgb(34 197 94 / 13%); }
+.ai-diff b { display: block; font-size: 12px; margin-bottom: 4px; }
+.ai-change:has(input:not(:checked)) .ai-diff div { background: rgb(128 128 128 / 10%); }

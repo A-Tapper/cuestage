@@ -2,7 +2,7 @@ import type { Slide } from "./deck.js";
 
 export type InteractivePhase = "idle" | "open" | "locked" | "revealed";
 
-export type PollMode = "choice" | "rating" | "wordcloud";
+export type PollMode = "choice" | "rating" | "wordcloud" | "scale" | "guess" | "wheel";
 
 export interface PollConfig {
   id: string;
@@ -14,6 +14,21 @@ export interface PollConfig {
   ratingMinLabel?: string;
   ratingMaxLabel?: string;
   maxWordsPerUser?: number;
+  targetNumber?: number;
+}
+
+export function validGuess(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && Math.abs(value) <= 999999;
+}
+
+export function gameConfigError(cfg: PollConfig): string | undefined {
+  const mode = cfg.pollMode;
+  if (mode !== "guess" && mode !== "wheel" && mode !== "scale") return;
+  if (typeof cfg.question !== "string" || !cfg.question.trim()) return "Сформулируйте вопрос для зала.";
+  if (mode === "guess" && !validGuess(cfg.targetNumber)) return "Задайте целое число от −999999 до 999999.";
+  if (!Array.isArray(cfg.options) || (mode === "scale"
+    ? cfg.options.length !== 10 || cfg.options.some((v,i) => v !== String(i+1))
+    : cfg.options.length !== 0)) return "Некорректные варианты для выбранного интерактива.";
 }
 
 export interface PollWordEntry {
@@ -28,6 +43,9 @@ export interface PollState {
   totalVotes: number;
   words?: PollWordEntry[];
   averageRating?: number;
+  targetNumber?: number;
+  winnerGuess?: number;
+  winnerName?: string;
 }
 
 export interface QaQuestion {

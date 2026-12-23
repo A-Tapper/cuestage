@@ -104,6 +104,10 @@ import { PlaybackStage } from "../design-system/PlaybackStage";
 import { SlideRenderer } from "../slides/SlideRenderer";
 import { setIn, useInlineText } from "./studio/inlineText";
 import { StudioPreflight } from "../preload/Preflight";
+import { CanvasCompositionProvider } from "../canvas/CanvasComposition";
+import { Rehearsal } from "../rehearsal/Rehearsal";
+import { SlideQuality } from "../quality/SlideQuality";
+import { ListChecks, UsersRound } from "lucide-react";
 import { clearMediaCache } from "../preload/cache";
 import { SlideBoundary } from "../slides/SlideBoundary";
 import { SlideMini } from "./studio/SlideMini";
@@ -209,6 +213,8 @@ export function DeckStudioView() {
   const [showAiModal, setShowAiModal] = useState(false);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [preflight, setPreflight] = useState(false);
+  const [virtualRoom, setVirtualRoom] = useState(false);
+  const [quality, setQuality] = useState(false);
   const [showImportMenu, setShowImportMenu] = useState(false);
   const [showExportModal, setShowExportModal] = useState(false);
   const moreMenuRef = useRef<HTMLDivElement>(null);
@@ -446,8 +452,9 @@ export function DeckStudioView() {
 
   // Ctrl+S / Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y / Ctrl+D shortcuts
   useEffect(() => {
-    if (!deckId || !draft) return;
+    if (!deckId || !draft || virtualRoom || quality || showAiModal) return;
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;
       if (!(e.ctrlKey || e.metaKey)) return;
       const key = e.key.toLowerCase();
       if (key === "s") {
@@ -481,6 +488,7 @@ export function DeckStudioView() {
       }
     };
     const onGlobalKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || document.querySelector("dialog[open]")) return;
       const target = e.target as HTMLElement | null;
       const inField = target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable);
       if (inField) return;
@@ -502,7 +510,7 @@ export function DeckStudioView() {
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keydown", onGlobalKey);
     };
-  }, [deckId, draft, saveStudioChanges, applyHistory, flashStatus]);
+  }, [deckId, draft, saveStudioChanges, applyHistory, flashStatus, virtualRoom, quality, showAiModal]);
 
   useEffect(() => {
     if (!deckId) return;
@@ -737,7 +745,8 @@ export function DeckStudioView() {
         }
         const pollIdMap = new Map<string, string>();
         for (const [oldId, pollCfg] of Object.entries(op.polls ?? {})) {
-          if (!pollCfg || !Array.isArray(pollCfg.options) || pollCfg.options.length < 2) continue;
+          if (!pollCfg || !Array.isArray(pollCfg.options) ||
+            (pollCfg.options.length < 2 && !["wordcloud", "guess", "wheel"].includes(pollCfg.pollMode ?? "choice"))) continue;
           const nextId = polls[oldId] ? `poll-${Math.random().toString(36).slice(2, 9)}` : oldId;
           pollIdMap.set(oldId, nextId);
           polls = { ...polls, [nextId]: { ...pollCfg, id: nextId, productId: targetProductId } };
@@ -1403,6 +1412,11 @@ export function DeckStudioView() {
             {showMoreMenu && (
               <div className="le-studio-menu" role="menu" aria-label="Дополнительные действия">
                 <button type="button" role="menuitem" disabled={!draft.slides.length}
+                  onClick={() => { setShowMoreMenu(false); setQuality(true); }}>
+                  <ListChecks />
+                  <span><strong>Качество слайдов</strong><small>Проверить текст, контраст и доступность файлов</small></span>
+                </button>
+                <button type="button" role="menuitem" disabled={!draft.slides.length}
                   onClick={() => { setShowMoreMenu(false); setPreflight(true); }}>
                   <Download className="w-4 h-4" />
                   <span><strong>Подготовить к эфиру</strong><small>Проверить и загрузить медиа на этом устройстве</small></span>
@@ -1422,6 +1436,11 @@ export function DeckStudioView() {
                     <strong>Репетиция</strong>
                     <small>Полноэкранный прогон слайдов без эфира</small>
                   </span>
+                </button>
+                <button type="button" role="menuitem" disabled={!draft.slides.length}
+                  onClick={() => { setShowMoreMenu(false); setVirtualRoom(true); }}>
+                  <UsersRound />
+                  <span><strong>Виртуальный зал</strong><small>Тестовые зрители, вопросы и ответы без эфира</small></span>
                 </button>
                 <button
                   type="button"
@@ -1557,6 +1576,15 @@ export function DeckStudioView() {
       )}
 
       {preflight && <StudioPreflight key={deckId} deck={draft} close={() => setPreflight(false)} />}
+      {virtualRoom && <Rehearsal key={`rehearsal:${deckId}`} deck={draft} initialIndex={selectedSlideIdx} onClose={() => setVirtualRoom(false)} />}
+      {quality && <SlideQuality key={`quality:${deckId}`} deck={draft} close={() => setQuality(false)}
+        jump={slide => { selectFromOutline(slide); setQuality(false); }}
+        prepare={() => { setQuality(false); setPreflight(true); }}
+        fix={slide => {
+          pushHistory();
+          setDraft({ ...draft, slides: draft.slides.map(s => s.id === slide.id ? slide : s) });
+          flashStatus("Исправление внесено. Отмена — Ctrl+Z");
+        }} />}
       {showHistory && <VersionHistory deckId={deckId} version={loadedVersion} headers={authHeaders}
         dirty={hasUnsavedChanges || saving} close={() => setShowHistory(false)}
         restored={version => {
@@ -2075,6 +2103,13 @@ export function DeckStudioView() {
         </aside>
 
         {/* CENTER + RIGHT: Live 16:9 Stage Preview + Step Scrubber + Editor */}
+        <CanvasCompositionProvider slide={selectedSlide} selectedId={selectedCanvasElementId} select={setSelectedCanvasElementId}
+          change={(operation, transform) => {
+            pushHistory(`composition:${selectedSlide?.id}:${operation}`);
+            setDraft(prev => !prev ? prev : { ...prev, slides: prev.slides.map(s =>
+              s.id === selectedSlide?.id && s.layout === "canvas"
+                ? { ...s, data: currentCanvas({ ...s.data, elements: transform(s.data.elements) }) } : s) });
+          }}>
         <section className="lg:col-span-8 space-y-4 cs-workspace">
           <div className="le-studio-nav">
             <button onClick={() => switchPanel(true)} aria-label="Структура презентации" title="Слайды и разделы"><Folder size={17}/></button>
@@ -2260,6 +2295,7 @@ export function DeckStudioView() {
             </SlideBoundary>
           )}
         </section>
+        </CanvasCompositionProvider>
       </div>
 
       <ArchetypePickerModal
@@ -2584,6 +2620,8 @@ export function DeckStudioView() {
       />
 
       <AiAssistModal
+        key={`ai:${draft.id}`}
+        slides={draft.slides}
         open={showAiModal}
         currentSlide={selectedSlide ?? null}
         products={draft.products}
@@ -2591,13 +2629,14 @@ export function DeckStudioView() {
         deckTitle={draft.title}
         authHeaders={authHeaders}
         onClose={() => setShowAiModal(false)}
-        onApplySlide={(updated) => {
+        onApplySlides={(updates) => {
+          const byId = new Map(updates.map(s => [s.id, s]));
           pushHistory();
           setDraft({
             ...draft,
-            slides: draft.slides.map((s) => (s.id === updated.id ? updated : s))
+            slides: draft.slides.map(s => byId.get(s.id) ?? s)
           });
-          flashStatus("Слайд обновлён с помощью ИИ");
+          flashStatus(`ИИ: обновлено слайдов — ${updates.length}`);
         }}
         onInsertSlides={({ productId, slides }) => {
           if (slides[0]) selectFromOutline(slides[0]);

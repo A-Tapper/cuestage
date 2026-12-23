@@ -1,0 +1,26 @@
+.vr-dialog {
+  width: 100%; max-width: none; height: 100dvh; max-height: none;
+  padding: 0; margin: 0; border: 0; overscroll-behavior: contain;
+}
+.vr .dc-title p, .vr .vr-hint, .vr .dc-pane article span {font-size: 13px; color: var(--muted)}
+.vr select, .vr summary {cursor: pointer}
+.vr .dc-pane {display: flex; flex-direction: column; gap: 14px; padding: 16px}
+.vr .dc-pane > * {flex: none}
+.vr .dc-pane h2 {margin-top: 6px; font-size: 18px}
+.vr .dc-pane article {border-top: 1px solid var(--line); padding-top: 12px}
+.vr .dc-pane article p {margin: 4px 0 10px}
+.vr .dc-pane details p {white-space: pre-wrap; margin-top: 6px}
+.vr .vr-tools {display: flex; gap: 6px; flex-wrap: wrap}
+.vr .vr-tools .dc-btn {padding-inline: 9px; flex: 1 0 auto}
+.vr .dc-round > div {flex-wrap: wrap}
+.vr .dc-round strong {min-width: 100px}
+.vr .dc-dialog footer {flex-wrap: wrap}
+@media (max-width: 760px) {
+  .vr .dc-head {gap: 8px}
+  .vr .dc-head > .dc-title {flex: 1 0 100%; padding: 0}
+  .vr .dc-head .dc-btn {padding-inline: 7px; font-size: 12px}
+  .vr .dc-head .dc-icon {margin-left: auto}
+  .vr .dc-caption > strong {flex: 1 0 100%; line-height: 1.4}
+  .vr .dc-caption .dc-btn {flex: 1}
+  .vr .dc-pane {padding: 12px}
+}

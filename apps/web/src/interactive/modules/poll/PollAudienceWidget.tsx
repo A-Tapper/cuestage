@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { CheckCircle2, Send } from "lucide-react";
-import type { PollConfig, PollState } from "@annual/shared";
+import { validGuess, type PollConfig, type PollState } from "@annual/shared";
 import { usePresentationStore } from "../../../store/presentationStore";
 import { AnswerOptions } from "../../AnswerOptions";
 import { useSubmission } from "../../useSubmission";
@@ -16,6 +16,35 @@ export function PollAudienceWidget({ config, state }: {config:PollConfig; state:
   const pollMode = config.pollMode ?? "choice";
   const maxWords = config.maxWordsPerUser ?? 3;
   const enabled = open && !!choices && !pending;
+
+  if (pollMode === "guess" || pollMode === "wheel") {
+    const guess = pollMode === "guess";
+    return <section className="aud-card">
+      <div className="aud-flex aud-meta">
+        <strong>{guess ? "Угадай число" : "Колесо фортуны"}</strong>
+        <span>Участников {state.totalVotes}</span>
+      </div>
+      <h2>{config.question}</h2>
+      <div className="aud-helper" role="status" data-success={picked !== null}>
+        {!choices ? "Сверяем ответы…" : pending ? "Отправляем…" : state.phase === "idle" ? "Скоро начнём"
+          : picked !== null ? <><CheckCircle2 size={17}/>{guess ? `Ваш ответ: ${picked}` : "Вы участвуете!"}</>
+          : !open ? "Приём закрыт" : guess ? "Одна попытка. Введите целое число от −999999 до 999999." : "Один шанс на участника."}
+      </div>
+      {open && error && <div className="aud-error" role="alert">{error}</div>}
+      {open && picked === null && <form className="aud-form" key={config.id} onSubmit={e=>{
+        e.preventDefault();
+        const value = guess ? (e.currentTarget.elements.namedItem("guess") as HTMLInputElement).valueAsNumber : 0;
+        if (enabled && validGuess(value)) send((socket,ack)=>socket.emit("poll:vote",{pollId:config.id,optionIndex:value,audienceId},ack));
+      }}>
+        {guess && <input type="number" required name="guess" aria-label="Ваш ответ" placeholder="Ваше число" step={1} min={-999999} max={999999} disabled={!enabled}/>}
+        <button className="aud-primary" disabled={!enabled}><Send size={17}/>{guess ? "Ответить" : "Участвовать"}</button>
+      </form>}
+      {state.phase === "revealed" && <div role="status" style={{overflowWrap:"anywhere"}}>
+        {guess && <p>Загаданное число: <b>{state.targetNumber}</b></p>}
+        {state.winnerName ? <p>Победитель: <b>{state.winnerName}</b>{guess && ` · Ответ: ${state.winnerGuess}`}</p> : "Нет участников"}
+      </div>}
+    </section>;
+  }
 
   if (pollMode === "wordcloud") {
     const canSendMore = enabled && sentWords.length < maxWords;
@@ -68,7 +97,7 @@ export function PollAudienceWidget({ config, state }: {config:PollConfig; state:
     </section>;
   }
 
-  if (pollMode === "rating") {
+  if (pollMode === "rating" || pollMode === "scale") {
     return <section className="aud-card">
       <div className="aud-flex aud-meta">
         <strong>{open ? "Оценка открыта" : state.phase === "idle" ? "Скоро начнём" : state.phase === "locked" ? "Оценка закрыта" : "Итоги"}</strong>
@@ -81,7 +110,7 @@ export function PollAudienceWidget({ config, state }: {config:PollConfig; state:
           : open ? "Выберите оценку." : "Оценка завершена."}
       </div>
       {open && error && <div className="aud-error" role="alert">{error}</div>}
-      <div style={{ display: "grid", gridTemplateColumns: `repeat(${config.options.length}, 1fr)`, gap: 8, marginTop: 10 }}>
+      <div style={{ display: "grid", gridTemplateColumns: `repeat(${Math.min(5,config.options.length)}, 1fr)`, gap: 8, marginTop: 10 }}>
         {config.options.map((opt, optionIndex) => {
           const isPicked = picked === optionIndex;
           return (

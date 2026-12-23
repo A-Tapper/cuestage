@@ -14,7 +14,7 @@ function tag(value: unknown): string {
 }
 
 export function inkKey(el: CanvasElement) {
-  const { pptxLayer, id, name, x, y, zIndex, hidden, imageUrl, ...ink } = el;
+  const { pptxLayer, id, name, x, y, zIndex, hidden, locked, groupId, imageUrl, ...ink } = el;
   return tag(ink);
 }
 

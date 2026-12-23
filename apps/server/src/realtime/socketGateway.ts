@@ -1,4 +1,5 @@
 import { QA_PAGE_SIZE, SOUND_IDS } from "@annual/shared";
+import { recordAction, recordPresence, recordScreen } from "../analytics/show.js";
 import { isDeepStrictEqual } from "node:util";
 import type {
   ActivityAck,
@@ -287,6 +288,7 @@ export function attachSocketGateway(
   }
   function emitState(room: BroadcastRoom) {
     const state=snapshot(room);
+    recordScreen(room, state);
     recentEntries.set(room, { at: Date.now(), state });
     scheduleExpiry(room,state);
     const key=`live:${room.deckId}`;
@@ -561,6 +563,7 @@ export function attachSocketGateway(
     } else if (role === "audience") {
       socket.join(participantRoom(socket.data.audienceId!));
       store.registerAudienceSocket(socket.id, socket.data.audienceId!);
+      recordPresence(room, socket.id, socket.data.audienceId!);
       sendChoices(socket);
       const visible = publicSnapshot({ ...entered, audienceCount: store.getAudienceCount() });
       if (socket.data.qaPage !== undefined) {
@@ -673,11 +676,12 @@ export function attachSocketGateway(
       }
       if(typeof ack==="function") ack(result);
       if(!result.ok) { reject(socket,code,result.message); return; }
+      if (role === "audience") recordAction(room, participant, code);
       scheduleBroadcastSnapshot(deckId);
     };
 
     socket.on("poll:vote", (payload, ack) => {
-      const res=interactive.poll.vote(payload?.pollId,payload?.optionIndex,participant);
+      const res=interactive.poll.vote(payload?.pollId,payload?.optionIndex,participant,viewerName);
       replyToActivity(res,"POLL_VOTE_ERROR",ack,true);
     });
 
@@ -851,6 +855,7 @@ export function attachSocketGateway(
     socket.on("reactions:send", ({ emoji }) => {
       const burst = interactive.reactions.tryCreateBurst(socket.id, emoji);
       if (!burst) return;
+      if (role === "audience") recordAction(room, participant, "REACTION");
       io.to(`live:${deckId}:stage`)
         .to(`live:${deckId}:director`)
         .to(`live:${deckId}:speaker`)
@@ -860,6 +865,7 @@ export function attachSocketGateway(
     socket.on("disconnect", () => {
       interactive.reactions.clearSocket(socket.id);
       if (closed) return;
+      if (role === "audience") recordPresence(room, socket.id, null);
       if (store.unregisterSocket(socket.id)) {
         if (role === "audience") {
           scheduleBroadcastSnapshot(deckId);

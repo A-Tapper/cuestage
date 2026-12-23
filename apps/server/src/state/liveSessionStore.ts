@@ -13,6 +13,8 @@ import type { AppDatabase } from "../db/database.js";
 import type { InteractiveEngine } from "../interactive/engine.js";
 
 interface PersistedSessionNav {
+  slideId?: string;
+  blackout?: boolean;
   currentSlideIndex: number;
   currentStepIndex: number;
   curtainOpen: boolean;
@@ -45,13 +47,17 @@ export class LiveSessionStore {
     private readonly deckId: string,
     private config: PresentationConfig,
     private readonly interactive: InteractiveEngine,
-    kvKey?: string
+    kvKey?: string,
+    recoveringLive = false
   ) {
     this.kvKey = kvKey || `session_nav:${deckId}`;
     const cfg = this.config;
     const saved = this.db.getKv<Partial<PersistedSessionNav>>(this.kvKey, {});
 
-    this.currentSlideIndex = this.clampSlideIndex(saved.currentSlideIndex ?? 0);
+    // A crash can land between the deck revision and navigation writes.
+    const moved = recoveringLive && saved.slideId ? cfg.slides.findIndex(s => s.id === saved.slideId) : -1;
+    this.currentSlideIndex = this.clampSlideIndex(moved >= 0 ? moved : saved.currentSlideIndex ?? 0);
+    this.blackout = saved.blackout === true;
     this.currentStepIndex = this.clampStepIndex(saved.currentStepIndex ?? 0);
     this.curtainOpen = typeof saved.curtainOpen === "boolean" ? saved.curtainOpen : false;
     this.curtainEffect = saved.curtainEffect ?? cfg.curtain.effect ?? "spotlights";
@@ -78,8 +84,14 @@ export class LiveSessionStore {
     return Math.max(0, Math.min(maxStep, Math.trunc(step)));
   }
 
+  checkpoint(): void {
+    this.persistNav();
+  }
+
   private persistNav(): void {
     this.db.setKv(this.kvKey, {
+      slideId: this.getCurrentSlide()?.id,
+      blackout: this.blackout,
       currentSlideIndex: this.currentSlideIndex,
       currentStepIndex: this.currentStepIndex,
       curtainOpen: this.curtainOpen,
@@ -93,11 +105,13 @@ export class LiveSessionStore {
 
   syncConfig(config: PresentationConfig, live = false): void {
     // Reordering a section during a show must not advance the projector.
-    const visibleId = live && this.curtainOpen ? this.getCurrentSlide()?.id : undefined;
+    const previousId = this.getCurrentSlide()?.id;
+    const visibleId = live && this.curtainOpen ? previousId : undefined;
     this.config = config;
     this.interactive.syncConfig(config);
     const moved = visibleId ? config.slides.findIndex(slide => slide.id === visibleId) : -1;
     this.clampCurrentSlide(moved >= 0 ? moved : this.currentSlideIndex);
+    if (previousId !== this.getCurrentSlide()?.id) this.persistNav();
   }
 
   clampCurrentSlide(index = this.currentSlideIndex): void {
@@ -206,6 +220,7 @@ export class LiveSessionStore {
 
   setBlackout(enabled: boolean): void {
     this.blackout = Boolean(enabled);
+    this.persistNav();
   }
 
   setQrOverlay(open: boolean): void {

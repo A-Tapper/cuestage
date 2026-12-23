@@ -1,6 +1,6 @@
 import { originalFigureError } from "./originalFigures.js";
 import { getOriginalLayout, ORIGINAL_BINDINGS, originalValuesError } from "./designPacks.js";
-import { ALL_QUIZ_GROUPS_ID, getQuizGroupMeta } from "../types/interactive.js";
+import { ALL_QUIZ_GROUPS_ID, getQuizGroupMeta, gameConfigError } from "../types/interactive.js";
 import { getSlideGuardrailWarnings } from "./archetypes.js";
 import type { PublicPresentationConfig } from "../types/deck.js";
 
@@ -110,7 +110,10 @@ export function checkPresentation(deck: PublicPresentationConfig): PresentationI
           } else {
             const q = deck.polls[interactiveId];
             if(!q) error("missing-poll", "Привяжите опрос к слайду заново.");
-            else if (q.pollMode === "wordcloud") {
+            else if (q.pollMode === "guess" || q.pollMode === "wheel" || q.pollMode === "scale") {
+              const message = gameConfigError(q);
+              if (message) error("invalid-game", message);
+            } else if (q.pollMode === "wordcloud") {
               if (blank(q.question)) error("question", "Сформулируйте вопрос для зала.");
             } else checkQuestion(q.question,q.options,null);
           }

@@ -16,6 +16,8 @@
     "package:team": "npm run build -w @annual/shared && node scripts/package-team.mjs",
     "start:team": "node scripts/start-team.mjs",
     "verify:editing": "tsx scripts/verify-editing.mts",
+    "verify:production-tools": "node scripts/verify-games.mjs && node scripts/verify-analytics.mjs && tsx scripts/verify-ai-edit.mts && tsx scripts/verify-rehearsal.mts && tsx scripts/verify-recovery/server.mts",
+    "verify:load": "node scripts/load/audience.mjs 1000",
     "verify:local": "tsx scripts/verify-local.ts",
     "verify:agent": "node scripts/verify-agent.mjs",
     "verify:team": "node scripts/verify-team.mjs --packed",

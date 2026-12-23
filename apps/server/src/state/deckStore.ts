@@ -1,4 +1,4 @@
-import { currentSlide, inStudioOrder, transitionTime } from "@annual/shared";
+import { currentSlide, inStudioOrder, transitionTime, gameConfigError } from "@annual/shared";
 import { stageSlide, viewerDeck } from "./audience.js";
 import { applyStudioPatch } from "./studioPatch.js";
 import { deleteParticipation } from "../interactive/participation.js";
@@ -31,7 +31,7 @@ function cloneConfig(cfg: PresentationConfig): PresentationConfig {
 }
 
 export class DeckImportError extends Error {
-  readonly status = 403;
+  constructor(message: string, readonly status = 403) { super(message); }
 }
 
 const DEFAULT_DECK_ID = "deck-annual-2026";
@@ -291,6 +291,11 @@ export class DeckStore {
   }
 
   private interactiveChangeError(deckId: string, next: PresentationConfig): string | undefined {
+    for (const [id, cfg] of Object.entries(next.polls)) {
+      if (!cfg || cfg.id !== id) return "Некорректная привязка опроса";
+      const error = gameConfigError(cfg);
+      if (error) return error;
+    }
     const previous = this.loadDeckRecord(deckId)?.config;
     if (!previous) return;
     const usedPoll = this.db.db.prepare("SELECT 1 FROM poll_votes WHERE poll_id = ? LIMIT 1");
@@ -298,6 +303,7 @@ export class DeckStore {
     for (const [id, poll] of Object.entries(previous.polls)) {
       const updated = next.polls[id];
       if ((!updated || poll.question !== updated.question || Boolean(poll.multiSelect) !== Boolean(updated.multiSelect) ||
+          (poll.pollMode ?? "choice") !== (updated.pollMode ?? "choice") || poll.targetNumber !== updated.targetNumber ||
           JSON.stringify(poll.options) !== JSON.stringify(updated.options)) &&
           usedPoll.get(`${deckId}::${id}`)) {
         return "В опросе уже есть голоса. Сбросьте результаты или создайте новый опрос.";
@@ -645,6 +651,11 @@ export class DeckStore {
   ): DeckSummary {
     const mediaError = this.mediaAttachmentError(rawConfig, normalizeLogin(ownerLogin));
     if (mediaError) throw new DeckImportError(mediaError);
+    for (const [id, cfg] of Object.entries(rawConfig.polls ?? {})) {
+      if (!cfg || cfg.id !== id) throw new DeckImportError("Некорректная привязка опроса", 400);
+      const error = gameConfigError(cfg);
+      if (error) throw new DeckImportError(error, 400);
+    }
     const newId = `deck-${crypto.randomUUID().slice(0, 8)}`;
     const owner = normalizeLogin(ownerLogin);
     const base = cloneConfig(PRESENTATION_CONFIG);
@@ -867,7 +878,7 @@ export class DeckStore {
         }
         const pollIdMap = new Map<string, string>();
         for (const [oldId, pollCfg] of Object.entries(op.polls ?? {})) {
-          if (!pollCfg || !Array.isArray(pollCfg.options) || pollCfg.options.length < 2) continue;
+          if (!pollCfg || !Array.isArray(pollCfg.options) || ((pollCfg.pollMode ?? "choice") === "choice" && pollCfg.options.length < 2)) continue;
           const nextId = cfg.polls[oldId] ? `poll-${crypto.randomUUID().slice(0, 8)}` : oldId;
           pollIdMap.set(oldId, nextId);
           cfg.polls[nextId] = { ...pollCfg, id: nextId, productId: targetProductId };
@@ -1291,7 +1302,7 @@ export class DeckStore {
 
     const pollIdMap = new Map<string, string>();
     for (const [oldId, pollCfg] of Object.entries(sourcePolls)) {
-      if (!pollCfg || !Array.isArray(pollCfg.options) || pollCfg.options.length < 2) continue;
+      if (!pollCfg || !Array.isArray(pollCfg.options) || ((pollCfg.pollMode ?? "choice") === "choice" && pollCfg.options.length < 2)) continue;
       const nextId = cfg.polls[oldId] ? `poll-${crypto.randomUUID().slice(0, 8)}` : oldId;
       pollIdMap.set(oldId, nextId);
       cfg.polls[nextId] = { ...JSON.parse(JSON.stringify(pollCfg)), id: nextId, productId: targetProductId };

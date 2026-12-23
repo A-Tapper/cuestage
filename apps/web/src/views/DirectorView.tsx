@@ -10,6 +10,7 @@ import {
   Radio, RefreshCw, RotateCcw, Settings2, Square, StickyNote, Users, X
 } from "lucide-react";
 import { getSocket } from "../app/socketClient";
+import { Diagnostics } from "../diagnostics/Diagnostics";
 import { DirectorDialog } from "../interactive/DirectorDialog";
 import { DirectorSettings } from "../interactive/DirectorSettings";
 import { Filmstrip, slideTitle } from "../interactive/Filmstrip";
@@ -52,14 +53,14 @@ export function DirectorView() {
   const [input,setInput] = useState("");
   const [pin,setPin] = useState(()=>teamMode?"":readPin());
   const credentials = Boolean(login || directorKey || pin);
-  const {deck,snapshot,ready,retry,phase,error,notice} = useRoom({role:"director",deckId,login,directorKey,pin},credentials);
+  const {deck,snapshot,ready,retry,phase,error,notice,recovery} = useRoom({role:"director",deckId,login,directorKey,pin},credentials);
   const [tab,setTab] = useState<"notes"|"qa"|"sounds"|"settings">("notes");
   const [large,setLarge] = useState(false);
   const [safe,setSafe] = useState(false);
   const [laserMode,setLaserMode] = useState(false);
   const [slotRunning,setSlotRunning] = useState(false);
   const [slotRemaining,setSlotRemaining] = useState(480);
-  const [modal,setModal] = useState<"invite"|"stop"|"shortcuts"|"jump"|"next"|null>(null);
+  const [modal,setModal] = useState<"diagnostics"|"invite"|"stop"|"shortcuts"|"jump"|"next"|null>(null);
   const {keys, contrast, toggle, settings} = useDirectorPreferences();
   const issues = useMemo(()=>deck ? checkPresentation(deck) : [],[deck]);
   const [copy,setCopy] = useState("");
@@ -216,7 +217,8 @@ export function DirectorView() {
     const socket = getSocket();
     if (ready && socket?.connected) socket.emit("curtain:setOpen",{open:intro});
   };
-  const resultsPath = "/results/" + encodeURIComponent(deckId);
+  const resultsPath = "/results/" + encodeURIComponent(deckId)
+    + (!teamMode && directorKey ? "?key=" + encodeURIComponent(directorKey) : "");
   const editPath = "/studio/" + encodeURIComponent(deckId);
   return <main className="dc" data-contrast={contrast} onClick={event=>{
     if (event.detail>0) (event.target as HTMLElement).closest("button")?.blur();
@@ -227,9 +229,11 @@ export function DirectorView() {
         <h1 title={deck.title}>{deck.title}</h1>
         <Link to={editPath} target="_blank" rel="noreferrer"><Pencil size={13}/>Открыть в Studio</Link>
       </div>
-      <div className="dc-status" data-live={ready && live}><i/>{!ready?"Нет связи":live?"В эфире":"Репетиция"}
+      <button className="dc-status" data-live={ready && live} title="Диагностика эфира" aria-haspopup="dialog"
+        style={{background:"transparent",border:0,padding:0,minHeight:36,textDecoration:"underline dotted",textUnderlineOffset:4}}
+        onClick={()=>setModal("diagnostics")}><i/>{!ready?"Нет связи":live?"В эфире":"Репетиция"}
         {ready && live && !!snapshot.broadcastStartedAt && <Clock start={snapshot.broadcastStartedAt}/>}
-      </div>
+      </button>
       <DirectorPreflight key={deckId} deck={deck} index={index} ready={ready}/>
       <button className="dc-btn dc-invite" aria-label={"Пригласить зрителей. В зале " + snapshot.audienceCount} onClick={()=>{setCopy(""); setModal("invite");}}>
         <Users/>{snapshot.audienceCount}<span>Пригласить</span>{!urlLocal && <QrCode/>}
@@ -420,6 +424,9 @@ export function DirectorView() {
         </div>}
       </aside>
     </fieldset>
+    {modal==="diagnostics" && <DirectorDialog title="Диагностика эфира" close={()=>setModal(null)}>
+      <Diagnostics ready={ready} snapshot={snapshot} recovery={recovery} local={urlLocal} retry={retry}/>
+    </DirectorDialog>}
     {modal==="invite" && <DirectorDialog title="Пригласить зрителей" close={()=>setModal(null)}>
       <p>{urlLocal ? "Проверьте, как выглядит эфир со стороны участника." : live ? "Покажите QR-код или отправьте ссылку в чат встречи." : "Можно разослать приглашения сейчас. Зал откроется, когда вы начнёте вещание."}</p>
       {!urlLocal && <QRCodeSVG value={url} size={200} level="M" fgColor="#211d31" title="Войти в зал"/>}

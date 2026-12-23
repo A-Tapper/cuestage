@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { flushReport, readReports, resetReport } from "./analytics/show.js";
 import JSZip from "jszip";
 import fs from "node:fs";
 import os from "node:os";
@@ -223,6 +224,13 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     const lines: string[] = [];
     lines.push("Тип,Раздел,Автор/Вариант,Текст/Вопрос,Голоса/Очки,Статус");
     for (const poll of bundle.polls) {
+      if (poll.pollMode === "guess" || poll.pollMode === "wheel") {
+        const status = poll.targetNumber === undefined ? poll.phase :
+          `${poll.phase} · число: ${poll.targetNumber} · ответ: ${poll.winnerGuess ?? "—"}`;
+        lines.push([poll.pollMode === "guess" ? "Угадай число" : "Колесо фортуны", poll.id,
+          poll.winnerName ?? "", poll.question, poll.totalVotes, status].map(escapeCsvCell).join(","));
+        continue;
+      }
       if (poll.pollMode === "wordcloud" && poll.words) {
         for (const w of poll.words) {
           lines.push(
@@ -241,13 +249,13 @@ export async function startPresentationServer(options: ServerOptions = {}) {
       for (const opt of poll.options) {
         lines.push(
           [
-            escapeCsvCell(poll.pollMode === "rating" ? "Оценка 1-5" : "Опрос"),
+            escapeCsvCell(poll.pollMode === "scale" ? "Шкала 1–10" : poll.pollMode === "rating" ? "Оценка 1-5" : "Опрос"),
             escapeCsvCell(poll.id),
             escapeCsvCell(opt.label),
             escapeCsvCell(poll.question),
             escapeCsvCell(opt.votes),
             escapeCsvCell(
-              poll.pollMode === "rating" && poll.averageRating !== undefined
+              (poll.pollMode === "rating" || poll.pollMode === "scale") && poll.averageRating !== undefined
                 ? `${poll.phase} (avg ${poll.averageRating})`
                 : poll.phase
             )
@@ -887,6 +895,10 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     if (!exported) {
       return reply.code(404).send({ error: "Презентация не найдена" });
     }
+    if (login.length < 2 && !isDirector && Object.values(exported.polls).some(p => p.pollMode === "guess")) {
+      return reply.code(403).send({ error: "Для выгрузки ответов войдите в Studio" });
+    }
+    reply.header("Cache-Control", "private, no-store");
     reply.header("Content-Type", "application/json; charset=utf-8");
     reply.header("Content-Disposition", `attachment; filename="${req.params.deckId}.json"`);
     return exported;
@@ -899,6 +911,10 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     const source = deckStore.getDeckForStudio(req.params.deckId, login, isDirector);
     if (!source.ok) return reply.code(source.status).send({ error: source.message });
     const { deck: exported, version: sourceVersion } = source.payload;
+    if (login.length < 2 && !isDirector && Object.values(exported.polls).some(p => p.pollMode === "guess")) {
+      return reply.code(403).send({ error: "Для выгрузки ответов войдите в Studio" });
+    }
+    reply.header("Cache-Control", "private, no-store");
     const deckJson = JSON.stringify(exported);
     if (Buffer.byteLength(deckJson) > MAX_DECK_JSON_BYTES) {
       return reply.code(413).send({ error: "Проект превышает лимит пакета 65 МБ. Уменьшите встроенные изображения или выгрузите JSON." });
@@ -1418,7 +1434,8 @@ export async function startPresentationServer(options: ServerOptions = {}) {
       question?: string;
       options?: string[];
       multiSelect?: boolean;
-      pollMode?: "choice" | "rating" | "wordcloud";
+      pollMode?: "choice" | "rating" | "wordcloud" | "guess" | "wheel" | "scale";
+      targetNumber?: number;
       ratingMinLabel?: string;
       ratingMaxLabel?: string;
       maxWordsPerUser?: number;
@@ -1452,16 +1469,20 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     if (kind === "poll") {
       const question = (body.question || "").trim();
       const pollMode =
-        body.pollMode === "rating" || body.pollMode === "wordcloud" ? body.pollMode : "choice";
+        body.pollMode === "rating" || body.pollMode === "wordcloud" || body.pollMode === "guess" ||
+        body.pollMode === "scale" || body.pollMode === "wheel" ? body.pollMode : "choice";
+      if (pollMode === "guess" && (!Number.isInteger(body.targetNumber) || Math.abs(body.targetNumber!) > 999999)) {
+        return reply.code(400).send({ error: "Укажите целое число от −999999 до 999999" });
+      }
       const rawOptions = Array.isArray(body.options)
         ? body.options.map((o) => String(o).trim()).filter(Boolean)
         : [];
-      const options =
+      const options = pollMode === "scale" ? Array.from({ length: 10 }, (_, i) => String(i + 1)) :
         pollMode === "rating"
           ? rawOptions.length >= 2
             ? rawOptions.slice(0, 10)
             : ["1", "2", "3", "4", "5"]
-          : pollMode === "wordcloud"
+          : pollMode === "wordcloud" || pollMode === "guess" || pollMode === "wheel"
             ? []
             : rawOptions;
       if (!question || (pollMode === "choice" && (options.length < 2 || options.length > 8))) {
@@ -1477,7 +1498,8 @@ export async function startPresentationServer(options: ServerOptions = {}) {
         productId: targetProductId,
         question,
         options,
-        multiSelect: Boolean(body.multiSelect),
+        multiSelect: pollMode === "choice" && Boolean(body.multiSelect),
+        ...(pollMode === "guess" ? { targetNumber: body.targetNumber } : {}),
         pollMode,
         ...(body.ratingMinLabel?.trim() ? { ratingMinLabel: body.ratingMinLabel.trim().slice(0, 40) } : {}),
         ...(body.ratingMaxLabel?.trim() ? { ratingMaxLabel: body.ratingMaxLabel.trim().slice(0, 40) } : {}),
@@ -1980,6 +2002,7 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     const room = broadcastManager.getOrCreateRoom(deckId);
     if (!room) return reply.code(404).send({ error: "Презентация не найдена" });
     room.interactive.resetParticipation();
+    resetReport(room);
     broadcastParticipationReset(deckId);
     return { ok: true };
   });
@@ -2016,10 +2039,12 @@ export async function startPresentationServer(options: ServerOptions = {}) {
       return reply.code(404).send({ error: "Презентация не найдена" });
     }
     reply.header("Content-Type", "application/json; charset=utf-8");
+    reply.header("Cache-Control", "private, no-store");
     reply.header("Content-Disposition", `attachment; filename="${req.params.deckId}-interactive.json"`);
     return {
       deckId: room.deckId,
       title: room.views.team.title,
+      ...(canManageBroadcast(req, room.deckId, true) ? { shows: readReports(room) } : {}),
       ...room.interactive.getExportBundle()
     };
   });
@@ -2033,6 +2058,7 @@ export async function startPresentationServer(options: ServerOptions = {}) {
       return reply.code(404).send({ error: "Презентация не найдена" });
     }
     reply.header("Content-Type", "text/csv; charset=utf-8");
+    reply.header("Cache-Control", "private, no-store");
     reply.header("Content-Disposition", `attachment; filename="${req.params.deckId}-interactive.csv"`);
     return buildInteractiveCsv(room.interactive);
   });
@@ -2060,6 +2086,7 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     broadcastManager,
     port,
     close: async () => {
+      for (const id of broadcastManager.listLiveStatuses().keys()) flushReport(broadcastManager.getRoomIfLoaded(id));
       disposeGateway();
       await io.close();
       await app.close();

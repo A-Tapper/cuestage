@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { attachReport, beginReport, endReport, dropReport } from "../analytics/show.js";
 import { viewerDeck, stageOriginals } from "./audience.js";
 import type { BroadcastInfo, PresentationConfig, OriginalCatalog } from "@annual/shared";
 import type { AppDatabase } from "../db/database.js";
@@ -103,7 +104,7 @@ export class BroadcastManager {
     const navKey = `session_nav:${deckId}`;
 
     const interactive = new InteractiveEngine(this.db, cfg, scopeKey);
-    const store = new LiveSessionStore(this.db, deckId, cfg, interactive, navKey);
+    const store = new LiveSessionStore(this.db, deckId, cfg, interactive, navKey, meta.isLive);
 
     const room: BroadcastRoom = {
       deckId,
@@ -116,6 +117,7 @@ export class BroadcastManager {
     };
 
     this.rooms.set(deckId, room);
+    attachReport(this.db, room);
     if (!this.db.getKv<Partial<PersistedBroadcastMeta> | null>(this.metaKey(deckId), null)) {
       this.persistMeta(deckId, room);
     }
@@ -125,9 +127,11 @@ export class BroadcastManager {
   startBroadcast(deckId: string): BroadcastRoom | null {
     const room = this.syncDeckIfLoaded(deckId) ?? this.getOrCreateRoom(deckId);
     if (!room) return null;
+    room.store.checkpoint();
     room.isLive = true;
     room.startedAt = room.startedAt ?? Date.now();
     this.persistMeta(deckId, room);
+    beginReport(room);
     return room;
   }
 
@@ -137,6 +141,7 @@ export class BroadcastManager {
     room.interactive.lockOthers();
     if (room.interactive.qa.screenOpen) room.interactive.qa.setFeatured(null);
     room.interactive.qa.screenOpen = false;
+    endReport(room);
     room.isLive = false;
     room.startedAt = null;
     this.persistMeta(deckId, room);
@@ -144,6 +149,7 @@ export class BroadcastManager {
   }
 
   removeBroadcast(deckId: string): void {
+    dropReport(this.db, deckId, this.rooms.get(deckId));
     this.rooms.delete(deckId);
   }
 

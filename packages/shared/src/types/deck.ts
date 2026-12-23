@@ -426,6 +426,9 @@ export interface CanvasElement {
   h: number;
   zIndex?: number;
   hidden?: boolean;
+  locked?: boolean;
+  /** Group identifiers are local to the canvas slide. */
+  groupId?: string;
   content?: string;
   imageUrl?: string;
   mediaUrl?: string;

@@ -3,6 +3,7 @@ import type { DesignId, LeaderboardEntry, PollConfig, PollState, QuizConfig, Qui
 import { Check, Trophy } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import "./live.css";
+import "./modules/poll/games.css";
 import { ActivityIllustration, useActivityStyle } from "./LiveAppearance";
 
 type Props = {
@@ -22,10 +23,12 @@ export function LiveStage({ config, state, design = "bets", joinUrl, leaderboard
   const pollCfg = !quiz ? (config as PollConfig) : null;
   const pollSt = !quiz ? (state as PollState) : null;
   const pollMode = pollCfg?.pollMode ?? "choice";
+  const wheel = pollMode === "wheel";
+  const game = wheel || pollMode === "guess";
   const total = quiz ? state.totalAnswers : state.totalVotes;
   const showResults = state.phase === "revealed";
   const meta = state.phase === "idle" ? "Скоро начнём"
-    : state.phase === "open" ? quiz ? seconds ? "Осталось " + seconds + " с" : "Время вышло" : "Голосование открыто"
+    : state.phase === "open" ? quiz ? seconds ? "Осталось " + seconds + " с" : "Время вышло" : game ? "Приём открыт" : "Голосование открыто"
     : state.phase === "locked" ? "Приём ответов закрыт" : "Результаты";
   const top = leaderboard?.slice(0, 5);
   const high = Math.max(0, ...state.counts);
@@ -36,14 +39,27 @@ export function LiveStage({ config, state, design = "bets", joinUrl, leaderboard
       <div className="live-body">
         <div className="live-meta" data-timer={timer ? style.timer ?? "inline" : undefined}>
           <span>
-            {metaLabel || (quiz ? "Квиз" : pollMode === "rating" ? "Оценка 1–5" : pollMode === "wordcloud" ? "Облако слов" : "Опрос")}
+            {metaLabel || (quiz ? "Квиз" : wheel ? "Колесо фортуны" : game ? "Угадай число" : pollMode === "scale" ? "Шкала 1–10" : pollMode === "rating" ? "Оценка 1–5" : pollMode === "wordcloud" ? "Облако слов" : "Опрос")}
           </span>
           <strong>{timer && style.timer === "hidden" ? "Приём ответов" : meta}</strong>
           <span>Ответов {total}</span>
         </div>
         <h2 style={{fontSize:`calc(var(--act-size) * ${config.question.length > 90 ? 3 : config.question.length > 50 ? 3.55 : 4.2}cqw)`}}>{config.question}</h2>
 
-        {!quiz && pollMode === "wordcloud" ? (
+        {game && pollSt ? (
+          <div className="live-game" data-spin={wheel && showResults && !!pollSt.winnerName}>
+            {wheel ? <div className="live-wheel" aria-hidden="true"><div/></div> :
+              <strong className="live-number">{showResults ? pollSt.targetNumber : "?"}</strong>}
+            <div className="live-game-copy">
+              {showResults ? pollSt.winnerName ? <>
+                Победитель<strong>{pollSt.winnerName}</strong>
+                {!wheel && <>Ответ: {pollSt.winnerGuess}</>}
+              </> : "Нет участников" : state.phase === "locked" ? "Ждём итогов…"
+                : wheel ? "Нажмите «Участвовать» на телефоне. Победителя выберем случайно."
+                : "Отправьте число с телефона. Победит ближайший ответ, при равенстве — первый."}
+            </div>
+          </div>
+        ) : !quiz && pollMode === "wordcloud" ? (
           <div
             className="live-wordcloud"
             style={{
@@ -86,7 +102,7 @@ export function LiveStage({ config, state, design = "bets", joinUrl, leaderboard
               })
             )}
           </div>
-        ) : !quiz && pollMode === "rating" ? (
+        ) : !quiz && (pollMode === "rating" || pollMode === "scale") ? (
           <div style={{ display: "flex", flexDirection: "column", gap: "18px", flex: 1, justifyContent: "center" }}>
             <div style={{ display: "flex", alignItems: "baseline", gap: "14px" }}>
               <strong style={{ fontSize: "6.4cqw", fontWeight: 900, lineHeight: 1 }}>
@@ -94,7 +110,7 @@ export function LiveStage({ config, state, design = "bets", joinUrl, leaderboard
               </strong>
               <span style={{ fontSize: "2cqw", opacity: 0.75 }}>из {config.options.length}</span>
             </div>
-            <div style={{ display: "grid", gridTemplateColumns: `repeat(${config.options.length}, 1fr)`, gap: "12px", alignItems: "end", height: "180px" }}>
+            <div style={{ display: "grid", gridTemplateColumns: `repeat(${config.options.length}, 1fr)`, gap: "0.7cqw", alignItems: "end", height: "12cqw" }}>
               {config.options.map((opt, i) => {
                 const count = state.counts[i] || 0;
                 const pct = total ? Math.round((count / total) * 100) : 0;

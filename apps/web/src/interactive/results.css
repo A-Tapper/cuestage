@@ -36,3 +36,21 @@
 }
 .rep-actions span {font-size:17px; padding:8px 12px; border-radius:12px; background:#f6f4fd}
 .report :is(h1,h2,h3,p,li,td) {white-space:pre-line}
+.rep-picker {display:flex; align-items:center; gap:12px; margin:20px 0; flex-wrap:wrap}
+.rep-picker select {max-width:100%; padding:10px; background:white; border:1px solid var(--line); border-radius:12px}
+.rep-scroll {overflow:auto}
+.rep-show section {margin-top:18px}
+.rep-show .rep-grid>* {min-width:0}
+.rep-show .rep-grid :is(th,td) {padding:8px; width:auto}
+.rep-show td {overflow-wrap:anywhere}
+@media print {
+  html:has(.report),body:has(.report),#root:has(.report),.dc.report,.rep-scroll {overflow:visible!important; height:auto!important; min-height:0; background:white}
+  .report :is(.dc-head,.rep-picker,.rep-private,details,button,[role=alert]),.rep-body>.dc-row>.rep-actions {display:none!important}
+  .rep-body {width:100%; margin:0}
+  .report .rep-grid {display:block}
+  .report :is(tr,article,li,dl) {break-inside:avoid}
+  .report :is(h1,h2) {break-after:avoid}
+  .report :is(section,dl) {padding:10px; box-shadow:none}
+  .report :is(td,th,p,small) {font-size:10pt; color:#222}
+  .report .rep-meter {print-color-adjust:exact}
+}

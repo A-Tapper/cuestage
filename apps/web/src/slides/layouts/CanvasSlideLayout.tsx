@@ -6,6 +6,8 @@ import { embedSrc, EMBED_SANDBOX } from "../embed";
 import { CanvasText, patchCanvasText, textStyle } from "./CanvasText";
 import { CanvasChart } from "./CanvasChart";
 import { slidePicture } from "../../design-system/stageAppearance";
+import { useCanvasComposition } from "../../canvas/CanvasComposition";
+import { anchors, bounds, clampDelta, snap, translate } from "../../canvas/composition";
 
 interface CanvasSlideLayoutProps {
   slide: Extract<Slide, { layout: "canvas" }>;
@@ -22,8 +24,6 @@ interface SnapGuide {
   pos: number;
 }
 
-const SNAP_THRESHOLD = 8;
-
 export function CanvasSlideLayout({
   slide,
   interactive = false,
@@ -34,6 +34,18 @@ export function CanvasSlideLayout({
   onDuplicateElement
 }: CanvasSlideLayoutProps) {
   const rootRef = useRef<HTMLDivElement>(null);
+  const context = useCanvasComposition();
+  const composition = interactive && context?.slideId === slide.id ? context : null;
+  const setStage = composition?.setStage;
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root || !setStage) return;
+    const observer = new ResizeObserver(() => {
+      if (root.offsetWidth && root.offsetHeight) setStage({ x: 0, y: 0, w: root.offsetWidth, h: root.offsetHeight });
+    });
+    observer.observe(root);
+    return () => observer.disconnect();
+  }, [setStage]);
   const [guides, setGuides] = useState<SnapGuide[]>([]);
   const [editingId, setEditingId] = useState<string | null>(null);
 
@@ -74,7 +86,7 @@ export function CanvasSlideLayout({
   const resolvedFit = imageFit ?? "contain";
 
   const visibleElements = elements.filter((el) => !el.hidden);
-  const sorted = [...visibleElements].sort((a, b) => (a.zIndex ?? 0) - (b.zIndex ?? 0));
+  const sorted = [...visibleElements].sort((a, b) => (a.zIndex ?? 1) - (b.zIndex ?? 1));
 
   useEffect(() => {
     if (!interactive || !selectedElementId) return;
@@ -89,7 +101,29 @@ export function CanvasSlideLayout({
         return;
       }
       const selected = elements.find((el) => el.id === selectedElementId);
-      if (!selected) return;
+      if (!selected || selected.locked || selected.hidden || e.defaultPrevented || e.altKey) return;
+
+      if (composition) {
+        const c = composition;
+        if (!c.ids.has(selected.id)) return;
+        const step = e.shiftKey ? 16 : 2;
+        const modifier = e.ctrlKey || e.metaKey;
+        const key = e.key.toLowerCase();
+        if (modifier && key === "g") {
+          if (e.shiftKey || c.selected.length > 1) c.group(!e.shiftKey);
+        } else if (modifier && key === "d") c.duplicate();
+        else if (key === "delete" || key === "backspace") c.remove();
+        else if (key === "escape") c.choose([]);
+        else if (["arrowleft", "arrowright", "arrowup", "arrowdown"].includes(key)) {
+          const dx = key === "arrowleft" ? -step : key === "arrowright" ? step : 0;
+          const dy = key === "arrowup" ? -step : key === "arrowdown" ? step : 0;
+          const box = bounds(c.members);
+          c.change(`nudge:${selected.id}`, translate(c.members,
+            clampDelta(box, c.stage, "x", dx), clampDelta(box, c.stage, "y", dy)));
+        } else return;
+        e.preventDefault();
+        return;
+      }
 
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "d") {
         if (onDuplicateElement) {
@@ -118,10 +152,11 @@ export function CanvasSlideLayout({
         onUpdateElement(selected.id, { y: Math.min(680, selected.y + step) });
       }
     };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [
     interactive,
+    composition,
     selectedElementId,
     editingId,
     elements,
@@ -132,9 +167,24 @@ export function CanvasSlideLayout({
 
   const startDrag = (e: ReactPointerEvent<HTMLElement>, el: CanvasElement, mode: "move" | "resize") => {
     if (!interactive || !onUpdateElement || editingId === el.id || !e.isPrimary || e.button !== 0) return;
+    if (el.locked || composition?.locked.has(el.id)) return;
     e.stopPropagation();
     e.preventDefault();
-    onSelectElement?.(el.id);
+    if (editingId) setEditingId(null);
+    rootRef.current?.focus({ preventScroll: true });
+    const layer = composition?.all.find(l => l.items.some(i => i.id === el.id));
+    const alreadySelected = composition?.ids.has(el.id);
+    if (composition && layer) {
+      if (e.shiftKey || e.ctrlKey || e.metaKey) {
+        composition.pick(layer, true);
+        return;
+      }
+      if (!alreadySelected) composition.pick(layer);
+    } else onSelectElement?.(el.id);
+    const moving = composition && alreadySelected ? composition.members : layer?.items ?? [el];
+    const box = bounds(moving);
+    const movingIds = new Set(moving.map(i => i.id));
+    const gesture = `drag:${el.id}:${e.timeStamp}`;
 
     const container = rootRef.current;
     if (!container) return;
@@ -147,17 +197,16 @@ export function CanvasSlideLayout({
 
     const startClientX = e.clientX;
     const startClientY = e.clientY;
-    const origX = el.x;
-    const origY = el.y;
     const origW = el.w;
     const origH = el.h;
 
-    const otherXTargets = [0, 640, 1280];
-    const otherYTargets = [0, 360, 720];
+    const stage = { x: 0, y: 0, w: container.offsetWidth, h: container.offsetHeight };
+    const otherXTargets = anchors(stage, "x");
+    const otherYTargets = anchors(stage, "y");
     for (const other of visibleElements) {
-      if (other.id === el.id) continue;
-      otherXTargets.push(other.x, other.x + other.w / 2, other.x + other.w);
-      otherYTargets.push(other.y, other.y + other.h / 2, other.y + other.h);
+      if (movingIds.has(other.id)) continue;
+      otherXTargets.push(...anchors(other, "x"));
+      otherYTargets.push(...anchors(other, "y"));
     }
 
     const onMove = (ev: PointerEvent) => {
@@ -165,49 +214,17 @@ export function CanvasSlideLayout({
       const dx = (ev.clientX - startClientX) * scaleX;
       const dy = (ev.clientY - startClientY) * scaleY;
       if (mode === "move") {
-        let nextX = Math.round(Math.max(-200, Math.min(1240, origX + dx)));
-        let nextY = Math.round(Math.max(-120, Math.min(680, origY + dy)));
+        const magnet = !ev.altKey && composition?.magnet !== false;
+        const x = snap(box, "x", Math.round(dx), magnet ? otherXTargets : []);
+        const y = snap(box, "y", Math.round(dy), magnet ? otherYTargets : []);
         const nextGuides: SnapGuide[] = [];
-
-        if (!ev.altKey) {
-          const xAnchors: Array<[number, number]> = [
-            [nextX, 0],
-            [nextX + origW / 2, origW / 2],
-            [nextX + origW, origW]
-          ];
-          for (const target of otherXTargets) {
-            let snapped = false;
-            for (const [val, offset] of xAnchors) {
-              if (Math.abs(val - target) <= SNAP_THRESHOLD) {
-                nextX = Math.round(target - offset);
-                nextGuides.push({ axis: "x", pos: target });
-                snapped = true;
-                break;
-              }
-            }
-            if (snapped) break;
-          }
-
-          const yAnchors: Array<[number, number]> = [
-            [nextY, 0],
-            [nextY + origH / 2, origH / 2],
-            [nextY + origH, origH]
-          ];
-          for (const target of otherYTargets) {
-            let snapped = false;
-            for (const [val, offset] of yAnchors) {
-              if (Math.abs(val - target) <= SNAP_THRESHOLD) {
-                nextY = Math.round(target - offset);
-                nextGuides.push({ axis: "y", pos: target });
-                snapped = true;
-                break;
-              }
-            }
-            if (snapped) break;
-          }
-        }
+        const moveX = clampDelta(box, stage, "x", x.delta);
+        const moveY = clampDelta(box, stage, "y", y.delta);
+        if (x.pos !== undefined && moveX === x.delta) nextGuides.push({ axis: "x", pos: x.pos });
+        if (y.pos !== undefined && moveY === y.delta) nextGuides.push({ axis: "y", pos: y.pos });
         setGuides(nextGuides);
-        onUpdateElement(el.id, { x: nextX, y: nextY });
+        if (composition) composition.change(gesture, translate(moving, moveX, moveY));
+        else onUpdateElement(el.id, { x: el.x + moveX, y: el.y + moveY });
       } else {
         setGuides([]);
         onUpdateElement(el.id, {
@@ -231,10 +248,12 @@ export function CanvasSlideLayout({
   return (
     <div
       ref={rootRef}
+      tabIndex={interactive ? -1 : undefined}
       onPointerDown={() => {
         if (interactive) {
           setEditingId(null);
-          onSelectElement?.(null);
+          if (composition) composition.choose([]);
+          else onSelectElement?.(null);
         }
       }}
       className="relative w-full h-full overflow-hidden flex-1"
@@ -306,8 +325,9 @@ export function CanvasSlideLayout({
       )}
 
       {sorted.map((el) => {
-        const isSelected = interactive && selectedElementId === el.id;
-        const isEditing = interactive && editingId === el.id;
+        const locked = el.locked || composition?.locked.has(el.id);
+        const isSelected = interactive && !locked && (composition ? composition.ids.has(el.id) : selectedElementId === el.id);
+        const isEditing = interactive && !locked && editingId === el.id;
         const layer =
           !reference && render && !isEditing && usable(el.pptxLayer?.url) ? el.pptxLayer : undefined;
         const bitmap = !!reference || !!layer;
@@ -340,9 +360,10 @@ export function CanvasSlideLayout({
             data-canvas-el={el.id}
             onPointerDown={(e) => startDrag(e, el, "move")}
             onDoubleClick={(e) => {
-              if (!interactive || (el.type !== "text" && el.type !== "shape")) return;
+              if (!interactive || locked || (el.type !== "text" && el.type !== "shape")) return;
               e.stopPropagation();
-              onSelectElement?.(el.id);
+              if (composition) composition.choose([el.id]);
+              else onSelectElement?.(el.id);
               setEditingId(el.id);
             }}
             className={`absolute overflow-hidden ${
@@ -350,6 +371,7 @@ export function CanvasSlideLayout({
             } ${isSelected ? "ring-2 ring-amber-400 shadow-[0_0_0_1px_rgba(0,0,0,0.6)]" : ""}`}
             style={{
               touchAction: interactive && editingId !== el.id ? "none" : undefined,
+              pointerEvents: interactive && locked ? "none" : undefined,
               left: el.x,
               top: el.y,
               width: el.w,
@@ -593,7 +615,7 @@ export function CanvasSlideLayout({
                 )}
               </>
             )}
-            {isSelected && (
+            {isSelected && (composition?.members.length ?? 1) === 1 && (
               <div
                 onPointerDown={(e) => startDrag(e, el, "resize")}
                 title="Потяните, чтобы изменить размер"

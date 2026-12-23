@@ -85,6 +85,10 @@ export function createDatabase(dbFilePath: string): AppDatabase {
     CREATE INDEX IF NOT EXISTS idx_qa_upvotes_viewer ON qa_upvotes(audience_id, question_id);
   `);
 
+  const voteCols = db.prepare("PRAGMA table_info(poll_votes)").all() as { name: string }[];
+  if (!voteCols.some(c => c.name === "player_name")) db.exec("ALTER TABLE poll_votes ADD COLUMN player_name TEXT");
+  if (!voteCols.some(c => c.name === "is_winner")) db.exec("ALTER TABLE poll_votes ADD COLUMN is_winner INTEGER NOT NULL DEFAULT 0");
+
   const deckCols = db.prepare("PRAGMA table_info(decks)").all() as { name: string }[];
   const colNames = new Set(deckCols.map((c) => c.name));
   if (!colNames.has("owner_login")) {

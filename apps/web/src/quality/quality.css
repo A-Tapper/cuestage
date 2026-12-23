@@ -1,0 +1,11 @@
+.cs-quality { display:grid; gap:12px; overflow-wrap:anywhere; }
+.cs-quality p { color:#625e72; margin:0; }
+.cs-quality-bar, .cs-quality article { display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+.cs-quality-bar { justify-content:space-between; padding:14px; background:#f3f1fe; border-radius:14px; }
+.cs-quality input { accent-color:var(--accent); vertical-align:middle; }
+.cs-quality article { border-top:1px solid var(--edge); padding-top:12px; }
+.cs-quality article span { flex:1 1 240px; }
+.cs-quality article strong { font-size:12px; color:#775309; min-width:56px; }
+.cs-quality article strong[data-level=error] { color:#b02037; }
+.cs-quality article button { font-weight:600; color:var(--accent); background:#f6f5fb; border-radius:10px; padding:8px 10px; cursor:pointer; }
+.cs-quality article button:hover { background:#ebe5ff; }

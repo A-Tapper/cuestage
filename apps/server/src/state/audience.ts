@@ -33,7 +33,7 @@ export function viewerDeck(config: PublicPresentationConfig, screen: "phone" | "
       id, name, role, initials, productIds, token: ""
     })),
     slides: config.slides.map(screen === "phone" ? phoneSlide : stageSlide),
-    polls: config.polls,
+    polls: Object.fromEntries(Object.entries(config.polls).map(([id, {targetNumber: _secret, ...poll}]) => [id, poll])),
     quizzes: Object.fromEntries(Object.entries(config.quizzes).map(([id, quiz]) => [
       id, { ...quiz, correctIndex: -1 }
     ]))

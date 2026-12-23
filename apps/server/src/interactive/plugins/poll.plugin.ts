@@ -1,4 +1,5 @@
 import type { InteractivePhase, PollConfig, PollMode, PollState, PollWordEntry } from "@annual/shared";
+import { validGuess, gameConfigError } from "@annual/shared";
 import type { AppDatabase } from "../../db/database.js";
 import type { ServerInteractivePlugin } from "../pluginTypes.js";
 
@@ -9,6 +10,9 @@ export interface PollExportItem {
   phase: InteractivePhase;
   totalVotes: number;
   averageRating?: number;
+  winnerName?: string;
+  winnerGuess?: number;
+  targetNumber?: number;
   words?: PollWordEntry[];
   options: { label: string; votes: number }[];
 }
@@ -53,22 +57,45 @@ export class PollPlugin implements ServerInteractivePlugin<PollExportItem[]> {
   }
 
   setPhase(pollId: string, phase: InteractivePhase): { ok: true } | { ok: false; message: string } {
-    if (!this.configs[pollId]) {
+    if (typeof pollId !== "string" || !Object.hasOwn(this.configs, pollId)) {
       return { ok: false, message: "Опрос не найден" };
     }
     if (!["open","idle","locked","revealed"].includes(phase)) return {ok:false,message:"Неизвестный этап опроса"};
-    if (phase === "idle") {
-      const dbId = this.dbPollId(pollId);
-      this.db.db.prepare("DELETE FROM poll_votes WHERE poll_id = ?").run(dbId);
-      this.db.db.prepare("DELETE FROM poll_words WHERE poll_id = ?").run(dbId);
+    const cfg = this.configs[pollId];
+    const dbId = this.dbPollId(pollId);
+    const game = cfg.pollMode === "guess" || cfg.pollMode === "wheel";
+    if (phase !== "idle") {
+      const error = gameConfigError(cfg);
+      if (error) return { ok:false, message:error };
+      if (game && this.phases[pollId] === "revealed") {
+        return phase === "revealed" ? {ok:true} : {ok:false, message:"Сначала сбросьте раунд"};
+      }
     }
-    this.phases[pollId] = phase;
-    this.db.setKv(this.kvKey(), this.phases);
+    const next = {...this.phases, [pollId]:phase};
+    this.db.db.exec("SAVEPOINT poll_phase");
+    try {
+      if (phase === "idle") {
+        this.db.db.prepare("DELETE FROM poll_votes WHERE poll_id = ?").run(dbId);
+        this.db.db.prepare("DELETE FROM poll_words WHERE poll_id = ?").run(dbId);
+      } else if (game && phase === "revealed") {
+        // Resolve once, in the same transaction as the phase. Ties go to the first submission.
+        const order = cfg.pollMode === "guess" ? "ABS(option_index - ?), updated_at, rowid" : "random()";
+        this.db.db.prepare(`UPDATE poll_votes SET is_winner=1 WHERE rowid=(
+          SELECT rowid FROM poll_votes WHERE poll_id=? ORDER BY ${order} LIMIT 1
+        )`).run(dbId, ...(cfg.pollMode === "guess" ? [cfg.targetNumber!] : []));
+      }
+      this.db.setKv(this.kvKey(), next);
+      this.db.db.exec("RELEASE poll_phase");
+      this.phases = next;
+    } catch (error) {
+      this.db.db.exec("ROLLBACK TO poll_phase; RELEASE poll_phase");
+      throw error;
+    }
     return { ok: true };
   }
 
-  vote(pollId: string, optionIndex: number, audienceId: string): { ok: true } | { ok: false; message: string } {
-    const cfg = this.configs[pollId];
+  vote(pollId: string, optionIndex: number, audienceId: string, name = ""): { ok: true } | { ok: false; message: string } {
+    const cfg = typeof pollId === "string" && Object.hasOwn(this.configs,pollId) && this.configs[pollId];
     if (!cfg) return { ok: false, message: "Опрос не найден" };
     if (cfg.pollMode === "wordcloud") {
       return { ok: false, message: "Для этого опроса отправляются слова" };
@@ -76,12 +103,22 @@ export class PollPlugin implements ServerInteractivePlugin<PollExportItem[]> {
     if (this.phases[pollId] !== "open") {
       return { ok: false, message: "Приём голосов сейчас закрыт" };
     }
+    const cleanAudience = audienceId.trim().slice(0, 80);
+    if (!cleanAudience) return { ok: false, message: "Не задан идентификатор зрителя" };
+    if (cfg.pollMode === "guess" || cfg.pollMode === "wheel") {
+      if (cfg.pollMode === "guess" ? !validGuess(optionIndex) : optionIndex !== 0) {
+        return {ok:false, message:"Некорректный ответ"};
+      }
+      const player = name.trim().replace(/\s+/gu," ").slice(0,48);
+      if (!player) return {ok:false,message:"Укажите имя для участия"};
+      const result = this.db.db.prepare(`INSERT INTO poll_votes
+        (poll_id,audience_id,option_index,updated_at,player_name) VALUES (?,?,?,?,?)
+        ON CONFLICT(poll_id,audience_id) DO NOTHING`).run(this.dbPollId(pollId),cleanAudience,optionIndex,Date.now(),player);
+      return result.changes ? {ok:true} : {ok:false,message:"Вы уже участвуете"};
+    }
     if (!Number.isInteger(optionIndex) || optionIndex < 0 || optionIndex >= cfg.options.length) {
       return { ok: false, message: "Некорректный вариант ответа" };
     }
-    const cleanAudience = audienceId.trim().slice(0, 80);
-    if (!cleanAudience) return { ok: false, message: "Не задан идентификатор зрителя" };
-
     this.db.db
       .prepare(
         "INSERT INTO poll_votes (poll_id, audience_id, option_index, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(poll_id, audience_id) DO UPDATE SET option_index = excluded.option_index, updated_at = excluded.updated_at"
@@ -167,6 +204,22 @@ export class PollPlugin implements ServerInteractivePlugin<PollExportItem[]> {
     for (const [pollId, cfg] of Object.entries(this.configs)) {
       const dbId = this.dbPollId(pollId);
       const mode: PollMode = cfg.pollMode ?? "choice";
+      if (mode === "guess" || mode === "wheel") {
+        const phase = this.phases[pollId] ?? "idle";
+        const totalVotes = rows.reduce((n,r) => r.poll_id === dbId ? n + Number(r.cnt) : n, 0);
+        const state: PollState = {id:pollId,phase,totalVotes,counts:[]};
+        if (phase === "revealed") {
+          const winner = this.db.db.prepare("SELECT player_name,option_index FROM poll_votes WHERE poll_id=? AND is_winner=1")
+            .get(dbId) as {player_name:string;option_index:number} | undefined;
+          if (mode === "guess") state.targetNumber = cfg.targetNumber;
+          if (winner) {
+            state.winnerName = winner.player_name;
+            if (mode === "guess") state.winnerGuess = winner.option_index;
+          }
+        }
+        result[pollId] = state;
+        continue;
+      }
       if (mode === "wordcloud") {
         const list = wordRows
           .filter((r) => r.poll_id === dbId)
@@ -201,7 +254,7 @@ export class PollPlugin implements ServerInteractivePlugin<PollExportItem[]> {
         phase: this.phases[pollId] ?? "idle",
         counts,
         totalVotes,
-        ...(mode === "rating" && totalVotes > 0
+        ...((mode === "rating" || mode === "scale") && totalVotes > 0
           ? { averageRating: Math.round((ratingSum / totalVotes) * 100) / 100 }
           : {})
       };
@@ -222,6 +275,9 @@ export class PollPlugin implements ServerInteractivePlugin<PollExportItem[]> {
         totalVotes: st?.totalVotes ?? 0,
         ...(st?.averageRating !== undefined ? { averageRating: st.averageRating } : {}),
         ...(st?.words ? { words: st.words } : {}),
+        ...(st?.targetNumber !== undefined ? {targetNumber:st.targetNumber} : {}),
+        ...(st?.winnerGuess !== undefined ? {winnerGuess:st.winnerGuess} : {}),
+        ...(st?.winnerName ? {winnerName:st.winnerName} : {}),
         options: cfg.options.map((label, idx) => ({
           label,
           votes: st?.counts[idx] ?? 0

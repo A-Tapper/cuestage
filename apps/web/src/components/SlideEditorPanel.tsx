@@ -1,4 +1,6 @@
 import { CanvasCells, CanvasProperties, applyCanvasStyle } from "./CanvasProperties";
+import { CanvasLayers } from "../canvas/CanvasLayers";
+import { useCanvasComposition } from "../canvas/CanvasComposition";
 import { patchCanvasText } from "../slides/layouts/CanvasText";
 import { useId, useState, type ReactNode } from "react";
 import { hasAppearanceOverride, slidePicture, stageAppearance } from "../design-system/stageAppearance";
@@ -32,7 +34,7 @@ import {
   type Slide,
   type ThemeId
 } from "@annual/shared";
-import { AlertTriangle, Copy, Eye, EyeOff, Maximize2, Plus, Trash2 } from "lucide-react";
+import { AlertTriangle, Copy, Maximize2, Plus, Trash2 } from "lucide-react";
 import { ImageUploader } from "./ImageUploader";
 import "./editor-panel.css";
 
@@ -189,6 +191,7 @@ export function SlideEditorPanel({
   onChangePoll,
   onChangeQuiz
 }: SlideEditorPanelProps) {
+  const composition = useCanvasComposition();
   const [activeTab, setActiveTab] = useState<"content" | "appearance" | "notes">("content");
   const linked = slide.layout === "interactive" && slide.data.interactiveType !== "quiz-results" &&
     allSlides.some(other => other.layout === "interactive" && other.id !== slide.id &&
@@ -2050,12 +2053,15 @@ export function SlideEditorPanel({
                 <>
                   <div>
                     <span className="ep-label">Вид опроса</span>
-                    <div className="cs-segments ep-seg mt-1.5" role="group" aria-label="Вид опроса">
+                    <div className="cs-segments ep-seg mt-1.5" style={{display:"grid",gridTemplateColumns:"repeat(2,minmax(0,1fr))"}} role="group" aria-label="Вид опроса">
                       {(
                         [
                           ["choice", "Выбор"],
                           ["rating", "Шкала 1–5"],
-                          ["wordcloud", "Облако слов"]
+                          ["scale", "Шкала 1–10"],
+                          ["wordcloud", "Облако слов"],
+                          ["guess", "Угадай число"],
+                          ["wheel", "Колесо фортуны"]
                         ] as const
                       ).map(([m, lbl]) => (
                         <button
@@ -2066,16 +2072,10 @@ export function SlideEditorPanel({
                             onChangePoll(pid, (p) => ({
                               ...p,
                               pollMode: m,
-                              options:
-                                m === "rating"
-                                  ? p.options.length >= 2 && p.pollMode === "rating"
-                                    ? p.options
-                                    : ["1", "2", "3", "4", "5"]
-                                  : m === "wordcloud"
-                                    ? []
-                                    : p.options.length >= 2
-                                      ? p.options
-                                      : ["Вариант 1", "Вариант 2"]
+                              targetNumber: m === "guess" ? p.targetNumber ?? 42 : undefined,
+                              options: m === "scale" || m === "rating"
+                                ? Array.from({length:m === "scale" ? 10 : 5}, (_,i) => String(i+1))
+                                : m !== "choice" ? [] : pollMode === "choice" ? p.options : ["Вариант 1", "Вариант 2"]
                             }))
                           }
                           aria-pressed={pollMode === m}
@@ -2095,7 +2095,20 @@ export function SlideEditorPanel({
                     />
                   </div>
 
-                  {pollMode === "rating" && (
+                  {pollMode === "guess" && <div>
+                    <label className="ep-label" htmlFor="ep-target-number">Загаданное число · от −999999 до 999999</label>
+                    <input key={pid} id="ep-target-number" type="number" min={-999999} max={999999} step={1} required
+                      className="ep-input" value={poll.targetNumber ?? ""}
+                      onChange={e => {
+                        const n = e.currentTarget.valueAsNumber;
+                        onChangePoll(pid, p => ({...p, targetNumber:Number.isNaN(n) ? undefined : n}));
+                      }}/>
+                    <small>{!Number.isInteger(poll.targetNumber) || Math.abs(poll.targetNumber!) > 999999
+                      ? "Введите целое число в указанном диапазоне."
+                      : "Одна попытка. Победит ближайший ответ, при равенстве — более ранний."}</small>
+                  </div>}
+                  {pollMode === "wheel" && <small>Зрители регистрируются с телефона. После закрытия приёма нажмите «Крутить колесо» — победитель будет выбран случайно.</small>}
+                  {(pollMode === "rating" || pollMode === "scale") && (
                     <div className="ep-pair">
                       <div>
                         <label className="ep-label" htmlFor="ep-interactive-rating-min">Подпись для 1</label>
@@ -2109,7 +2122,7 @@ export function SlideEditorPanel({
                         />
                       </div>
                       <div>
-                        <label className="ep-label" htmlFor="ep-interactive-rating-max">Подпись для 5</label>
+                        <label className="ep-label" htmlFor="ep-interactive-rating-max">Подпись для {poll.options.length}</label>
                         <textarea rows={1} id="ep-interactive-rating-max"
                           value={poll.ratingMaxLabel || ""}
                           onChange={(e) =>
@@ -3197,8 +3210,9 @@ export function SlideEditorPanel({
 
           {slide.layout === "canvas" && (() => {
             const elements = slide.data.elements;
-            const selectedEl =
-              elements.find((e) => e.id === selectedCanvasElementId) ?? elements[0] ?? null;
+            const selectedEl = composition?.members.length === 1
+              ? composition.members[0]
+              : composition ? null : elements.find(e => e.id === selectedCanvasElementId && !e.locked && !e.hidden);
 
             const isFullBleed = Boolean(slide.data.fullBleed);
             const showHeader = slide.data.showHeader ?? !isFullBleed;
@@ -3240,7 +3254,7 @@ export function SlideEditorPanel({
                       : type === "video" || type === "html" || type === "embed"
                         ? 360
                         : 260,
-                zIndex: elements.length + 1,
+                zIndex: Math.max(0, ...elements.map(e => e.zIndex ?? 1)) + 1,
                 content:
                   type === "text"
                     ? "Новый текстовый блок"
@@ -3347,36 +3361,7 @@ export function SlideEditorPanel({
                     ))}
                   </div>
 
-                  {elements.length > 0 && (
-                    <div className="ep-elements" role="group" aria-label="Элементы на холсте">
-                      {elements.map((el, i) => (
-                        <div
-                          key={el.id}
-                          className="ep-element"
-                          data-selected={selectedEl?.id === el.id}
-                          data-hidden={Boolean(el.hidden)}
-                        >
-                          <button
-                            type="button"
-                            aria-pressed={selectedEl?.id === el.id}
-                            onClick={() => onSelectCanvasElement?.(el.id)}
-                          >
-                            {i + 1}. {elementTypeLabel(el)}
-                          </button>
-                          <button
-                            type="button"
-                            data-el-visibility={el.id}
-                            title={el.hidden ? "Показать элемент" : "Скрыть элемент"}
-                            aria-label={`${el.hidden ? "Показать" : "Скрыть"} элемент ${i + 1}`}
-                            onClick={() => updateElementById(el.id, { hidden: !el.hidden })}
-                          >
-                            {el.hidden ? <EyeOff size={14} aria-hidden /> : <Eye size={14} aria-hidden />}
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                  {elements.length > 0 && <p className="ep-hint">Перетаскивайте элементы прямо на слайде.</p>}
+                  <CanvasLayers label={elementTypeLabel} />
                 </section>
 
                 {selectedEl && (
@@ -3688,38 +3673,6 @@ export function SlideEditorPanel({
                             className="ep-btn ep-chip"
                           >
                             <Maximize2 size={14} aria-hidden /> Во весь экран
-                          </button>
-                        </div>
-                        <div className="ep-wrap" role="group" aria-label="Порядок слоёв">
-                          <button
-                            type="button"
-                            onClick={() => updateSelectedEl({ zIndex: (selectedEl.zIndex ?? 1) + 1 })}
-                            className="ep-btn ep-chip"
-                            title="На слой выше"
-                          >
-                            Выше
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => updateSelectedEl({ zIndex: Math.max(0, (selectedEl.zIndex ?? 1) - 1) })}
-                            className="ep-btn ep-chip"
-                            title="На слой ниже"
-                          >
-                            Ниже
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => updateSelectedEl({ zIndex: Math.max(0, ...elements.map((e) => e.zIndex ?? 0)) + 1 })}
-                            className="ep-btn ep-chip"
-                          >
-                            На передний план
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => updateSelectedEl({ zIndex: 0 })}
-                            className="ep-btn ep-chip"
-                          >
-                            На задний план
                           </button>
                         </div>
                       </div>
