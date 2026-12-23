@@ -8,6 +8,46 @@ from playwright.sync_api import expect
 checks = SimpleNamespace(**runpy.run_path(str(Path(__file__).with_name('verify-browser.py'))))
 
 
+def check_window(director):
+    launch = director.get_by_role('button', name='Открыть экран', exact=True)
+    indicator = director.locator('.stage-launcher i')
+    with director.expect_popup() as popup:
+        launch.click()
+    stage = popup.value
+    stage.locator('.show-frame').wait_for(timeout=10000)
+    expect(stage).to_have_title('CueStage — Демонстрация')
+    expect(indicator).to_have_attribute('data-open', 'true')
+    stage.mouse.move(150, 100)
+    stage.keyboard.press('t')
+    expect(stage.locator('.show-toolbar')).to_be_hidden()
+    expect(stage.locator('.show-timer')).to_be_hidden()
+    stage.keyboard.press('h')
+    expect(stage.locator('.show-toolbar')).to_be_visible()
+    stage.keyboard.press('h')
+    expect(stage.locator('.show-toolbar')).to_be_hidden()
+    stage.evaluate('window.originalStage = true')
+    launch.click()
+    pause = director.locator('button[title^="Чёрный экран"]')
+    pause.click()
+    expect(stage.locator('.show-blackout')).to_be_visible()
+    pause.click()
+    expect(stage.locator('.show-blackout')).to_be_hidden()
+    assert stage.evaluate('window.originalStage') and len(director.context.pages) == 2
+    director.reload()
+    expect(indicator).to_have_attribute('data-open', 'true')
+    stage.close()
+    expect(indicator).to_have_attribute('data-open', 'false')
+    with director.expect_popup() as tab:
+        director.get_by_role('link', name='Открыть в обычной вкладке').click()
+    expect(tab.value.locator('.show-toolbar')).to_be_visible()
+    tab.value.close()
+    director.evaluate('window.open = () => null')
+    launch.click()
+    expect(director.locator('.stage-blocked')).to_be_visible()
+    director.reload()
+    print('PASS: clean popup, controls, reuse, status, tab and blocked popup')
+
+
 def check(browser, base, entry):
     studio = checks.create_page(browser)
     studio.goto(entry.as_uri(), wait_until='commit')
@@ -31,6 +71,7 @@ def check(browser, base, entry):
     for page in [studio, director, guest]:
         page.set_default_timeout(10000)
     director.goto(base + '/director/' + deck)
+    check_window(director)
     guest.goto(base + '/join/' + deck)
     guest.locator('#aud-name').fill('Слушатель')
     checks.click(guest, 'Войти и участвовать')

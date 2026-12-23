@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { checkPresentation, type BroadcastInfo, type PublicPresentationConfig } from "@annual/shared";
 import { QRCodeSVG } from "qrcode.react";
-import { BarChart3, Check, Copy, ExternalLink, Monitor, Play, Radio, SlidersHorizontal, Square } from "lucide-react";
+import { BarChart3, Check, Copy, ExternalLink, Play, Radio, SlidersHorizontal, Square } from "lucide-react";
+import { StageLauncher } from "./StageLauncher";
 import { needsLocalViewer } from "../interactive/audienceLink";
 import { EditorDialog } from "../local/EditorDialog";
 import { PresentationCheck } from "../local/PresentationCheck";
@@ -229,14 +230,7 @@ export function BroadcastModal({
                 </span>
                 <ExternalLink size={17} />
               </a>
-              <a href={info.stageUrl} target="_blank" rel="noreferrer">
-                <Monitor />
-                <span>
-                  <strong>Открыть экран</strong>
-                  <small>Эту вкладку покажите зрителям.</small>
-                </span>
-                <ExternalLink size={17} />
-              </a>
+              <StageLauncher deckId={deckId} mode="card"/>
             </div>
           )}
           {localViewer ? (

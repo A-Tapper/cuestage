@@ -1,4 +1,5 @@
 import { readPosition, useStudioSession } from "./studioSession";
+import { StageLauncher } from "../components/StageLauncher";
 import { mergeStudio } from "./studioMerge";
 import { useStudioSync } from "./useStudioSync";
 import { previewActivities, previewPhases, type PreviewPhase } from "../interactive/preview";
@@ -70,7 +71,6 @@ import {
   LayoutTemplate,
   Lock,
   LogOut,
-  Monitor,
   MoreHorizontal,
   Palette,
   Pin,
@@ -1543,9 +1543,7 @@ export function DeckStudioView() {
           <Link to={`/director/${encodeURIComponent(deckId)}`} target="_blank" rel="noreferrer" className="le-button le-play">
             <ExternalLink /> Пульт ведущего
           </Link>
-          <Link to={`/stage/${encodeURIComponent(deckId)}`} target="_blank" rel="noreferrer" className="le-button">
-            <Monitor /> Экран
-          </Link>
+          <StageLauncher deckId={deckId} mode="studio"/>
           <button
             type="button"
             className="le-button"
