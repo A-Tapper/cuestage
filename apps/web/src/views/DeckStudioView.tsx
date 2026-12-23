@@ -35,9 +35,11 @@ import {
   type BroadcastInfo,
   type CanvasElement,
   type DeckSummary,
+  type PollConfig,
   type PresentationSnapshot,
   type Product,
   type PublicPresentationConfig,
+  type QuizConfig,
   type Slide,
   type SlideLayout,
   type StudioDeckPayload,
@@ -98,6 +100,7 @@ import { TransitionEditor } from "../components/TransitionEditor";
 import { StageCanvas } from "../design-system/StageCanvas";
 import { PlaybackStage } from "../design-system/PlaybackStage";
 import { SlideRenderer } from "../slides/SlideRenderer";
+import { setIn, useInlineText } from "./studio/inlineText";
 import { SlideBoundary } from "../slides/SlideBoundary";
 import { SlideMini } from "./studio/SlideMini";
 
@@ -446,7 +449,7 @@ export function DeckStudioView() {
       }
       const target = e.target as HTMLElement | null;
       if (
-        target?.closest("input, textarea, select, [contenteditable=true], dialog") ||
+        target?.closest("input, textarea, select, [contenteditable], dialog") ||
         document.querySelector("dialog[open]")
       ) {
         return;
@@ -756,6 +759,46 @@ export function DeckStudioView() {
   };
 
   // ---------------- LOGIN GATE ----------------
+  const changeSlide = (updater: (slide: Slide) => Slide) => {
+    const base = draftRef.current;
+    const cur = base?.slides.find((s) => s.id === selectedSlide?.id);
+    if (!base || !cur) return;
+    pushHistory(`slide:${cur.id}`);
+    const updated = currentSlide(updater(cur));
+    const next = {
+      ...base,
+      slides: base.slides.map((s) => (s.id === cur.id ? updated : s))
+    };
+    draftRef.current = next;
+    setDraft(next);
+  };
+  const changePoll = (pollId: string, updater: (poll: PollConfig) => PollConfig) => {
+    const cur = draft?.polls[pollId];
+    if (!draft || !cur) return;
+    pushHistory(`poll:${pollId}`);
+    setDraft({ ...draft, polls: { ...draft.polls, [pollId]: updater(cur) } });
+  };
+  const changeQuiz = (quizId: string, updater: (quiz: QuizConfig) => QuizConfig) => {
+    const cur = draft?.quizzes[quizId];
+    if (!draft || !cur) return;
+    pushHistory(`quiz:${quizId}`);
+    setDraft({ ...draft, quizzes: { ...draft.quizzes, [quizId]: updater(cur) } });
+  };
+  // Text on the preview is edited in place; a question lives outside its slide.
+  const activityId = selectedSlide?.layout === "interactive" ? selectedSlide.data.interactiveId : "";
+  const chapter = selectedSlide?.layout === "chapter" ? draft?.products.find(p => p.id === selectedSlide.productId) : undefined;
+  const inline = useInlineText({ slide: selectedSlide, deck: draft, snapshot: previewSnapshot }, !selectedSlide || !draft ? [] : [
+    // A chapter title without its own text shows the section name; typing over it changes this slide only.
+    { root: chapter ? { headline: chapter.name, ...selectedSlide.data } : selectedSlide.data,
+      set: (path, value) => changeSlide(s => setIn(s, ["data", ...path], value)) },
+    { root: chapter && { tagline: chapter.tagline }, set: (_, tagline) => {
+      pushHistory();
+      setDraft({ ...draft, products: draft.products.map(p => p.id === chapter?.id ? { ...p, tagline } : p) });
+    } },
+    { root: draft.polls[activityId], set: (path, value) => changePoll(activityId, poll => setIn(poll, path, value)) },
+    { root: draft.quizzes[activityId], set: (path, value) => changeQuiz(activityId, quiz => setIn(quiz, path, value)) },
+  ]);
+
   if (!userLogin) {
     return (
       <div className="min-h-screen aurora-bg text-slate-50 flex items-center justify-center p-6">
@@ -2031,18 +2074,19 @@ export function DeckStudioView() {
                 </div>}
               </div>
             )}
-            <div className="le-studio-preview aurora-card overflow-hidden">
+            <div className="le-studio-preview aurora-card overflow-hidden" {...inline.handlers}>
               <StageCanvas
-                deck={draft}
-                snapshot={previewSnapshot}
-                overrideSlide={selectedSlide}
+                key={inline.round}
+                deck={inline.view.deck ?? draft}
+                snapshot={inline.view.snapshot ?? previewSnapshot}
+                overrideSlide={inline.view.slide}
                 overrideStepIndex={clampedPreviewStep}
                 enableCurtain={false}
               >
                 <SlideRenderer
-                  deck={draft}
-                  snapshot={previewSnapshot}
-                  overrideSlide={selectedSlide}
+                  deck={inline.view.deck ?? draft}
+                  snapshot={inline.view.snapshot ?? previewSnapshot}
+                  overrideSlide={inline.view.slide}
                   overrideStepIndex={clampedPreviewStep}
                   animate={false}
                   canvasInteractive={selectedSlide?.layout === "canvas"}
@@ -2188,39 +2232,9 @@ export function DeckStudioView() {
                 quizzes={draft.quizzes}
                 selectedCanvasElementId={selectedCanvasElementId}
                 onSelectCanvasElement={setSelectedCanvasElementId}
-                onChangeSlide={(updater) => {
-                  const base = draftRef.current;
-                  const cur = base?.slides.find((s) => s.id === selectedSlide.id);
-                  if (!base || !cur) return;
-                  pushHistory(`slide:${cur.id}`);
-                  const updated = currentSlide(updater(cur));
-                  const next = {
-                    ...base,
-                    slides: base.slides.map((s) => (s.id === cur.id ? updated : s))
-                  };
-                  draftRef.current = next;
-                  setDraft(next);
-                }}
-                onChangePoll={(pollId, updater) => {
-                  const cur = draft.polls[pollId];
-                  if (!cur) return;
-                  pushHistory(`poll:${pollId}`);
-                  const updated = updater(cur);
-                  setDraft({
-                    ...draft,
-                    polls: { ...draft.polls, [pollId]: updated }
-                  });
-                }}
-                onChangeQuiz={(quizId, updater) => {
-                  const cur = draft.quizzes[quizId];
-                  if (!cur) return;
-                  pushHistory(`quiz:${quizId}`);
-                  const updated = updater(cur);
-                  setDraft({
-                    ...draft,
-                    quizzes: { ...draft.quizzes, [quizId]: updated }
-                  });
-                }}
+                onChangeSlide={changeSlide}
+                onChangePoll={changePoll}
+                onChangeQuiz={changeQuiz}
               />
             </SlideBoundary>
           )}

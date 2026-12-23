@@ -716,6 +716,22 @@ def check_slide_text(browser, owner, base):
     page.get_by_placeholder("Дельта / тренд").first.fill("")
     assert not first.locator(".ho-tag").count()
     assert preview.locator(".ho-tag").all_text_contents() == ["Рост"]
+    # Text is edited on the slide itself; a click on another text moves the caret there.
+    on_slide = preview.locator(".ho-heading h2")
+    on_slide.click()
+    page.keyboard.press("ControlOrMeta+a")
+    page.keyboard.type("Итог года")
+    preview.get_by_text("55", exact=True).first.click()
+    preview.locator("[data-le-edit=on]", has_text="55").wait_for()
+    page.keyboard.press("ControlOrMeta+a")
+    page.keyboard.type("56")
+    page.keyboard.press("Enter")
+    assert on_slide.text_content() == "Итог года"
+    on_slide.click()
+    page.keyboard.type("Черновик")
+    page.keyboard.press("Escape")
+    assert on_slide.text_content() == "Итог года" and not preview.locator("[data-le-edit=on]").count()
+    assert page.get_by_role("textbox", name="Заголовок", exact=True).input_value() == "Итог года"
     outline.nth(3).click()
     thesis = page.get_by_label("Тезис 1", exact=True)
     thesis.press("End")
@@ -725,6 +741,8 @@ def check_slide_text(browser, owner, base):
     deck = page.request.get(url).json()["deck"]
     assert deck["products"][0]["name"] == "Связь"
     assert deck["slides"][0]["data"]["headline"] == "Новая\nглава"
+    assert deck["slides"][2]["data"]["headline"] == "Итог года"
+    assert deck["slides"][2]["data"]["metrics"][0]["value"] == "56"
     assert deck["slides"][3]["data"]["highlights"] == ["Текст\nЕщё"]
     page.reload()
     outline.nth(1).click()
@@ -733,7 +751,7 @@ def check_slide_text(browser, owner, base):
     assert preview.locator(".ho-tag").all_text_contents() == ["Рост"]
     assert page.request.delete(url).ok
     page.close()
-    print("PASS: independent chapter title, multiline editing, card fonts, intact words and cleared labels", flush=True)
+    print("PASS: independent chapter title, multiline editing, card fonts, intact words, cleared labels and editing on the slide", flush=True)
 
 
 def check_transitions(browser, owner, base):
