@@ -42,11 +42,11 @@ export class InteractiveEngine {
     this.orderedQuizIds = InteractiveEngine.extractOrderedQuizIds(config);
     this.poll = new PollPlugin(db, config.polls, scopeKey);
     this.qa = new QaPlugin(db, scopeKey);
+    this.qa.syncProducts(config.products);
     this.quiz = new QuizPlugin(db, config.quizzes, scopeKey);
     this.reactions = new ReactionsPlugin(db, scopeKey);
 
     this.poll.hydrate();
-    this.qa.hydrate();
     this.quiz.hydrate();
     this.reactions.hydrate();
   }
@@ -76,6 +76,7 @@ export class InteractiveEngine {
     this.orderedQuizIds = InteractiveEngine.extractOrderedQuizIds(config);
     this.poll.syncConfigs(config.polls);
     this.quiz.syncConfigs(config.quizzes);
+    this.qa.syncProducts(config.products);
   }
 
   syncToSlide(slide: Slide | undefined): void {

@@ -54,7 +54,6 @@ export interface QaQuestion {
   author: string;
   text: string;
   upvotes: number;
-  upvotedBy?: string[];
   featured: boolean;
   answered: boolean;
   hidden: boolean;

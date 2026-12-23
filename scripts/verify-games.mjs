@@ -81,6 +81,18 @@ try {
   deleteParticipation(db,"room");
   assert.deepEqual(create("room").choicesFor("first"),{});
   assert.equal(other.getStates().wheel.totalVotes,1);
+  const cloud = new PollPlugin(db, {cloud:config("cloud",{pollMode:"wordcloud"})}, "cloud-room");
+  cloud.hydrate();
+  assert.ok(cloud.setPhase("cloud","open").ok);
+  for (const [i,word] of ["Команда","КОМАНДА","команда"].entries()) assert.ok(cloud.submitWord("cloud",word,`w${i}`).ok);
+  assert.equal(cloud.getStates().cloud.words.length,1);
+  assert.equal(cloud.getStates().cloud.words[0].count,3);
+  assert.ok(cloud.submitWord("cloud","команда","w3").ok);
+  assert.deepEqual(cloud.getStates().cloud.words,[{word:"команда",count:4}]);
+  for (let i=0;i<59;i++) assert.ok(cloud.submitWord("cloud",`Слово ${i}`,`w${i}`).ok);
+  assert.equal(cloud.getStates().cloud.words.length,40);
+  assert.equal(cloud.getStates().cloud.totalVotes,63);
+  assert.equal(cloud.getExportData()[0].words.length,60);
   console.log("PASS: scale, guess, wheel, privacy, reconnect, persisted draw, reset and isolation");
 } finally { db.close(); }
 

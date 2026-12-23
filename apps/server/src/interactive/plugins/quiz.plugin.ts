@@ -1,6 +1,7 @@
 import {
   ALL_QUIZ_GROUPS_ID,
   getQuizGroupMeta,
+  type AudienceChoices,
   type InteractivePhase,
   type LeaderboardEntry,
   type QuizConfig,
@@ -9,6 +10,8 @@ import {
 } from "@annual/shared";
 import type { AppDatabase } from "../../db/database.js";
 import type { ServerInteractivePlugin } from "../pluginTypes.js";
+
+type QuizRanks = NonNullable<AudienceChoices["quizRanks"]>;
 
 interface StoredQuizMeta {
   phase: InteractivePhase;
@@ -35,6 +38,8 @@ export interface QuizExportBundle {
 export class QuizPlugin implements ServerInteractivePlugin<QuizExportBundle> {
   readonly id = "quiz";
   private meta: Record<string, StoredQuizMeta> = {};
+  // Every player's place by quiz group. Revealed rounds take no answers, so it only changes with phases or the deck.
+  private ranks: Map<string, QuizRanks> | null = null;
 
   constructor(
     private readonly db: AppDatabase,
@@ -52,6 +57,7 @@ export class QuizPlugin implements ServerInteractivePlugin<QuizExportBundle> {
 
   syncConfigs(configs: Record<string, QuizConfig>): void {
     this.configs = configs;
+    this.ranks = null;
     for (const quizId of Object.keys(this.configs)) {
       if (!this.meta[quizId]) {
         this.meta[quizId] = { phase: "idle", startedAt: null, endsAt: null };
@@ -72,11 +78,12 @@ export class QuizPlugin implements ServerInteractivePlugin<QuizExportBundle> {
   }
 
   setPhase(quizId: string, phase: InteractivePhase): { ok: true } | { ok: false; message: string } {
+    if (typeof quizId !== "string" || !Object.hasOwn(this.configs, quizId)) return { ok: false, message: "Квиз не найден" };
     const cfg = this.configs[quizId];
-    if (!cfg) return { ok: false, message: "Квиз не найден" };
 
     if (!["open","idle","locked","revealed"].includes(phase)) return {ok:false,message:"Неизвестный этап квиза"};
     if (phase === "open" && this.meta[quizId]?.phase === "open") return {ok:true};
+    this.ranks = null;
     const now = Date.now();
     if (phase === "idle") {
       this.db.db.prepare("DELETE FROM quiz_answers WHERE quiz_id = ?").run(this.dbQuizId(quizId));
@@ -162,7 +169,11 @@ export class QuizPlugin implements ServerInteractivePlugin<QuizExportBundle> {
         changed=true;
       }
     }
-    if(changed) this.db.setKv(this.kvKey(),this.meta);
+    if(changed) {
+      // The round is already closed in memory, and a restart closes it again from endsAt.
+      try { this.db.setKv(this.kvKey(),this.meta); }
+      catch(error) { console.error("Quiz expiry was not saved",error); }
+    }
     return changed;
   }
 
@@ -228,7 +239,7 @@ export class QuizPlugin implements ServerInteractivePlugin<QuizExportBundle> {
     return baseIds.filter((id) => getQuizGroupMeta(this.configs[id]).groupId === groupId);
   }
 
-  private queryLeaderboard(dbIds: string[]): LeaderboardEntry[] {
+  private queryLeaderboard(dbIds: string[], limit = 10): LeaderboardEntry[] {
     if (dbIds.length === 0) return [];
     const placeholders = dbIds.map(() => "?").join(", ");
     const rows = this.db.db
@@ -241,10 +252,10 @@ export class QuizPlugin implements ServerInteractivePlugin<QuizExportBundle> {
          FROM quiz_answers
          WHERE quiz_id IN (${placeholders})
          GROUP BY audience_id
-         ORDER BY score DESC, correct_count DESC, first_at ASC
-         LIMIT 10`
+         ORDER BY score DESC, correct_count DESC, first_at ASC, audience_id ASC
+         LIMIT ?`
       )
-      .all(...dbIds) as { audience_id: string; name: string; score: number; correct_count: number }[];
+      .all(...dbIds, limit) as { audience_id: string; name: string; score: number; correct_count: number }[];
 
     return rows.map((r) => ({
       audienceId: r.audience_id,
@@ -261,11 +272,29 @@ export class QuizPlugin implements ServerInteractivePlugin<QuizExportBundle> {
     return this.queryLeaderboard(scopedIds);
   }
 
-  getGroupLeaderboard(groupId: string, onlyRevealed = false): LeaderboardEntry[] {
-    const ids = this.resolveGroupQuestionIds(groupId)
-      .filter((id) => !onlyRevealed || this.meta[id]?.phase === "revealed")
-      .map((id) => this.dbQuizId(id));
-    return this.queryLeaderboard(ids);
+  isRevealed(quizId: string): boolean {
+    return this.meta[quizId]?.phase === "revealed";
+  }
+
+  ranksFor(audienceId: string): QuizRanks {
+    if (!this.ranks) {
+      this.ranks = new Map();
+      const revealed = Object.keys(this.configs).filter((id) => this.isRevealed(id));
+      const groups = new Map<string, string[]>([[ALL_QUIZ_GROUPS_ID, revealed]]);
+      for (const id of revealed) {
+        const { groupId } = getQuizGroupMeta(this.configs[id]);
+        if (groupId !== ALL_QUIZ_GROUPS_ID) groups.set(groupId, [...(groups.get(groupId) ?? []), id]);
+      }
+      for (const [groupId, ids] of groups) {
+        const players = this.queryLeaderboard(ids.map((id) => this.dbQuizId(id)), -1);
+        for (const [i, player] of players.entries()) {
+          const own = this.ranks.get(player.audienceId) ?? {};
+          own[groupId] = { rank: i + 1, score: player.score };
+          this.ranks.set(player.audienceId, own);
+        }
+      }
+    }
+    return this.ranks.get(audienceId) ?? {};
   }
 
   getLeaderboardsByGroup(onlyRevealed = false, orderedQuizIds?: string[]): Record<string, QuizGroupLeaderboard> {
@@ -326,6 +355,7 @@ export class QuizPlugin implements ServerInteractivePlugin<QuizExportBundle> {
       }
     }
     if (revealedIds.length > 0) {
+      this.ranks = null;
       this.db.setKv(this.kvKey(), this.meta);
     }
     return { ok: true, revealedIds };

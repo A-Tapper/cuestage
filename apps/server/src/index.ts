@@ -173,7 +173,8 @@ export async function startPresentationServer(options: ServerOptions = {}) {
         callback(null, !origin || origin === teamRequestOrigin(req.headers.host, protocol));
       }
     } : { cors: { origin: true, credentials: true } }),
-    maxHttpBufferSize: 5 * 1024 * 1024,
+    // The largest packet the app sends is a 280-character question, under 3 KB. Decks and files go over HTTP.
+    maxHttpBufferSize: 16 * 1024,
     pingInterval: 25000,
     pingTimeout: 20000,
     perMessageDeflate: false

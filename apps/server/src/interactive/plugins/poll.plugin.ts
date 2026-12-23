@@ -17,6 +17,20 @@ export interface PollExportItem {
   options: { label: string; votes: number }[];
 }
 
+const MAX_WORDS_ON_SCREEN = 40;
+
+// SQLite's LOWER folds only ASCII, so Russian spellings are merged here. Expects the most frequent spelling first.
+export function mergeWords(rows: PollWordEntry[]): PollWordEntry[] {
+  const merged = new Map<string, PollWordEntry>();
+  for (const { word, count } of rows) {
+    const key = word.toLowerCase();
+    const entry = merged.get(key);
+    if (entry) entry.count += count;
+    else merged.set(key, { word, count });
+  }
+  return [...merged.values()].sort((a, b) => b.count - a.count || (a.word < b.word ? -1 : 1));
+}
+
 export class PollPlugin implements ServerInteractivePlugin<PollExportItem[]> {
   readonly id = "poll";
   private phases: Record<string, InteractivePhase> = {};
@@ -187,7 +201,7 @@ export class PollPlugin implements ServerInteractivePlugin<PollExportItem[]> {
     return out;
   }
 
-  getStates(): Record<string, PollState> {
+  getStates(maxWords = MAX_WORDS_ON_SCREEN): Record<string, PollState> {
     const ids = Object.keys(this.configs).map((id) => this.dbPollId(id));
     if (!ids.length) return {};
     const placeholders = ids.map(() => "?").join(",");
@@ -196,10 +210,10 @@ export class PollPlugin implements ServerInteractivePlugin<PollExportItem[]> {
         WHERE poll_id IN (${placeholders}) GROUP BY poll_id, option_index`
     ).all(...ids) as { poll_id: string; option_index: number; cnt: number }[];
     const wordRows = this.db.db.prepare(
-      `SELECT poll_id, word, COUNT(*) AS cnt FROM poll_words
-        WHERE poll_id IN (${placeholders}) GROUP BY poll_id, LOWER(word)
-        ORDER BY cnt DESC, word ASC`
-    ).all(...ids) as { poll_id: string; word: string; cnt: number }[];
+      `SELECT poll_id, word, COUNT(*) AS count FROM poll_words
+        WHERE poll_id IN (${placeholders}) GROUP BY poll_id, word
+        ORDER BY count DESC, word ASC`
+    ).all(...ids) as { poll_id: string; word: string; count: number }[];
     const result: Record<string, PollState> = {};
     for (const [pollId, cfg] of Object.entries(this.configs)) {
       const dbId = this.dbPollId(pollId);
@@ -221,19 +235,14 @@ export class PollPlugin implements ServerInteractivePlugin<PollExportItem[]> {
         continue;
       }
       if (mode === "wordcloud") {
-        const list = wordRows
-          .filter((r) => r.poll_id === dbId)
-          .slice(0, 40)
-          .map((r) => ({ word: r.word, count: Number(r.cnt) }));
-        const totalWordCount = wordRows
-          .filter((r) => r.poll_id === dbId)
-          .reduce((sum, r) => sum + Number(r.cnt), 0);
+        const list = mergeWords(wordRows.filter((r) => r.poll_id === dbId));
+        const totalWordCount = list.reduce((sum, r) => sum + r.count, 0);
         result[pollId] = {
           id: pollId,
           phase: this.phases[pollId] ?? "idle",
           counts: [],
           totalVotes: totalWordCount,
-          words: list
+          words: list.slice(0, maxWords)
         };
         continue;
       }
@@ -263,7 +272,7 @@ export class PollPlugin implements ServerInteractivePlugin<PollExportItem[]> {
   }
 
   getExportData(): PollExportItem[] {
-    const states = this.getStates();
+    const states = this.getStates(Infinity);
     return Object.values(this.configs).map((cfg) => {
       const st = states[cfg.id];
       const pollMode = cfg.pollMode ?? "choice";
