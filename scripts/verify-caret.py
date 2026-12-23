@@ -53,7 +53,7 @@ def check(browser, base, entry):
     # A previous change may finish saving while the browser owns the editable slide.
     save = base + '/api/studio/decks/' + deck_id + '/save'
     held = []
-    page.route(save, lambda route: held.append(route), times=1)
+    checks.hold_next(page, save, held)
     with page.expect_request(save):
         page.locator('#ep-hero-badge').fill('Бейдж')
     preview = page.locator('.le-studio-preview')
@@ -80,7 +80,7 @@ def check(browser, base, entry):
     title.fill('Начало строки и длинный текст в самом конце')
     expect(page.locator('.le-save-btn')).to_have_text('Сохранено')
     title.evaluate('el => el.setSelectionRange(7,7)')
-    page.route(save, lambda route: held.append(route), times=1)
+    checks.hold_next(page, save, held)
     with page.expect_request(save):
         page.keyboard.insert_text('а')
     saving_box = title.bounding_box()
@@ -98,7 +98,7 @@ def check(browser, base, entry):
     for editor in editors:
         if editor is notes:
             page.get_by_role('tab', name='Суфлёр').click()
-        page.route(save, lambda route: held.append(route), times=1)
+        checks.hold_next(page, save, held)
         with page.expect_request(save):
             editor.fill('Начало конец')
         editor.evaluate('el => el.setSelectionRange(7, 7)')

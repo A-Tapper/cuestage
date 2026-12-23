@@ -15,6 +15,8 @@ import time
 from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
+# The page timeout does not cover expect, and one save or pull retry alone takes up to 4 s.
+expect.set_options(timeout=15000)
 
 
 def save_studio(page):
@@ -82,7 +84,20 @@ def create_page(browser, mobile=False):
     viewport = {"width": 390, "height": 844} if mobile else {"width": 1440, "height": 900}
     page = browser.new_page(viewport=viewport, reduced_motion="reduce")
     page.set_default_timeout(10000)
+    settle_new_tab(page)
     return page
+
+
+def settle_new_tab(page):
+    # Comet sends every new tab to about:blank a moment after it opens, aborting a goto still in flight.
+    if "Comet" in os.getenv("CUESTAGE_EXPORT_BROWSER", ""):
+        page.wait_for_timeout(3000)
+
+
+def hold_next(page, url, held):
+    # Not times=1: dropping the last route turns interception off and can strand the page's next request.
+    seen = []
+    page.route(url, lambda route: route.continue_() if seen else (seen.append(1), held.append(route)))
 
 
 def capture(page, name):
@@ -1076,16 +1091,17 @@ def check_collaboration(browser, owner, member, base):
     assert right.evaluate("el => el === document.activeElement && el.selectionStart === 7")
     # Force two POSTs based on the same revision, with edits at different offsets.
     held = []
-    b.route(url + "/save", lambda route: held.append(route), times=1)
+    hold_next(b, url + "/save", held)
     with b.expect_request(url + "/save"):
         right.fill("Наши Планы!")
-    left.fill("Все Наши Планы")
-    expect(a.locator(".le-studio-actions")).to_contain_text("Сохранено")
+    # "Сохранено" may still be the label from before the edit, so wait for this save itself.
+    with a.expect_response(url + "/save"):
+        left.fill("Все Наши Планы")
     held.pop().continue_()
     for field in (left, right):
         expect(field).to_have_value("Все Наши Планы!")
     # Keeping focus and typing after submit must survive the acknowledgement.
-    a.route(url + "/save", lambda route: held.append(route), times=1)
+    hold_next(a, url + "/save", held)
     with a.expect_request(url + "/save"):
         left.fill("Промежуточный текст")
     left.press("End")
@@ -1094,7 +1110,7 @@ def check_collaboration(browser, owner, member, base):
     expect(right).to_have_value("Промежуточный текст!")
     expect(left).to_have_value("Промежуточный текст!")
     # Commit the next POST, then drop just its response after another keystroke.
-    a.route(url + "/save", lambda route: held.append(route), times=1)
+    hold_next(a, url + "/save", held)
     with a.expect_request(url + "/save"):
         left.fill("Промежуточный текст! 12")
     left.press("End")
@@ -1105,11 +1121,11 @@ def check_collaboration(browser, owner, member, base):
     expect(right).to_have_value("Промежуточный текст! 123", timeout=10000)
     expect(left).to_have_value("Промежуточный текст! 123")
     # Overlapping replacements must not silently overwrite the first writer.
-    b.route(url + "/save", lambda route: held.append(route), times=1)
+    hold_next(b, url + "/save", held)
     with b.expect_request(url + "/save"):
         right.fill("Вариант Б")
-    left.fill("Вариант А")
-    expect(a.locator(".le-studio-actions")).to_contain_text("Сохранено")
+    with a.expect_response(url + "/save"):
+        left.fill("Вариант А")
     held.pop().continue_()
     expect(b.locator(".studio-conflict")).to_contain_text("Вариант А")
     b.locator(".studio-conflict button").last.click()
@@ -1149,7 +1165,7 @@ def check_collaboration(browser, owner, member, base):
     expect(a.locator(".le-studio-actions")).to_contain_text("Сохранено")
     b.context.set_offline(False)
     expect(b.locator(".studio-presence")).to_have_attribute("data-peers", "1", timeout=15000)
-    expect(a.locator(".le-slide-jump").first).to_contain_text("Сохранится после подключения", timeout=10000)
+    expect(a.locator(".le-slide-jump").first).to_contain_text("Сохранится после подключения")
     expect(right).to_have_value("Сохранится после подключения")
     expect(left).to_have_value("Правка в сети")
     stored = owner.request.get(url).json()["deck"]["slides"]
@@ -1158,7 +1174,7 @@ def check_collaboration(browser, owner, member, base):
     # edit on B must survive, even after undo/redo and a fresh load on both tabs.
     b.locator(".le-slide-jump").last.click()
     expect(right).to_have_value("third")
-    b.route(url + "/save", lambda route: held.append(route), times=1)
+    hold_next(b, url + "/save", held)
     with b.expect_request(url + "/save"):
         right.fill("Старая вкладка")
     b.get_by_label("Название презентации", exact=True).fill("Название от второго редактора")
@@ -1560,10 +1576,16 @@ def check_versions(browser, base, entry):
         click(page, "Ещё действия")
         page.get_by_role("menuitem", name=re.compile("История версий")).click()
 
+    def click_and_reload(label):
+        # The dialog closes before the editor is replaced by the loading screen and rebuilt.
+        with page.expect_response(url):
+            click(page, label)
+        dialog.wait_for(state="hidden")
+        expect(page.locator(".le-loading")).to_have_count(0)
+
     open_package()
     dialog.get_by_role("checkbox").nth(1).uncheck()
-    click(page, "Применить изменения")
-    dialog.wait_for(state="hidden")
+    click_and_reload("Применить изменения")
     result = api.get(url).json()
     assert result["deck"]["slides"][0]["data"]["headline"] == "Новый заголовок"
     assert result["deck"]["slides"][1] == original["deck"]["slides"][1]
@@ -1573,10 +1595,12 @@ def check_versions(browser, base, entry):
     dialog.get_by_role("button", name="Закрыть").click()
     open_history()
     dialog.get_by_role("radio").first.check()
-    click(page, "Восстановить версию 1")
-    dialog.wait_for(state="hidden")
+    click_and_reload("Восстановить версию 1")
     restored = api.get(url).json()
     assert restored["version"] == 3 and restored["deck"] == original["deck"]
+    # Hold autosave so the draft stays unsaved however long the menu takes.
+    held = []
+    page.route(url + "/save", lambda route: held.append(route))
     page.get_by_label("Название презентации", exact=True).fill("Локальная правка")
     open_history()
     assert dialog.get_by_role("button", name="Восстановить").is_disabled()

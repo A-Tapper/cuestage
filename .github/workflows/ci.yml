@@ -40,6 +40,9 @@ jobs:
           npm run verify:local
           npm run verify:editing
 
+      - name: Check games, analytics, AI editing, rehearsal and recovery
+        run: npm run verify:production-tools
+
       - name: Check team onboarding, packaged MCP, permissions and attachments
         run: |
           npm run build:team
@@ -47,6 +50,11 @@ jobs:
           node scripts/verify-privacy.mjs
           node scripts/verify-package-sync.mjs
           node scripts/verify-hardening.mjs
+
+      - name: Check the personal agent installer with pinned Codex and Claude CLIs
+        run: |
+          npm install -g @openai/codex@0.179.0 @anthropic-ai/claude-code@2.1.322
+          npm run verify:agent
 
       - name: Check live room isolation, cleanup and collaborative imports
         run: |
@@ -78,9 +86,26 @@ jobs:
           python scripts/verify-editor-local.py
           python scripts/verify-video.py
           python scripts/verify-caret.py
+          python scripts/verify-studio-drafts.py
           python scripts/verify-reset-ui.py
           python scripts/verify-curtain.py
           python scripts/verify-curtain-music.py
           python scripts/verify-preflight.py
+          python scripts/verify-ai-edit.py
+          python scripts/verify-composition.py
+          python scripts/verify-quality.py
+          python scripts/verify-rehearsal.py
+          python scripts/verify-recovery/browser.py
+          python scripts/verify-ui-system.py
+          # verify-originals.py and verify-figures.py are not run: they need the private template kit.
           CUESTAGE_TEST_VERSIONS=1 npm run verify:browser
           npm run verify:browser
+
+      - name: Check exported HTML, PDF and PPTX contents
+        run: |
+          sudo apt-get update && sudo apt-get install -y poppler-utils
+          export CUESTAGE_EXPORT_BROWSER="$(command -v google-chrome)"
+          npm exec -w @annual/web -- vite --host 127.0.0.1 --port 5498 --strictPort &
+          trap 'kill $!' EXIT
+          timeout 60 sh -c 'until curl -sf http://127.0.0.1:5498/offline.html >/dev/null; do sleep 1; done'
+          node scripts/verify-export.mjs

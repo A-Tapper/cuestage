@@ -155,6 +155,9 @@ try {
   assert.equal((exactXml.match(/<p:pic>/g) ?? []).length, expected);
   assert.doesNotMatch(exactXml, /<a:t>[^<]+<\/a:t>|PRIVATE_.+?_MARKER/);
 
+  // Leave the Vite page first, so its late requests are not counted against the offline file.
+  await cdp("Page.navigate", { url: "about:blank" });
+  await poll(() => run("location.href === 'about:blank'"), "blank page");
   requests.length = 0;
   await cdp("Network.emulateNetworkConditions", { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 });
   await cdp("Page.navigate", { url: pathToFileURL(names.html).href });
@@ -203,7 +206,7 @@ try {
     })()`);
     assert.deepEqual(layouts, ["poster", "01", "02"]);
   }
-  assert(!requests.some((url) => /^https?:/.test(url)));
+  assert.deepEqual(requests.filter((url) => /^https?:/.test(url)), []);
   socket.close();
   console.log(`Export verified for ${expected} frames in ${output}`);
 } finally {
