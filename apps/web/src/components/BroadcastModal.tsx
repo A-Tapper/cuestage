@@ -219,7 +219,7 @@ export function BroadcastModal({
           )}
           {live && (
             <div className="le-air-links">
-              <a href={info.directorUrl} target="_blank" rel="noreferrer">
+              <a href={info.directorUrl} aria-label="Открыть пульт" target="_blank" rel="noreferrer">
                 <SlidersHorizontal />
                 <span>
                   <strong>Пульт ведущего</strong>
