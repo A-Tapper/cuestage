@@ -152,7 +152,7 @@ export function PptxImportModal({
   // null: nobody has chosen yet, so the recommendation for the file type applies.
   const [choice, setChoice] = useState<PptxImportMode | null>(null);
   const [generateExactToo, setGenerateExactToo] = useState(true);
-  const [aiOn, setAiOn] = useState(true);
+  const [aiOn, setAiOn] = useState(false);
   const [aiCustomPrompt, setAiCustomPrompt] = useState("");
   const [aiDesign, setAiDesign] = useState<string>("auto");
   const [aiUseVision, setAiUseVision] = useState(true);
@@ -176,6 +176,7 @@ export function PptxImportModal({
   const [error, setError] = useState<string | null>(null);
 
   const [checkingFonts, setCheckingFonts] = useState(false);
+  const fontCheck = useRef<AbortController | null>(null);
   const [uploadingFonts, setUploadingFonts] = useState(false);
   const [fontDragOver, setFontDragOver] = useState(false);
   const [fontUploadError, setFontUploadError] = useState<string | null>(null);
@@ -191,6 +192,13 @@ export function PptxImportModal({
   const [previewSlides, setPreviewSlides] = useState<PptxPreviewSlide[] | null>(null);
   const [selectedIds, setSelectedIds] = useState<Record<number, boolean>>({});
   const [perSlideMode, setPerSlideMode] = useState<Record<number, PptxImportMode>>({});
+
+  useEffect(() => {
+    if (!open) return;
+    setCheckingFonts(false);
+    setAiOn(false);
+    return () => fontCheck.current?.abort();
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -217,6 +225,11 @@ export function PptxImportModal({
       : { ...slide, design: plainPack.id };
 
   const resetAll = () => {
+    fontCheck.current?.abort();
+    setChoice(null);
+    setSourceFile(null);
+    setCheckingFonts(false);
+    setAiOn(false);
     review.reset();
     setPreviewSlides(null);
     setSelectedIds({});
@@ -278,7 +291,8 @@ export function PptxImportModal({
   };
 
   const handleFile = async (file: File, opts?: { skipFontCheck?: boolean; withAi?: boolean }) => {
-    if (loading || checkingFonts) return;
+    // Never queue a file while the available modes and model are still unknown.
+    if (loading || checkingFonts || !ai.caps || (opts?.withAi && !canReflowAll)) return;
     setError(null);
     setFontUploadError(null);
     setFontUploadSuccess(null);
@@ -294,27 +308,26 @@ export function PptxImportModal({
 
     const pdf = lower.endsWith(".pdf");
     const prepared = lower.endsWith(".layers.pptx");
-    // The file may arrive before the server has said what it can do.
-    setCheckingFonts(true);
-    const source = await ai.resolve();
-    setCheckingFonts(false);
-    const { caps } = source;
+    const { caps } = ai;
     const chosen = opts?.withAi ? "transform" : choice;
-    const mode: PptxImportMode =
-      chosen && (chosen !== "exact" || pdf || caps.exactAvailable)
-        ? chosen
-        : pdf || (!source.ready && caps.exactAvailable)
-          ? "exact"
-          : "transform";
-    const useAi = !prepared && mode === "transform" && (opts?.withAi || aiOn) && source.ready;
+    const mode = chosen ?? (pdf ? "exact" : recommendedMode);
+    if (mode === "exact" && !pdf && !caps.exactAvailable) {
+      setError("Точная копия недоступна. Выберите другой способ импорта.");
+      return;
+    }
+    const useAi = !prepared && mode === "transform" && (opts?.withAi || aiOn) && ai.ready;
     const wantExact = mode === "exact" || generateExactToo || pdf || (useAi && aiUseVision);
 
     if (!prepared && lower.endsWith(".pptx") && wantExact && caps.exactAvailable && !opts?.skipFontCheck) {
+      fontCheck.current = new AbortController();
+      const { signal } = fontCheck.current;
       setCheckingFonts(true);
       try {
         const fonts = await extractPptxFontFamilies(file);
+        if (signal.aborted) return;
         if (fonts.length > 0) {
           const res = await fetch("/api/studio/fonts/check", {
+            signal,
             method: "POST",
             headers: { "Content-Type": "application/json", ...authHeaders },
             body: JSON.stringify({ fonts })
@@ -325,6 +338,7 @@ export function PptxImportModal({
               available?: string[];
               missing?: string[];
             };
+            if (signal.aborted) return;
             if (checked.ok && Array.isArray(checked.missing) && checked.missing.length > 0) {
               setPendingFontCheck({
                 file,
@@ -333,7 +347,6 @@ export function PptxImportModal({
                 missing: checked.missing
               });
               setDeckTitle(file.name.replace(/\.(?:layers\.)?(pptx|pdf)$/i, "").slice(0, 100));
-              setCheckingFonts(false);
               return;
             }
           }
@@ -341,13 +354,19 @@ export function PptxImportModal({
       } catch {
         // Proceed smoothly if pre-check network fails
       } finally {
-        setCheckingFonts(false);
+        if (!signal.aborted) {
+          fontCheck.current = null;
+          setCheckingFonts(false);
+        }
       }
+      if (signal.aborted) return;
     }
 
     setPendingFontCheck(null);
     setSourceFile(file);
-    setDeckTitle(file.name.replace(/\.(?:layers\.)?(pptx|pdf)$/i, "").slice(0, 100));
+    // Consent applies to one upload, even if it fails and the picker reappears.
+    setAiOn(false);
+    if (!opts?.withAi) setDeckTitle(file.name.replace(/\.(?:layers\.)?(pptx|pdf)$/i, "").slice(0, 100));
     setLoading(true);
     setUploadProgress(0);
     setAiWarning(null);
@@ -357,7 +376,7 @@ export function PptxImportModal({
       const formData = new FormData();
       formData.append("generateExact", String(wantExact));
       if (useAi) {
-        if (source.useTeam) {
+        if (ai.useTeam) {
           formData.append("aiUseTeamDefault", "true");
         } else {
           formData.append("aiApiKey", ai.config.apiKey.trim());
@@ -407,7 +426,7 @@ export function PptxImportModal({
           notes: json.deckStyleNotes
         });
       }
-      if (json.recommendedThemeId && json.recommendedThemeId in MOOD_THEMES) {
+      if (!opts?.withAi && json.recommendedThemeId && json.recommendedThemeId in MOOD_THEMES) {
         setNewSectionTheme(json.recommendedThemeId);
       }
       if (!newSectionName.trim() && json.suggestedProductName) {
@@ -523,6 +542,8 @@ export function PptxImportModal({
     mode === "exact" ? Boolean(p.exactSlide) : mode !== "canvas" || !(aiAppliedInfo || isPdf);
   const plainTransform =
     !aiAppliedInfo && (previewSlides ?? []).some((p) => selectedIds[p.index] && modeOf(p) === "transform");
+  // The preview API accepts the original file, not a subset of its slides.
+  const canReflowAll = ai.ready && plainTransform && previewSlides?.every(p => selectedIds[p.index] && modeOf(p) === "transform");
   const exactReason = ai.caps?.pdfAvailable
     ? "Для PPTX на этом сервере недоступно. Сохраните файл в PowerPoint как PDF и загрузите его."
     : "На этом сервере недоступно. Обратитесь к администратору.";
@@ -613,7 +634,7 @@ export function PptxImportModal({
           aria-describedby={selectedCount === 0 || review.blocked ? "import-blocked" : undefined}
           onClick={handleConfirmImport}
         >
-          {loading ? "Сохраняем…" : "Импортировать (" + selectedCount + ")"}
+          {loading ? (uploadProgress !== null ? "Перевёрстываем…" : "Сохраняем…") : "Импортировать (" + selectedCount + ")"}
         </button>
       </>}>
       <div className="le-studio-tool space-y-4">
@@ -730,6 +751,7 @@ export function PptxImportModal({
                 <button
                   type="button"
                   onClick={() => {
+                    setAiOn(false);
                     setPendingFontCheck(null);
                     setFontUploadError(null);
                     setFontUploadSuccess(null);
@@ -773,7 +795,7 @@ export function PptxImportModal({
               </div>
             </div>
           ) : (
-          <div className="space-y-3">
+          <fieldset disabled={!ai.caps || loading || checkingFonts} className="space-y-3 min-w-0">
             <div role="group" aria-label="Что сделать со слайдами" className="space-y-2">
               <h3 className="text-[15px] font-bold">Что сделать со слайдами</h3>
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
@@ -793,7 +815,10 @@ export function PptxImportModal({
                       type="button"
                       disabled={disabled || loading || checkingFonts}
                       aria-pressed={selected}
-                      onClick={() => setChoice(card.id)}
+                      onClick={() => {
+                        if (card.id !== "transform") setAiOn(false);
+                        setChoice(card.id);
+                      }}
                       className={
                         "relative flex flex-col gap-1 p-2.5 rounded-xl border text-left " +
                         (disabled
@@ -826,7 +851,7 @@ export function PptxImportModal({
 
             {defaultMode === "transform" && (
               // Touching these settings is a choice: without it the panel would close while a key is being entered.
-              <div className="space-y-1.5 rounded-xl border border-white/10 px-3 py-2" onClickCapture={() => setChoice("transform")}>
+              <div className="space-y-1.5 rounded-xl border border-white/10 px-3 py-2" onClick={() => setChoice("transform")}>
                 {stylePicker}
                 {ai.ready ? (
                   <>
@@ -834,9 +859,7 @@ export function PptxImportModal({
                       <input type="checkbox" checked={aiOn} onChange={(e) => setAiOn(e.target.checked)} />
                       <span>
                         <span className="block text-white">Подобрать макеты с ИИ</span>
-                        {aiOn
-                          ? `${aiUseVision ? "Тексты и изображения" : "Тексты"} слайдов получит модель ${ai.model}.`
-                          : "Тексты встанут в макеты по порядку. Проверьте слайды перед импортом."}
+                        {`Если включить ИИ, модель ${ai.model} получит тексты и заметки${aiUseVision ? ", а также изображения" : ""} всех слайдов.`}
                       </span>
                     </label>
                     {aiOn && (
@@ -916,7 +939,7 @@ export function PptxImportModal({
                   e.target.value = "";
                 }}
               />
-              {loading || checkingFonts ? (
+              {!ai.caps ? <p role="status">Проверяем доступные способы импорта…</p> : loading || checkingFonts ? (
                 <div className="flex flex-col items-center gap-2 text-amber-300">
                   <Loader2 className="w-8 h-8 animate-spin motion-reduce:animate-none" />
                   <div className="text-sm font-semibold">
@@ -961,7 +984,7 @@ export function PptxImportModal({
                 Также подготовить копии в виде картинок
               </label>
             )}
-          </div>
+          </fieldset>
           )
         ) : (
           <fieldset disabled={loading} className="space-y-4 min-w-0">
@@ -1046,18 +1069,20 @@ export function PptxImportModal({
                 {stylePicker}
                 <div className="flex flex-wrap items-center gap-x-3 text-xs text-slate-300">
                   <span>Макеты подобраны без ИИ.</span>
-                  {ai.ready && sourceFile && (
-                    <button
-                      type="button"
-                      className="le-link min-h-9"
-                      onClick={() => {
-                        resetAll();
-                        setChoice("transform");
-                        void handleFile(sourceFile, { skipFontCheck: true, withAi: true });
-                      }}
-                    >
-                      Переверстать с ИИ
-                    </button>
+                  {ai.ready && sourceFile && !sourceFile.name.toLowerCase().endsWith(".layers.pptx") && (
+                    <>
+                      <button
+                        type="button"
+                        className="le-link min-h-9"
+                        disabled={!canReflowAll}
+                        onClick={() => void handleFile(sourceFile, { skipFontCheck: true, withAi: true })}
+                      >
+                        Переверстать с ИИ
+                      </button>
+                      <span>{canReflowAll
+                        ? `Модель ${ai.model} получит тексты и заметки${aiUseVision ? ", а также изображения" : ""} всех слайдов.`
+                        : "Для ИИ выберите все слайды и укажите для всех «Переверстать в стиль команды»."}</span>
+                    </>
                   )}
                 </div>
               </div>
