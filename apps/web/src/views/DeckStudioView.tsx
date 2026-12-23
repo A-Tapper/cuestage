@@ -101,6 +101,8 @@ import { StageCanvas } from "../design-system/StageCanvas";
 import { PlaybackStage } from "../design-system/PlaybackStage";
 import { SlideRenderer } from "../slides/SlideRenderer";
 import { setIn, useInlineText } from "./studio/inlineText";
+import { StudioPreflight } from "../preload/Preflight";
+import { clearMediaCache } from "../preload/cache";
 import { SlideBoundary } from "../slides/SlideBoundary";
 import { SlideMini } from "./studio/SlideMini";
 
@@ -204,6 +206,7 @@ export function DeckStudioView() {
   const [sectionImportTarget, setSectionImportTarget] = useState<string>("__new__");
   const [showAiModal, setShowAiModal] = useState(false);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
+  const [preflight, setPreflight] = useState(false);
   const [showImportMenu, setShowImportMenu] = useState(false);
   const [showExportModal, setShowExportModal] = useState(false);
   const moreMenuRef = useRef<HTMLDivElement>(null);
@@ -623,6 +626,7 @@ export function DeckStudioView() {
 
   const logout = () => {
     if(team.teamMode){ void team.logout();return; }
+    void clearMediaCache().catch(() => {});
     try {
       localStorage.removeItem(STUDIO_LOGIN_STORAGE);
     } catch {
@@ -1030,25 +1034,23 @@ export function DeckStudioView() {
   };
 
   const updateCanvasElement = (elementId: string, patch: Partial<CanvasElement>) => {
-    const base = draftRef.current;
-    const cur = base?.slides.find((s) => s.id === selectedSlideId);
-    if (!base || !cur || cur.layout !== "canvas") return;
-    pushHistory(`canvas:${cur.id}:${elementId}`);
-    const updatedSlide: Slide = {
-      ...cur,
-      data: currentCanvas({
-        ...cur.data,
-        elements: cur.data.elements.map((el) =>
-          el.id === elementId ? { ...el, ...patch } : el
-        )
-      })
-    };
-    const next = {
-      ...base,
-      slides: base.slides.map((s) => (s.id === updatedSlide.id ? updatedSlide : s))
-    };
-    draftRef.current = next;
-    setDraft(next);
+    pushHistory(`canvas:${selectedSlideId}:${elementId}`);
+    // Pointer moves keep the callback from pointerdown. Apply each absolute
+    // position to the latest draft, not as a competing edit of that first frame.
+    setDraft((prev) => {
+      const cur = prev?.slides.find((s) => s.id === selectedSlideId);
+      if (!prev || cur?.layout !== "canvas" || !cur.data.elements.some((el) => el.id === elementId)) return prev;
+      const updatedSlide: Slide = {
+        ...cur,
+        data: currentCanvas({
+          ...cur.data,
+          elements: cur.data.elements.map((el) =>
+            el.id === elementId ? { ...el, ...patch } : el
+          )
+        })
+      };
+      return { ...prev, slides: prev.slides.map((s) => s === cur ? updatedSlide : s) };
+    });
   };
 
   const deleteCanvasElement = (elementId: string) => {
@@ -1378,6 +1380,11 @@ export function DeckStudioView() {
             </button>
             {showMoreMenu && (
               <div className="le-studio-menu" role="menu" aria-label="Дополнительные действия">
+                <button type="button" role="menuitem" disabled={!draft.slides.length}
+                  onClick={() => { setShowMoreMenu(false); setPreflight(true); }}>
+                  <Download className="w-4 h-4" />
+                  <span><strong>Подготовить к эфиру</strong><small>Проверить и загрузить медиа на этом устройстве</small></span>
+                </button>
                 <button
                   type="button"
                   role="menuitem"
@@ -1543,6 +1550,7 @@ export function DeckStudioView() {
         </div>
       )}
 
+      {preflight && <StudioPreflight key={deckId} deck={draft} close={() => setPreflight(false)} />}
       {showHistory && <VersionHistory deckId={deckId} version={loadedVersion} headers={authHeaders}
         dirty={hasUnsavedChanges || saving} close={() => setShowHistory(false)}
         restored={version => {

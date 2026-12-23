@@ -5,7 +5,7 @@ import { getSocket } from "../app/socketClient";
 import { ShowScreen } from "../interactive/ShowScreen";
 import { StageSound } from "../interactive/modules/sounds/StageSound";
 import { readPin, savePin, useRoom } from "../interactive/useRoom";
-import { AssetPreloader } from "../slides/AssetPreloader";
+import { StagePreflight } from "../preload/Preflight";
 import { usePresentationStore } from "../store/presentationStore";
 import { Logo } from "../team/Logo";
 
@@ -111,8 +111,8 @@ export function StageView() {
   return <div ref={container} className="show-page" data-idle={idle && !message}>
     <div className="show-window">
       <ShowScreen deck={deck} snapshot={snapshot} safe={safe}/>
-      <AssetPreloader slides={deck.slides} currentIndex={snapshot.currentSlideIndex}/>
     </div>
+    <StagePreflight key={deckId} deck={deck} index={snapshot.currentSlideIndex} ready={ready} live={!!snapshot.broadcastLive}/>
     {message && <div className="show-alert" role="alert">{message}
       {!ready ? <button onClick={retry}>Повторить</button> : alert && <button onClick={()=>setAlert("")} aria-label="Закрыть"><X size={16}/></button>}
     </div>}

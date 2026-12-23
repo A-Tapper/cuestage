@@ -1567,7 +1567,7 @@ def check_versions(browser, base, entry):
     assert api.get(url).json()["version"] == 3
 
 
-def main():
+def main(run_check=None):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
@@ -1587,6 +1587,9 @@ def main():
             with sync_playwright() as pw:
                 browser = pw.chromium.launch(executable_path=os.getenv("CUESTAGE_EXPORT_BROWSER"))
                 try:
+                    if run_check is not None:
+                        run_check(browser, base, entry)
+                        return
                     if os.getenv("CUESTAGE_TEST_VERSIONS") == "1":
                         check_versions(browser, base, entry)
                         print("PASS: selective package import, stale package, history and unsaved draft guard")

@@ -20,6 +20,7 @@ import { Soundboard } from "../interactive/modules/sounds/Soundboard";
 import { renderDirectorInteractiveControls } from "../interactive/registry";
 import { StageCanvas } from "../design-system/StageCanvas";
 import { SlideRenderer } from "../slides/SlideRenderer";
+import { DirectorPreflight } from "../preload/Preflight";
 import { Logo } from "../team/Logo";
 import { useTeam } from "../team/api";
 import "../interactive/director.css";
@@ -227,6 +228,7 @@ export function DirectorView() {
       <div className="dc-status" data-live={ready && live}><i/>{!ready?"Нет связи":live?"В эфире":"Репетиция"}
         {ready && live && !!snapshot.broadcastStartedAt && <Clock start={snapshot.broadcastStartedAt}/>}
       </div>
+      <DirectorPreflight key={deckId} deck={deck} index={index} ready={ready}/>
       <button className="dc-btn dc-invite" aria-label={"Пригласить зрителей. В зале " + snapshot.audienceCount} onClick={()=>{setCopy(""); setModal("invite");}}>
         <Users/>{snapshot.audienceCount}<span>{urlLocal?"Зрители":"Пригласить"}</span>{!urlLocal && <QrCode/>}
       </button>

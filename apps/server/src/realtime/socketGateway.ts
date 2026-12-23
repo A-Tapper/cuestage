@@ -4,6 +4,8 @@ import type {
   ActivityAck,
   ClientRole,
   ClientToServerEvents,
+  PreloadProgress,
+  ScreenProgress,
   ServerToClientEvents,
   StudioCollaborator
 } from "@annual/shared";
@@ -24,6 +26,7 @@ interface SocketData {
   userLogin?: string;
   studioDeckId?: string;
   teamSessionDigest?: string;
+  preload?: PreloadProgress;
 }
 
 const COLLABORATOR_COLORS = [
@@ -180,6 +183,24 @@ export function attachSocketGateway(
   const coalesceTimers = new Map<string, ReturnType<typeof setTimeout>>();
   let closed = false;
   const studioRooms = new Map<string, Map<string, StudioCollaborator>>();
+
+  // Use live membership, not a second registry: revocation, disconnects and reconnects
+  // remove the old screen automatically. Never include these reports in public snapshots.
+  const pendingScreens = new Map<string, ReturnType<typeof setTimeout>>();
+  function screens(deckId: string): ScreenProgress[] {
+    const ids = io.sockets.adapter.rooms.get(`live:${deckId}:stage`) ?? [];
+    return Array.from(ids, id => ({ id, progress: io.sockets.sockets.get(id)?.data.preload ?? null }));
+  }
+  function scheduleScreens(deckId: string) {
+    const directors = `live:${deckId}:director`;
+    if (closed || pendingScreens.has(deckId) || !io.sockets.adapter.rooms.has(directors)) return;
+    const timer = setTimeout(() => {
+      pendingScreens.delete(deckId);
+      io.to(directors).emit("preload:screens", screens(deckId));
+    }, SNAPSHOT_COALESCE_MS);
+    timer.unref?.();
+    pendingScreens.set(deckId, timer);
+  }
 
   const emitCollaborators = (deckId: string) => {
     const roomMap = studioRooms.get(deckId);
@@ -445,6 +466,22 @@ export function attachSocketGateway(
 
     socket.join(`live:${deckId}`);
     socket.join(`live:${deckId}:${role}`);
+    if (role === "stage") {
+      scheduleScreens(deckId);
+      socket.on("preload:progress", report => {
+        if (!report) return;
+        const { total, loaded, failed } = report;
+        if (![total, loaded, failed].every(n => Number.isSafeInteger(n) && n >= 0) || loaded + failed > total) return;
+        socket.data.preload = { total, loaded, failed };
+        scheduleScreens(deckId);
+      });
+      socket.on("disconnect", () => scheduleScreens(deckId));
+    } else if (role === "director") {
+      const sendScreens = () => socket.emit("preload:screens", screens(deckId));
+      sendScreens();
+      socket.on("preload:check", sendScreens);
+      socket.on("preload:retry", () => io.to(`live:${deckId}:stage`).emit("preload:retry"));
+    }
     // Audio is opt-in per projector. Commands are never stored in snapshots
     // or replayed when a screen reconnects. Directors receive UI feedback only.
     const outputs = `live:${deckId}:sound`;
@@ -841,6 +878,8 @@ export function attachSocketGateway(
     dispose: () => {
       deckStore.onRevision = undefined;
       closed = true;
+      for (const timer of pendingScreens.values()) clearTimeout(timer);
+      pendingScreens.clear();
       for (const t of pendingDecks.values()) clearTimeout(t);
       pendingDecks.clear();
       for (const t of coalesceTimers.values()) {
