@@ -298,10 +298,15 @@ function chartData(xml: string, palette: Palette, spendCells: (count: number) =>
 }
 
 // Built objects take far more memory than their XML, and one layout or chart can be used many times.
-const MAX_ELEMENTS = 20_000;
-const MAX_CELLS = 200_000;
+const MAX_ELEMENTS = 40_000;
+const MAX_CELLS = 400_000;
+/** Characters in all finished slides: a long text or name in a layout is repeated on every slide that uses it. */
+const MAX_CHARS = 20_000_000;
 /** Tags in all layouts, masters and themes: their parsed trees stay in memory until the import ends. */
 const MAX_CACHED_TAGS = 500_000;
+const MAX_SLIDE_TAGS = 300_000;
+const textSize = (value: unknown): number => typeof value === "string" ? value.length
+  : value && typeof value === "object" ? Object.values(value).reduce((n: number, v) => n + textSize(v), 0) : 0;
 const tooManyObjects = "В презентации слишком много объектов. Разделите её на несколько файлов и повторите импорт.";
 
 export function createCanvasReader(
@@ -315,13 +320,16 @@ export function createCanvasReader(
   let elementCount = 0;
   let cellCount = 0;
   let cachedTags = 0;
-  /** Table and chart cells, text paragraphs and runs. */
+  let charCount = 0;
+  const tooMuchText = "В презентации слишком много текста и данных. Разделите её на несколько файлов и повторите импорт.";
+  /** Table and chart cells and text paragraphs; a run keeps its own style, so it weighs three. */
   const spendCells = (count: number) => {
     cellCount += count;
     if (cellCount > MAX_CELLS)
-      throw new Error("В презентации слишком много текста и данных. Разделите её на несколько файлов и повторите импорт.");
+      throw new Error(tooMuchText);
   };
-  const spendText = (body: Xml) => spendCells(all(body, "p").reduce((n, p) => n + 1 + p.children.length, 0));
+  const spendText = (body: Xml) => spendCells(all(body, "p")
+    .reduce((n, p) => n + 1 + 3 * p.children.filter(c => ["r", "br", "fld"].includes(c.tag)).length, 0));
   // Only accept the helper's numeric slide/shape IDs. Never use document
   // content as a path or a command, and never invoke Office on the server.
   const inkFiles = new Map<string, { path: string; x: number; y: number; w: number; h: number }>();
@@ -336,7 +344,8 @@ export function createCanvasReader(
     if (cache.has(name)) return cache.get(name);
     const xml = source ?? (await archive.readText(name));
     if (!xml) return;
-    if (!source && (cachedTags += xml.split("<").length) > MAX_CACHED_TAGS) throw new Error(tooManyObjects);
+    const tags = xml.split("<").length;
+    if (source ? tags > MAX_SLIDE_TAGS : (cachedTags += tags) > MAX_CACHED_TAGS) throw new Error(tooManyObjects);
     const part: Part = { root: parse(xml), rels: new Map(), parts: new Map() };
     const dir = path.posix.dirname(name);
     const rels = await archive.readText(path.posix.join(dir, "_rels", path.posix.basename(name) + ".rels"));
@@ -397,10 +406,26 @@ export function createCanvasReader(
     const elements: CanvasElement[] = [];
     const sourceKeys = new Map<string, string>();
     const issues: Issues = [];
+    const warned = new Set<string>();
     function warn(message: string, elementId?: string, media?: "image" | "video") {
-      if (elementId || !issues.some((issue) => issue.message === message))
-        issues.push({ message, elementId, media });
+      if (elementId || !warned.has(message)) issues.push({ message, elementId, media });
+      warned.add(message);
     }
+    // A slide can hold thousands of placeholders, so each lookup in the layout and the master is done once.
+    const layoutPlaceholders = new Map<string, Xml>();
+    for (const s of tree(layout)?.children ?? []) {
+      const p = placeholder(s);
+      if (p && !layoutPlaceholders.has(p.attr.idx ?? "0")) layoutPlaceholders.set(p.attr.idx ?? "0", s);
+    }
+    const masterPlaceholders = new Map<string, Xml | undefined>();
+    const masterPlaceholder = (type: string) => {
+      if (!masterPlaceholders.has(type)) masterPlaceholders.set(type, tree(master)?.children.find((s) => {
+        const p = placeholder(s);
+        return p && (p.attr.type === type || (type === "ctrTitle" && p.attr.type === "title") ||
+          (["obj", "subTitle"].includes(type) && p.attr.type === "body"));
+      }));
+      return masterPlaceholders.get(type);
+    };
     if (Math.abs(width / height - 16 / 9) > 0.001)
       warn("Пропорции исходного слайда отличаются от 16:9. Проверьте поля и фон.");
     if (slide.parts.has("slideLayout") && !layout)
@@ -457,24 +482,9 @@ export function createCanvasReader(
         if (part !== slide && ph) continue;
         if (++elementCount > MAX_ELEMENTS)
           throw new Error(tooManyObjects);
-        const parent =
-          ph &&
-          tree(layout)?.children.find((s) => {
-            const p = placeholder(s);
-            return p && (p.attr.idx ?? "0") === (ph.attr.idx ?? "0");
-          });
+        const parent = ph && layoutPlaceholders.get(ph.attr.idx ?? "0");
         const phType = ph?.attr.type ?? placeholder(parent)?.attr.type ?? "obj";
-        const base =
-          ph &&
-          tree(master)?.children.find((s) => {
-            const p = placeholder(s);
-            return (
-              p &&
-              (p.attr.type === phType ||
-                (phType === "ctrTitle" && p.attr.type === "title") ||
-                (["obj", "subTitle"].includes(phType) && p.attr.type === "body"))
-            );
-          });
+        const base = ph && masterPlaceholder(phType);
         const xf = transform(sp) ?? transform(parent) ?? transform(base);
         const nv = child(sp.children[0], "cNvPr");
         const label = nv?.attr.name || "Объект " + (elements.length + 1);
@@ -726,6 +736,7 @@ export function createCanvasReader(
         continue;
       await walk(part, tree(part), frame);
     }
+    if ((charCount += textSize([elements, issues])) > MAX_CHARS) throw new Error(tooMuchText);
     if (!elements.length && !data.backgroundImageUrl)
       warn("На слайде не найдены объекты. Проверьте оригинал.");
     const text = readSlideText(tree(slide));

@@ -1801,6 +1801,8 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     reply.raw.once("close", () => {
       if (!reply.raw.writableEnded) abort.abort();
     });
+    // The client may have left while the file was still being received.
+    if (reply.raw.destroyed) abort.abort();
     try {
       const preview = await parseUploadedPresentation({
         ...opts,
