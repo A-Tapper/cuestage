@@ -1659,7 +1659,7 @@ export async function startPresentationServer(options: ServerOptions = {}) {
       useTeamDefault?: boolean;
     };
     try {
-      const ai = resolveAiCredentials(body, teamMode, body.useTeamDefault || undefined);
+      const ai = resolveAiCredentials(body, teamMode, login, body.useTeamDefault || undefined);
       const result = await listAvailableModels({
         provider: ai.provider || "llm-router",
         apiKey: ai.apiKey || "",
@@ -1699,7 +1699,7 @@ export async function startPresentationServer(options: ServerOptions = {}) {
       return reply.code(400).send({ error: "Неизвестное действие ИИ" });
     }
     try {
-      const ai = resolveAiCredentials(body, teamMode, body.useTeamDefault || undefined);
+      const ai = resolveAiCredentials(body, teamMode, login, body.useTeamDefault || undefined);
       const cat = designs.catalog(login, false);
       const result = await assistSlidesWithAi({
         provider: ai.provider || "llm-router",
@@ -1753,11 +1753,13 @@ export async function startPresentationServer(options: ServerOptions = {}) {
   // An import without a key means "no AI", so the team default needs an explicit flag here.
   const importAi = (
     f: { aiApiKey?: string; aiProvider?: string; aiBaseUrl?: string; aiModel?: string },
-    useTeamDefault: boolean
+    useTeamDefault: boolean,
+    login: string
   ) =>
     resolveAiCredentials(
       { apiKey: f.aiApiKey, provider: f.aiProvider as AiProviderType | undefined, baseUrl: f.aiBaseUrl, model: f.aiModel },
       teamMode,
+      login,
       useTeamDefault
     );
 
@@ -1800,7 +1802,7 @@ export async function startPresentationServer(options: ServerOptions = {}) {
           return reply.code(400).send({ error: "Файл не передан" });
         }
 
-        const ai = importAi(fields, fields.aiUseTeamDefault === "true");
+        const ai = importAi(fields, fields.aiUseTeamDefault === "true", login);
         const preview = await importPresentation(login, {
           filename,
           filePath: tmpFilePath,
@@ -1854,7 +1856,7 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     }
 
     try {
-      const ai = importAi(body, body.aiUseTeamDefault === true);
+      const ai = importAi(body, body.aiUseTeamDefault === true, login);
       const preview = await importPresentation(login, {
         filename: body.filename || "presentation.pptx",
         buffer,

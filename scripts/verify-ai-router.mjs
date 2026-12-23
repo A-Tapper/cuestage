@@ -18,6 +18,7 @@ let forbiddenHits = 0;
 let forbiddenPort = 0;
 const seenChatModels = [];
 const seenSystemPrompts = [];
+const seenUserPrompts = [];
 
 function startMockRouter() {
   const server = http.createServer((req, res) => {
@@ -96,6 +97,7 @@ function startMockRouter() {
         const userText = Array.isArray(rawUserContent)
           ? rawUserContent.map((p) => (p?.type === "text" ? p.text : "")).join("\n")
           : String(rawUserContent || "");
+        seenUserPrompts.push(userText);
         if (
           Array.isArray(rawUserContent) &&
           rawUserContent.some((p) => p?.type === "image_url" && String(p.image_url?.url || "").startsWith("data:image/"))
@@ -456,6 +458,7 @@ let mock;
 let forbidden;
 let appSrv;
 let teamSrv;
+let limitSrv;
 
 try {
   mock = await startMockRouter();
@@ -1040,6 +1043,103 @@ try {
     { elements: [{ ...canvas.elements[0], content: "Новый" }, canvas.elements[1]] }
   );
 
+  // A short canvas answer changes only the named texts: no object, position or style is lost
+  const objects = {
+    headline: "Холст",
+    elements: [
+      { id: "a", type: "text", x: 10, y: 20, w: 300, h: 80, content: "Первый", style: { fontSize: 40 } },
+      { id: "b", type: "text", x: 10, y: 120, w: 300, h: 80, content: "Второй" },
+      { id: "p", type: "image", x: 400, y: 20, w: 200, h: 200, imageUrl: "/uploads/a.png" },
+      { id: "r", type: "table", x: 10, y: 300, w: 300, h: 80, rows: [["а", "б"], ["в", "г"]] }
+    ]
+  };
+  const [first, ...rest] = objects.elements;
+  assert.deepEqual(await improve("canvas", objects, { elements: [{ id: "a", content: "Новый" }] }), {
+    ...objects,
+    elements: [{ ...first, content: "Новый" }, ...rest]
+  });
+  for (const content of [{ text: "x" }, ["x"], 5, " "]) {
+    const reply = { elements: [{ id: "a", content }, { id: "zz", type: "text", content: "Лишний" }] };
+    assert.deepEqual(await improve("canvas", objects, reply), objects);
+  }
+  const moved = { id: "p", type: "text", x: 0, imageUrl: "https://evil.example/x.png", content: "Подпись" };
+  const table = (rows) => improve("canvas", objects, { elements: [moved, { id: "r", rows }] });
+  assert.deepEqual((await table([["А", { a: 1 }], ["В", "Г"]])).elements, [
+    ...objects.elements.slice(0, 3),
+    { ...objects.elements[3], rows: [["А", "б"], ["В", "Г"]] }
+  ]);
+  assert.deepEqual(await table([["А", "Б"]]), objects, "A table keeps its size");
+
+  // A quiz keeps its options, answer and ids
+  const quiz = {
+    interactiveType: "quiz",
+    interactiveId: "q1",
+    headline: "Вопрос",
+    subtitle: "",
+    options: ["Да", "Нет", "Не знаю"],
+    correctIndex: 1
+  };
+  assert.deepEqual(await improve("interactive", quiz, { options: [null, { a: 1 }], correctIndex: 7 }), quiz);
+  assert.deepEqual(
+    await improve("interactive", quiz, {
+      interactiveType: "poll",
+      interactiveId: "q2",
+      headline: "Новый вопрос",
+      options: ["Конечно", { a: 1 }, "Позже"],
+      correctIndex: 0,
+      style: { backgroundImageUrl: "https://evil.example/x.png" }
+    }),
+    { ...quiz, headline: "Новый вопрос", options: ["Конечно", "Нет", "Позже"] }
+  );
+
+  // Embedded files stay out of the prompt, and the slide gets its own picture back
+  const inline = `data:image/png;base64,${"iVBORw0KGgo".repeat(30_000)}==`;
+  const withPictures = [
+    ["media", { headline: "Старый", imageUrl: inline }, (url) => ({ imageUrl: url })],
+    [
+      "canvas",
+      { elements: [first, { id: "p", type: "image", x: 1, y: 1, w: 50, h: 50, imageUrl: inline }] },
+      (url) => ({ elements: [{ id: "p", imageUrl: url }] })
+    ],
+    [
+      "bento",
+      { headline: "Сетка", items: [{ tag: "01", title: "А", detail: "Б", imageUrl: inline, imageFit: "cover" }] },
+      (url) => ({ items: [{ tag: "01", title: "А", detail: "Б", imageUrl: url, imageFit: "fill" }] })
+    ],
+    [
+      "gallery",
+      { headline: "Фото", items: [{ url: inline, tag: "01" }] },
+      (url) => ({ items: [{ url, tag: "01" }] })
+    ],
+    ["sandbox", { mode: "html", htmlCode: `<img src="${inline}"><b>мой</b>` }, (url) => ({ htmlCode: url })]
+  ];
+  for (const [layout, data, reply] of withPictures) {
+    for (const url of ["[встроенный файл]", "https://evil.example/x.png", "", undefined]) {
+      assert.deepEqual(await improve(layout, data, reply(url)), data, `${layout} keeps its embedded file`);
+    }
+    const prompt = seenUserPrompts.at(-1);
+    assert.ok(prompt.length < 5000 && !prompt.includes("base64"), `${layout}: ${prompt.length} characters sent`);
+    assert.ok(prompt.includes("[встроенный файл]"));
+  }
+
+  const hitsBeforeLong = upstreamChatHits;
+  for (const extra of [
+    { action: "generate-slides", prompt: "т".repeat(100_001) },
+    {
+      action: "improve-slide",
+      currentSlide: { id: "s1", productId: null, layout: "hero", data: { headline: "т".repeat(100_001) } }
+    }
+  ]) {
+    const res = await fetch(`${apiBase}/api/studio/ai/assist`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ provider: "llm-router", apiKey: VALID_KEY, baseUrl: mockBaseUrl, model: "m", prompt: "Короче", ...extra })
+    });
+    assert.equal(res.status, 400);
+    assert.match((await res.json()).error, /100 000 символов/);
+  }
+  assert.equal(upstreamChatHits, hitsBeforeLong, "An oversized prompt must not reach the provider");
+
   // 14. The model cannot create HTML, embeds or scripts; manual and MCP slides still can
   const htmlSandbox = { mode: "html", htmlCode: "<b>мой</b>", allowScripts: true, caption: "Старая" };
   const evil = { mode: "html", htmlCode: "<script>1</script>", allowScripts: true, embedUrl: "https://evil.example" };
@@ -1163,6 +1263,52 @@ try {
   const classicCaps = JSON.parse((await call(apiBase, "/api/studio/capabilities")).text);
   assert.deepEqual(classicCaps.aiTeamDefault, { available: false });
 
+  // 16. Each member has an hourly limit on the team key; every upstream call counts, own keys do not
+  limitSrv = await startPresentationServer({
+    port: 0,
+    host: "127.0.0.1",
+    dbPath: path.join(tmpDir, "limit.sqlite"),
+    uploadsDir: path.join(tmpDir, "limit-uploads"),
+    teamMode: true,
+    bootstrapToken: "verify-bootstrap-token-0123456789abcdef"
+  });
+  const limitBase = `http://127.0.0.1:${limitSrv.app.server.address().port}`;
+  const member = await call(limitBase, "/api/auth/bootstrap", {
+    login: "limited",
+    displayName: "Участник",
+    token: "verify-bootstrap-token-0123456789abcdef",
+    password: "verify-password-0123456789"
+  });
+  assert.equal(member.status, 200, member.text);
+  const limited = (route, body) => call(limitBase, route, body, { Cookie: member.cookie.split(";")[0] });
+  for (const step of [1, 2, 3]) assert.equal((await limited("/api/onboarding/progress", { step })).status, 200);
+  process.env.AI_TEAM_HOURLY_LIMIT = "2";
+  assert.equal((await limited("/api/studio/ai/assist", ask)).status, 200);
+  const countedImport = await limited("/api/studio/import-pptx/preview", { ...pptxImport, aiUseTeamDefault: true });
+  assert.equal(JSON.parse(countedImport.text).aiApplied, true, countedImport.text);
+  const spent = upstreamChatHits;
+  const refusedCall = await limited("/api/studio/ai/assist", ask);
+  assert.equal(refusedCall.status, 429, refusedCall.text);
+  assert.match(refusedCall.text, /запросов в час: 2\)\. Повторите через 60 мин/);
+  assert.equal((await limited("/api/studio/ai/models", { useTeamDefault: true })).status, 429);
+  const refusedImport = await limited("/api/studio/import-pptx/preview", { ...pptxImport, aiUseTeamDefault: true });
+  assert.equal(refusedImport.status, 200, "The file is still imported without AI");
+  assert.match(JSON.parse(refusedImport.text).aiWarning, /лимит ИИ команды/);
+  assert.equal(upstreamChatHits, spent, "Refused calls must not reach the provider");
+  const ownKey = await limited("/api/studio/ai/assist", { ...ask, apiKey: VALID_KEY, baseUrl: mockBaseUrl, model: "m" });
+  assert.equal(ownKey.status, 200, ownKey.text);
+  // The limit is per member and the window rolls
+  process.env.AI_TEAM_HOURLY_LIMIT = "50";
+  assert.equal((await team("/api/studio/ai/assist", ask)).status, 200);
+  process.env.AI_TEAM_HOURLY_LIMIT = "2";
+  const realNow = Date.now;
+  Date.now = () => realNow() + 3_601_000;
+  try {
+    assert.equal((await limited("/api/studio/ai/assist", ask)).status, 200, "An hour later the member can call again");
+  } finally {
+    Date.now = realNow;
+  }
+
   console.log("AI_ROUTER_VERIFY_OK", {
     upstreamModelsHits,
     upstreamChatHits,
@@ -1178,6 +1324,7 @@ try {
 } finally {
   if (appSrv) await appSrv.close();
   if (teamSrv) await teamSrv.close();
+  if (limitSrv) await limitSrv.close();
   if (mock) mock.server.close();
   if (forbidden) forbidden.close();
   fs.rmSync(tmpDir, { recursive: true, force: true });
