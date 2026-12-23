@@ -18,7 +18,7 @@ type Item = Fields & { id: string };
 const object = (v: unknown): v is Fields => !!v && typeof v === "object" && !Array.isArray(v);
 const identified = (v: unknown): v is Item => object(v) && typeof v.id === "string";
 
-function same(a: unknown, b: unknown): boolean {
+export function same(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (!a || !b || typeof a !== "object" || typeof b !== "object") return false;
   if (Array.isArray(a)) return Array.isArray(b) && a.length === b.length && a.every((v, i) => same(v, b[i]));

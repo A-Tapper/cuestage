@@ -64,7 +64,7 @@
 }
 :is(.ts-switch,.ag-client,.cw-tabs,.cw-mode-switch,.sd-filter,.ws-filters > div) button:focus-visible {outline-offset:-2px}
 @media(max-width:760px){
-  :is(.ts-switch,.ag-client,.cw-tabs,.cw-mode-switch,.sd-filter,.ws-filters > div) button {min-height:var(--ui-h); padding:0 9px}
+  :is(.ts-switch,.ag-client,.cw-tabs,.cw-mode-switch,.sd-filter,.ws-filters > div) button {min-width:var(--ui-h); min-height:var(--ui-h); padding:0 9px}
   :is(.cw-tabs,.cw-mode-switch) button svg {display:none}
 }
 

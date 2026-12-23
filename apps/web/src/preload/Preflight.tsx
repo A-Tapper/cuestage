@@ -45,7 +45,7 @@ function Summary({state}: {state: ReturnType<typeof usePreparation>}) {
     {r.remaining != null && <small>Доступно браузеру на старте: {mb(r.remaining)}</small>}
     {!r.cached && r.loaded + r.failed === r.total && <p>Защищённый кеш недоступен. Браузер может запросить файлы повторно.</p>}
     {!!r.failed && <div role="alert"><strong>Не удалось загрузить: {r.failed}</strong>
-      {r.failures.map((a,i) => <p key={i}>{labels[a.kind]} · слайды {a.slides.map(s=>s+1).join(", ")}</p>)}
+      {r.failures.map((a,i) => <p key={i}>{labels[a.kind]} · {a.slides.length ? `слайды ${a.slides.map(s=>s+1).join(", ")}` : "заставка"}</p>)}
     </div>}
   </>;
 }

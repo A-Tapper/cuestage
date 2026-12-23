@@ -52,10 +52,12 @@ function mediaUrls(slide: Slide): unknown[] {
   }
 }
 
-function uploadNames(config: Partial<Pick<PresentationConfig, "slides" | "curtain">>): Set<string> {
+export function visualUploadNames(config: Partial<Pick<PresentationConfig, "slides" | "curtain">>): Set<string> {
   const names = new Set<string>();
   const logo = uploadName(config.curtain?.audienceLogoUrl);
   if (logo) names.add(logo);
+  const phoneBackground = uploadName(config.curtain?.audienceBackgroundUrl);
+  if (phoneBackground) names.add(phoneBackground);
   for (const slide of Array.isArray(config.slides) ? config.slides : []) {
     const background = uploadName(slide?.backgroundImage?.url);
     if (background) names.add(background);
@@ -105,17 +107,21 @@ export class TeamUploads {
     const cached = this.deckUploads.get(id);
     if (cached?.version === version) return cached.names;
     const row = this.db.db.prepare("SELECT config_json FROM decks WHERE id = ?").get(id) as { config_json: string };
-    const names = uploadNames(JSON.parse(row.config_json) as PresentationConfig);
+    const config = JSON.parse(row.config_json) as PresentationConfig;
+    const names = visualUploadNames(config);
+    for (const name of names) if (/\.mp3$/i.test(name)) names.delete(name);
+    const music = uploadName(config.curtain?.musicUrl);
+    if (music?.endsWith(".mp3")) names.add(music);
     this.deckUploads.set(id, { version, names });
     return names;
   }
 
   attachmentError(
-    config: Partial<Pick<PresentationConfig, "slides" | "curtain">>,
+    names: Set<string>,
     login: string,
     canAccessDeck: (id: string) => boolean
   ): string | undefined {
-    for (const name of uploadNames(config)) {
+    for (const name of names) {
       if (!this.canRead(name, login, canAccessDeck)) {
         return "Медиафайл недоступен. Загрузите его в рабочее пространство заново.";
       }

@@ -1,9 +1,12 @@
 import { readPosition, useStudioSession } from "./studioSession";
+import { StageLauncher } from "../components/StageLauncher";
 import { mergeStudio } from "./studioMerge";
 import { useStudioSync } from "./useStudioSync";
 import { previewActivities, previewPhases, type PreviewPhase } from "../interactive/preview";
 import { slideTitle } from "../interactive/Filmstrip";
 import { ImageUploader } from "../components/ImageUploader";
+import { CurtainMusicEditor } from "../components/CurtainMusicEditor";
+import { ResetParticipation } from "../components/ResetParticipation";
 
 import { EditorDialog } from "../local/EditorDialog";
 import { Logo } from "../team/Logo";
@@ -14,7 +17,7 @@ import { StudioDashboard } from "../team/StudioDashboard";
 import { downloadFile, useTeam } from "../team/api";
 import { PackageReview } from "../components/PackageReview";
 import { VersionHistory } from "../components/VersionHistory";
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type SetStateAction } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type SetStateAction } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import {
   currentCanvas,
@@ -68,7 +71,6 @@ import {
   LayoutTemplate,
   Lock,
   LogOut,
-  Monitor,
   MoreHorizontal,
   Palette,
   Pin,
@@ -237,8 +239,11 @@ export function DeckStudioView() {
   }>({ past: [], future: [], lastGroupKey: "", lastAt: 0 });
   const draftRef = useRef<PublicPresentationConfig | null>(null);
   const selectedSlideIdRef = useRef<string | null>(null);
-  draftRef.current = draft;
-  selectedSlideIdRef.current = selectedSlideId;
+  // A concurrent render can be interrupted by typing. Only publish committed state.
+  useLayoutEffect(() => {
+    draftRef.current = draft;
+    selectedSlideIdRef.current = selectedSlideId;
+  }, [draft, selectedSlideId]);
 
   const applyStudioUpdate = useCallback((next: PublicPresentationConfig, meta: DeckSummary,
     ancestor?: PublicPresentationConfig, remote?: PublicPresentationConfig) => {
@@ -257,7 +262,7 @@ export function DeckStudioView() {
       setSelectedSlideId(next.slides[Math.min(Math.max(0, index), next.slides.length - 1)]?.id ?? null);
     }
     document.title = next.title + " · Studio";
-    replaceDraft(next);
+    if (next !== current) replaceDraft(next);
     setDeckMeta(meta);
   }, [replaceDraft, flashStatus]);
 
@@ -1244,11 +1249,21 @@ export function DeckStudioView() {
     );
   };
 
+  const participationBlocked = sync.blocked && /уже есть (ответы|голоса)/i.test(sync.error);
+  const resetParticipation = <ResetParticipation key={deckId} deckId={deckId} title={draft.title} headers={authHeaders}
+    className="le-button" retrySave={participationBlocked} onReset={() => {
+      flashStatus("Данные аудитории сброшены");
+      if (participationBlocked) {
+        setLeaveTo("");
+        void saveStudioChanges();
+      }
+    }}/>;
+
   return (
     <div className="le-studio min-h-screen p-4 space-y-4">
       {/* Studio Top Header */}
       <header className="le-studio-head">
-        <div className="le-studio-name">
+        <div className="le-studio-name" style={participationBlocked ? { flexWrap: "wrap" } : undefined}>
           <Link to="/studio" title="Все презентации" aria-label="Все презентации" onClick={e=>{
             if(hasUnsavedChanges){e.preventDefault();setLeaveTo("/studio")}
           }}>
@@ -1271,6 +1286,7 @@ export function DeckStudioView() {
             {connected ? otherCollaborators.length ? "В редакторе · " + (otherCollaborators.length + 1) : "@" + userLogin : "Подключение…"}
           </span>
           {sync.error && <span role="alert" className="text-xs text-rose-300">{sync.error}</span>}
+          {participationBlocked && !leaveTo && resetParticipation}
           {sync.collision && <div className="studio-conflict" role="alert">
             <strong>Правки пересекаются. Какие сохранить?</strong>
             <button type="button" onClick={() => sync.resolve(true)}>Мои
@@ -1522,9 +1538,7 @@ export function DeckStudioView() {
           <Link to={`/director/${encodeURIComponent(deckId)}`} target="_blank" rel="noreferrer" className="le-button le-play">
             <ExternalLink /> Пульт ведущего
           </Link>
-          <Link to={`/stage/${encodeURIComponent(deckId)}`} target="_blank" rel="noreferrer" className="le-button">
-            <Monitor /> Экран
-          </Link>
+          <StageLauncher deckId={deckId} mode="studio"/>
           <button
             type="button"
             className="le-button"
@@ -1566,6 +1580,7 @@ export function DeckStudioView() {
         </>}>
         <p>В презентации «{draft.title}» есть несохранённые изменения.</p>
         {sync.error && <p role="alert">{sync.error}</p>}
+        {participationBlocked && resetParticipation}
       </EditorDialog>}
       {draft.slides.length <= 2 && !quickStartDismissed && draft.title === "Новая презентация" && (
         <div className="le-quickstart-strip">
@@ -1962,6 +1977,10 @@ export function DeckStudioView() {
               />
               <span>Упростить фон для Zoom</span>
             </label>
+            <CurtainMusicEditor key={deckId} curtain={draft.curtain} headers={authHeaders} change={patch => {
+              pushHistory(patch.musicUrl !== undefined ? undefined : "curtain-volume");
+              setDraft(prev => prev && prev.id === deckId ? { ...prev, curtain: { ...prev.curtain, ...patch } } : prev);
+            }}/>
             <details className="cs-fields">
               <summary>Оформление на телефоне</summary>
               <label>Цвет мероприятия
@@ -1971,13 +1990,22 @@ export function DeckStudioView() {
                   setDraft({ ...draft, curtain });
                 }}/>
               </label>
-              <ImageUploader authHeaders={authHeaders} label="Логотип мероприятия" uploadOnly
-                imageUrl={draft.curtain.audienceLogoUrl}
-                onChangeUrl={audienceLogoUrl => {
-                  pushHistory("audience-logo");
-                  setDraft(prev => prev && ({ ...prev, curtain: { ...prev.curtain, audienceLogoUrl: audienceLogoUrl || "" } }));
+              <label>Цвет фона телефона
+                <input type="color" value={draft.curtain.audienceBackgroundColor || "#f5f4f9"} onChange={e => {
+                  const audienceBackgroundColor = e.currentTarget.value;
+                  pushHistory("audience-background-color");
+                  setDraft(prev => prev && ({ ...prev, curtain: { ...prev.curtain, audienceBackgroundColor } }));
+                }}/>
+              </label>
+              <ImageUploader authHeaders={authHeaders} label="Фон телефона" uploadOnly
+                imageUrl={draft.curtain.audienceBackgroundUrl}
+                onChangeUrl={audienceBackgroundUrl => {
+                  pushHistory("audience-background");
+                  setDraft(prev => prev && ({ ...prev, curtain: { ...prev.curtain, audienceBackgroundUrl: audienceBackgroundUrl || "" } }));
                 }} />
+              <p className="ep-hint">Картинка заполнит экран. Края могут обрезаться. Без картинки виден выбранный цвет.</p>
             </details>
+            {!participationBlocked && resetParticipation}
             </div>
           </details>
             <div className="le-studio-menu-wrap" ref={importMenuRef}>
@@ -2278,7 +2306,6 @@ export function DeckStudioView() {
                 ...prev,
                 slides: prev.slides.map((s) => (s.id === selectedSlide.id ? nextSlide : s))
               };
-              draftRef.current = next;
               return next;
             });
             setShowPicker(false);
@@ -2302,7 +2329,6 @@ export function DeckStudioView() {
             const slides = [...prev.slides];
             slides.splice(Math.max(0, insertAt), 0, newSlide);
             const next = { ...prev, slides };
-            draftRef.current = next;
             return next;
           });
           setSelectedSlideId(newSlide.id);
@@ -2328,7 +2354,6 @@ export function DeckStudioView() {
                 polls: converted.poll ? { ...prev.polls, [converted.poll.id]: converted.poll } : prev.polls,
                 quizzes: converted.quiz ? { ...prev.quizzes, [converted.quiz.id]: converted.quiz } : prev.quizzes
               };
-              draftRef.current = next;
               return next;
             });
             setShowPicker(false);

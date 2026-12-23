@@ -36,7 +36,13 @@ export interface Product {
 export type CurtainEffect = "spotlights" | "aurora" | "starlight" | "prism";
 
 export interface CurtainConfig {
+  musicUrl?: string;
+  /** Playback volume in percent (0..100). */
+  musicVolume?: number;
+  /** Legacy uploads remain associated with their original decks. */
   audienceLogoUrl?: string;
+  audienceBackgroundUrl?: string;
+  audienceBackgroundColor?: string;
   audienceColor?: string;
   badge: string;
   title: string;

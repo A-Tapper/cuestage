@@ -12,7 +12,7 @@ export interface Report extends PreloadProgress {
 type Job = { asset: Asset; state: "queued" | "busy" | "loaded" | "failed"; bytes: number; attempts: number; request?: AbortController };
 const near = (asset: Asset, index: number) => asset.slides.some(i => i >= index - 2 && i <= index + 4);
 function priority({asset}: Job, index: number) {
-  if (asset.slides.includes(index)) return 0;
+  if (!asset.slides.length || asset.slides.includes(index)) return 0;
   if (near(asset, index)) return 1;
   return asset.kind === "image" || asset.kind === "font" ? 2 : 3;
 }
@@ -187,20 +187,20 @@ export class MediaQueue {
           }
         }
         if (!job.bytes) throw Error("Empty media");
-        if (kind === "video") {
-          const video = document.createElement("video");
-          video.muted = true;
-          video.preload = "metadata";
+        if (kind === "video" || kind === "audio") {
+          const media = document.createElement(kind);
+          media.muted = true;
+          media.preload = "metadata";
           try {
             await Promise.race([cancelled, new Promise<void>((resolve,reject) => {
-              video.onloadedmetadata = () => video.videoWidth ? resolve() : reject(Error("Missing video track"));
-              video.onerror = () => reject(Error("Unsupported video"));
-              video.src = url;
+              media.onloadedmetadata = () => media instanceof HTMLVideoElement && !media.videoWidth ? reject(Error("Missing video track")) : resolve();
+              media.onerror = () => reject(Error("Unsupported media"));
+              media.src = url;
             })]);
           } finally {
-            video.onloadedmetadata = video.onerror = null;
-            video.removeAttribute("src");
-            video.load();
+            media.onloadedmetadata = media.onerror = null;
+            media.removeAttribute("src");
+            media.load();
           }
         }
       }

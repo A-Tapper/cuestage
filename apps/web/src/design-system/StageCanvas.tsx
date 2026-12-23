@@ -162,6 +162,9 @@ function Stage({
     sandboxHasContent;
 
   const nativeFullscreen = Boolean(isNativeCanvasFullscreen || isNativeSandboxFullscreen);
+  // Native players sit beside the transformed stage. Keep StyledMedia's internal
+  // z-index inside its own layer, below the curtain, QR, and blackout overlays.
+  const nativeMediaClass = "absolute inset-0 w-full h-full isolate";
   const nativeFit =
     slide?.layout === "canvas" || slide?.layout === "sandbox"
       ? slide.data.imageFit ?? "contain"
@@ -194,7 +197,7 @@ function Stage({
               alt={slide.data.headline || "Слайд"}
               fit={nativeFit}
               mediaStyle={slide.data.mediaStyle}
-              className="absolute inset-0 w-full h-full"
+              className={nativeMediaClass}
               pointerEventsNone
             />
           )}
@@ -207,7 +210,7 @@ function Stage({
               videoOptions={slide.data.backgroundVideoOptions}
               slideId={slide.id}
               syncPlayback
-              className="absolute inset-0 w-full h-full"
+              className={nativeMediaClass}
             />
           )}
           {canvasBgMode === "html" && slide.data.backgroundHtmlCode && (
@@ -231,7 +234,7 @@ function Stage({
               alt={slide.data.headline || "Изображение"}
               fit={nativeFit}
               mediaStyle={slide.data.mediaStyle}
-              className="absolute inset-0 w-full h-full"
+              className={nativeMediaClass}
               pointerEventsNone
             />
           )}
@@ -244,7 +247,7 @@ function Stage({
               videoOptions={slide.data.videoOptions}
               slideId={slide.id}
               syncPlayback
-              className="absolute inset-0 w-full h-full"
+              className={nativeMediaClass}
             />
           )}
           {slide.data.mode === "html" && slide.data.htmlCode && (

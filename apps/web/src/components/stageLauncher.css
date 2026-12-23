@@ -1,0 +1,14 @@
+.stage-launcher {display:flex;position:relative;flex:none;align-items:stretch}
+.stage-launcher>button,.stage-card>button {position:relative;border-radius:12px 0 0 12px}
+.stage-launcher>a {border-radius:0 12px 12px 0;padding-inline:7px!important;border-left:1px solid #dedbe8}
+.stage-launcher i,.stage-card i {position:absolute;left:8px;top:6px;width:10px;height:10px;border-radius:50%;background:#a3a0b0;border:2px solid white}
+.stage-launcher i[data-open=true],.stage-card i[data-open=true] {background:#0baf74}
+.stage-blocked {position:fixed;top:16vh;left:50%;transform:translateX(-50%);z-index:95;width:min(380px,90vw);border:1px solid #ddd9eb;border-radius:14px;box-shadow:0 8px 26px #201d3024;background:white;padding:16px 38px 16px 16px;color:#201d30;font-size:14px;line-height:1.4;white-space:normal}
+.stage-blocked button {position:absolute;right:10px;top:8px;font-size:22px}
+.stage-blocked a,.le-air-links .stage-card a {display:inline-flex;align-items:center;color:#5733c7;font-size:13px;gap:6px;padding:6px 0;background:none;border:0;text-decoration:underline}
+.le-air-links .stage-card {background:#f7f5ff;border:1px solid var(--edge);border-radius:14px;padding:16px}
+.le-air-links .stage-card:hover {border-color:var(--accent)}
+.stage-card>button {display:flex;gap:10px;text-align:left;color:var(--accent);width:100%;align-items:flex-start}
+.stage-card>button svg {flex:none}
+.stage-card i {top:-2px;left:-3px}
+.stage-card small {display:block;color:#5a536d}

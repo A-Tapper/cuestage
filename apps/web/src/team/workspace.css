@@ -122,8 +122,8 @@
 @media(max-width:690px){
   .ws-title h1 {font-size:clamp(27px,7.7vw,36px)}
   .ws-title a {gap:6px; padding:0; margin:0}
-  .ws-start {grid-template-columns:1fr 1fr; gap:10px; margin-top:14px}
-  .ws-start :is(a, button) {min-height:72px; padding:14px}
+  .ws-start {grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin-top:14px}
+  .ws-start :is(a, button) {min-height:72px; padding:14px; overflow-wrap:anywhere}
   .ws-start > :nth-child(-n+2) {grid-column:1/-1; padding-inline:18px}
   .ws-start > :nth-child(n+3) {align-items:start; flex-direction:column-reverse; gap:6px}
   .ws-start > :nth-child(n+3) strong {font-size:15px}
@@ -134,7 +134,7 @@
   .ws-home main > section {margin-top:32px}
   .ws-home main {padding-top:32px}
   .ws-design > h2, .ws-projects > div:first-child h2 {font-size:21px}
-  .ws-design > div {display:flex; overflow:auto; scroll-snap-type:x mandatory; margin:6px -4.95% 0; padding:8px 4.95%; scroll-padding-inline:4.5vw}
+  .ws-design > div {display:flex; overflow:auto; scroll-snap-type:x mandatory; margin:6px calc(50% - 50vw) 0; padding:8px 4.5vw; scroll-padding-inline:4.5vw}
   .ws-design > div > :is(a, button) {flex:0 0 min(77%,310px); scroll-snap-align:start}
   .ws-design > div > :is(a, button) > div:last-child {margin-top:8px}
   .ws-design > div > :is(a, button) > div:last-child > h3, .ws-empty h3 {font-size:17px}

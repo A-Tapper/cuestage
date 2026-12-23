@@ -89,7 +89,10 @@ def capture(page, name):
     # Only test accounts and synthetic projects. Never capture the token or invitation dialogs.
     directory = os.getenv("CUESTAGE_QA_DIR")
     page.locator("body").wait_for()
-    assert page.locator("html").evaluate("(el) => el.scrollWidth <= innerWidth"), name
+    assert page.locator("html").evaluate("(el) => el.scrollWidth <= innerWidth"), (name, page.evaluate('''() =>
+        [innerWidth, document.documentElement.scrollWidth, ...Array.from(document.querySelectorAll('body *'))
+          .filter(e => e.getBoundingClientRect().right > innerWidth && !e.closest('.ws-design > div, .stage-surface-root'))
+          .slice(0, 10).map(e => [e.tagName, e.getAttribute('class'), e.getBoundingClientRect().right])]'''))
     if directory:
         target = Path(directory)
         target.mkdir(parents=True, exist_ok=True)
@@ -598,9 +601,10 @@ def check_activity_studio(browser, owner, base):
     page.get_by_text("Настройки презентации", exact=True).click()
     page.get_by_text("Оформление на телефоне", exact=True).click()
     page.get_by_label("Цвет мероприятия").fill("#bc1244")
+    page.get_by_label("Цвет фона телефона").fill("#152637")
     pixel = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")
     with page.expect_response("**/api/uploads") as upload:
-        page.locator(".le-studio-opts input[type=file]").set_input_files(
+        page.locator('.le-studio-opts input[type=file][accept*="image"]').set_input_files(
             {"name": "mark.png", "mimeType": "image/png", "buffer": pixel})
     assert upload.value.ok
     page.locator(".le-studio-opts img").wait_for()
@@ -615,7 +619,9 @@ def check_activity_studio(browser, owner, base):
     assert data[0]["style"]["background"] == data[3]["style"]["background"] == "gradient"
     assert not data[1].get("style") and not data[2].get("style")
     assert deck["curtain"]["audienceColor"] == "#bc1244"
-    assert deck["curtain"]["audienceLogoUrl"].startswith("/uploads/")
+    assert deck["curtain"]["audienceBackgroundColor"] == "#152637"
+    background = deck["curtain"]["audienceBackgroundUrl"]
+    assert background.startswith("/uploads/")
     assert api.post(url + "/broadcast/start", data={}).ok
     page.goto(base + "/director/" + deck_id)
     click(page, "Показать")
@@ -635,11 +641,17 @@ def check_activity_studio(browser, owner, base):
     page.locator(".show-slide .live-quiz").wait_for()
     guest = create_page(browser, mobile=True)
     guest.goto(base + "/join/" + deck_id, wait_until="networkidle")
-    guest.locator(".aud-logo").evaluate("img => img.decode()")
+    guest.locator("#aud-name").wait_for()
+    assert not guest.locator(".aud-logo, .cue-logo").count()
+    assert background in guest.locator(".audience").evaluate("el => getComputedStyle(el).backgroundImage")
+    guest.evaluate("url => { const img = new Image(); img.src = url; return img.decode() }", background)
+    assert guest.locator(".audience").evaluate("el => getComputedStyle(el).backgroundColor") == "rgb(21, 38, 55)"
     assert guest.locator(".audience").evaluate("el=>getComputedStyle(el).getPropertyValue('--aud-brand').trim().toLowerCase()") == "#bc1244"
     guest.locator("#aud-name").fill("Лена")
     click(guest, "Войти и участвовать")
     guest.get_by_text("Ведущий скоро запустит таймер.").wait_for()
+    assert background in guest.locator(".audience").evaluate("el => getComputedStyle(el).backgroundImage")
+    assert not guest.locator(".aud-logo").count()
     click(page, "Запустить раунд")
     guest.locator(".aud-options button").first.click()
     guest.get_by_text("Ответ принят.", exact=False).wait_for()

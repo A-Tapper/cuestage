@@ -57,6 +57,7 @@ export function attachSocketGateway(
 ): {
   dispose: () => void;
   broadcastDeckAndSnapshot: (deckId: string, coalesce?: boolean) => void;
+  broadcastParticipationReset: (deckId: string) => void;
   disconnectUser: (login: string) => void;
   disconnectSession: (token: string) => void;
   disconnectViewers: (deckId: string) => void;
@@ -871,6 +872,12 @@ export function attachSocketGateway(
 
   return {
     broadcastDeckAndSnapshot,
+    broadcastParticipationReset(deckId) {
+      const key = `live:${deckId}`;
+      io.to(key).emit("participation:reset");
+      io.to(key + ":audience").emit("audience:choices", { polls: {}, quizzes: {}, pollWords: {}, qaVotes: [] });
+      broadcastSnapshotNow(deckId);
+    },
     disconnectUser: (login) => io.in(`team-login:${login}`).disconnectSockets(true),
     disconnectSession: (token) => io.in(`team-session:${digest(token)}`).disconnectSockets(true),
     disconnectViewers: (deckId) => io.in(`live:${deckId}:viewers`).disconnectSockets(true),

@@ -1,7 +1,8 @@
 import { currentSlide, inStudioOrder, transitionTime } from "@annual/shared";
 import { stageSlide, viewerDeck } from "./audience.js";
 import { applyStudioPatch } from "./studioPatch.js";
-import type { TeamUploads } from "../team/uploads.js";
+import { deleteParticipation } from "../interactive/participation.js";
+import { visualUploadNames, type TeamUploads } from "../team/uploads.js";
 import crypto from "node:crypto";
 import {
   MOOD_THEMES,
@@ -232,7 +233,8 @@ export class DeckStore {
   constructor(
     private readonly db: AppDatabase,
     private readonly teamDesigns?: DesignRegistry,
-    private readonly teamUploads?: TeamUploads
+    private readonly teamUploads?: TeamUploads,
+    private readonly musicExists?: (filename: string) => boolean
   ) {
     const existingRows = this.db.db
       .prepare("SELECT id, title, config_json, is_active, updated_at FROM decks ORDER BY updated_at DESC")
@@ -314,7 +316,19 @@ export class DeckStore {
   }
 
   mediaAttachmentError(config: Partial<PresentationConfig>, login: string): string | undefined {
-    return this.teamUploads?.attachmentError(config, login, id => Boolean(login) && this.canAccessDeck(id, login));
+    const names = visualUploadNames(config);
+    for (const name of names) if (/\.mp3$/i.test(name)) return "MP3 можно прикрепить только к музыке заставки.";
+    const { musicUrl, musicVolume } = config.curtain ?? {};
+    if (musicVolume !== undefined && (!Number.isFinite(musicVolume) || musicVolume < 0 || musicVolume > 100)) {
+      return "Громкость должна быть от 0 до 100.";
+    }
+    if (musicUrl !== undefined && musicUrl !== "") {
+      if (typeof musicUrl !== "string" || !/^\/uploads\/[a-zA-Z0-9_-]+\.mp3$/.test(musicUrl)) return "Загрузите файл MP3 для заставки.";
+      const name = musicUrl.slice("/uploads/".length);
+      if (!this.musicExists?.(name)) return "Медиафайл недоступен. Загрузите его в рабочее пространство заново.";
+      names.add(name);
+    }
+    return this.teamUploads?.attachmentError(names, login, id => Boolean(login) && this.canAccessDeck(id, login));
   }
 
   private persistDeckRecord(deckId: string, config: PresentationConfig, expectedVersion?: number): number {
@@ -402,6 +416,11 @@ export class DeckStore {
     const norm = normalizeLogin(login);
     if (!norm) return false;
     return !rec.ownerLogin || rec.ownerLogin === norm;
+  }
+
+  hasNamedOwner(deckId: string, login: string): boolean {
+    const row = this.db.db.prepare("SELECT owner_login FROM decks WHERE id = ?").get(deckId) as { owner_login: string } | undefined;
+    return !!login && !!row && normalizeLogin(row.owner_login) === normalizeLogin(login);
   }
 
   canAccessDeck(deckId: string, login: string, isDirector = false): boolean {
@@ -591,15 +610,8 @@ export class DeckStore {
         this.db.db.exec("ROLLBACK");
         return { ok: false, message: "Презентация не найдена" };
       }
-      const prefix = `${deckId}::`;
-      this.db.db.prepare("DELETE FROM poll_votes WHERE substr(poll_id, 1, length(?)) = ?").run(prefix, prefix);
-      this.db.db.prepare("DELETE FROM quiz_answers WHERE substr(quiz_id, 1, length(?)) = ?").run(prefix, prefix);
-      this.db.db.prepare("DELETE FROM qa_upvotes WHERE question_id IN (SELECT id FROM qa_questions WHERE deck_id = ?)").run(deckId);
-      this.db.db.prepare("DELETE FROM qa_questions WHERE deck_id = ?").run(deckId);
-      for (const key of [
-        `broadcast_meta:${deckId}`, `session_nav:${deckId}`, `poll_phases:${deckId}`,
-        `quiz_meta:${deckId}`, `reactions_enabled:${deckId}`, `reactions_enabled:${deckId}:counts`
-      ]) {
+      deleteParticipation(this.db, deckId);
+      for (const key of [`broadcast_meta:${deckId}`, `session_nav:${deckId}`, `reactions_enabled:${deckId}`]) {
         this.db.db.prepare("DELETE FROM kv_state WHERE key = ?").run(key);
       }
       this.db.db.exec("COMMIT");
@@ -773,7 +785,9 @@ export class DeckStore {
     }
     if (patch.transitionMs !== undefined) rec.config.transitionMs = transitionTime(patch.transitionMs);
     if (patch.curtain) {
-      rec.config.curtain = { ...rec.config.curtain, ...patch.curtain, audienceLogoUrl: rec.config.curtain.audienceLogoUrl };
+      rec.config.curtain = { ...rec.config.curtain, ...patch.curtain,
+        audienceLogoUrl: rec.config.curtain.audienceLogoUrl,
+        audienceBackgroundUrl: rec.config.curtain.audienceBackgroundUrl };
     }
 
     const version = this.persistDeckRecord(deckId, rec.config);
@@ -904,6 +918,8 @@ export class DeckStore {
   updateCurtain(patch: Partial<CurtainConfig>): PublicPresentationConfig {
     this.config.curtain = {
       ...this.config.curtain,
+      musicUrl: patch.musicUrl ?? this.config.curtain.musicUrl,
+      musicVolume: patch.musicVolume ?? this.config.curtain.musicVolume,
       badge: patch.badge !== undefined ? patch.badge.trim().slice(0, 80) : this.config.curtain.badge,
       title: patch.title !== undefined ? patch.title.trim().slice(0, 120) : this.config.curtain.title,
       subtitle: patch.subtitle !== undefined ? patch.subtitle.trim().slice(0, 200) : this.config.curtain.subtitle,
@@ -926,6 +942,8 @@ export class DeckStore {
     if (!rec) return null;
     rec.config.curtain = {
       ...rec.config.curtain,
+      musicUrl: patch.musicUrl ?? rec.config.curtain.musicUrl,
+      musicVolume: patch.musicVolume ?? rec.config.curtain.musicVolume,
       badge: patch.badge !== undefined ? patch.badge.trim().slice(0, 80) : rec.config.curtain.badge,
       title: patch.title !== undefined ? patch.title.trim().slice(0, 120) : rec.config.curtain.title,
       subtitle: patch.subtitle !== undefined ? patch.subtitle.trim().slice(0, 200) : rec.config.curtain.subtitle,
@@ -1033,7 +1051,11 @@ export class DeckStore {
       if (incoming.transitionMs !== undefined) next.transitionMs = transitionTime(incoming.transitionMs);
       if (incoming.curtain) {
         next.curtain = {
+          musicUrl: incoming.curtain.musicUrl === undefined ? next.curtain.musicUrl : incoming.curtain.musicUrl,
+          musicVolume: incoming.curtain.musicVolume === undefined ? next.curtain.musicVolume : incoming.curtain.musicVolume,
           audienceLogoUrl: incoming.curtain.audienceLogoUrl ?? next.curtain.audienceLogoUrl,
+          audienceBackgroundUrl: incoming.curtain.audienceBackgroundUrl ?? next.curtain.audienceBackgroundUrl,
+          audienceBackgroundColor: incoming.curtain.audienceBackgroundColor ?? next.curtain.audienceBackgroundColor,
           audienceColor: incoming.curtain.audienceColor ?? next.curtain.audienceColor,
           badge: String(incoming.curtain.badge ?? next.curtain.badge).slice(0, 80),
           title: String(incoming.curtain.title ?? next.curtain.title).slice(0, 120),

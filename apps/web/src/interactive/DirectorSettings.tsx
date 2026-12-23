@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { Download, Scan, Smartphone } from "lucide-react";
-import type { CurtainEffect, FloorControlMode, PresentationSnapshot, PublicPresentationConfig } from "@annual/shared";
+import type { CurtainConfig, CurtainEffect, FloorControlMode, PresentationSnapshot, PublicPresentationConfig } from "@annual/shared";
+import { CurtainMusicEditor } from "../components/CurtainMusicEditor";
+import { ResetParticipation } from "../components/ResetParticipation";
 import { getSocket } from "../app/socketClient";
 import { ReactionsDirectorToggle } from "./modules/reactions/ReactionsDirectorToggle";
 
@@ -14,6 +16,7 @@ export function DirectorSettings({deck,snapshot,safe,toggleSafe,headers}:Props) 
   const [subtitle,setSubtitle] = useState(deck.curtain.subtitle);
   const [message,setMessage] = useState("");
   const [busy,setBusy] = useState(false);
+  const [music,setMusic] = useState<Pick<CurtainConfig,"musicUrl"|"musicVolume">>({});
   const base = "/api/decks/" + encodeURIComponent(deck.id || "");
   useEffect(() => {
     setTitle(deck.curtain.title);
@@ -26,7 +29,8 @@ export function DirectorSettings({deck,snapshot,safe,toggleSafe,headers}:Props) 
     setMessage("");
     try {
       const response = await fetch(base + "/curtain", {method:"PUT", headers:{...headers,"Content-Type":"application/json"},
-        body:JSON.stringify({title:title.trim(),subtitle:subtitle.trim()}), signal:AbortSignal.timeout(10000)});
+        body:JSON.stringify({title:title.trim(),subtitle:subtitle.trim(),...music}), signal:AbortSignal.timeout(10000)});
+      if (response.ok) setMusic({});
       setMessage(response.ok ? "Заставка обновлена" : "Изменения не сохранены. Проверьте доступ.");
     } catch { setMessage("Нет связи. Попробуйте сохранить ещё раз."); }
     finally { setBusy(false); }
@@ -52,7 +56,12 @@ export function DirectorSettings({deck,snapshot,safe,toggleSafe,headers}:Props) 
       </label>
       <label>Заголовок<textarea rows={1} value={title} maxLength={120} placeholder={deck.title} onChange={event=>{setTitle(event.target.value); setMessage("");}}/></label>
       <label>Подзаголовок<textarea rows={1} value={subtitle} maxLength={140} onChange={event=>{setSubtitle(event.target.value); setMessage("");}}/></label>
-      <button className="dc-btn" disabled={busy} onClick={save}>{busy?"Сохраняем…":"Сохранить текст"}</button>
+      <fieldset disabled={busy} style={{minWidth:0}}>
+        <CurtainMusicEditor curtain={{...deck.curtain,...music}} headers={headers} change={patch=>{
+          setMusic(prev=>({...prev,...patch})); setMessage("Сохраните заставку, чтобы применить изменения.");
+        }}/>
+      </fieldset>
+      <button className="dc-btn" disabled={busy} onClick={save}>{busy?"Сохраняем…":Object.keys(music).length ? "Сохранить заставку" : "Сохранить текст"}</button>
       {message && <p role="status">{message}</p>}
     </section>
     <section>
@@ -79,6 +88,7 @@ export function DirectorSettings({deck,snapshot,safe,toggleSafe,headers}:Props) 
       <h2>Ответы и вопросы</h2>
       <div className="dc-row"><a className="dc-btn" href={base + "/export/csv"} download><Download/>Скачать CSV</a>
         <a className="dc-btn" href={base + "/export/json"} download><Download/>Скачать JSON</a></div>
+      {deck.id && <ResetParticipation key={deck.id} deckId={deck.id} title={deck.title} headers={headers} className="dc-btn"/>}
     </section>
   </div>;
 }

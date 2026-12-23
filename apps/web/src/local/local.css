@@ -661,6 +661,9 @@ body:has(.le-dialog[open]) {overflow:hidden}
   font-size:13px; font-weight:500; padding:6px 12px; cursor:pointer; border-radius:10px;
   color:#302a42; border:1px solid #e3e0ee; background:white; box-shadow:none; white-space:nowrap;
 }
+/* Reserve the widest status so the focused title never resizes mid-word. */
+.le-save-btn > span {display:grid}
+.le-save-btn > span::before {content:"Сохранение…"; visibility:hidden; height:0}
 .le-studio-undo-group {
   display:inline-flex; align-items:center; border:1px solid #e3e0ee; background:white; border-radius:10px; overflow:hidden; min-height:38px;
 }

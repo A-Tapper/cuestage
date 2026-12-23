@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { checkPresentation, type BroadcastInfo, type PublicPresentationConfig } from "@annual/shared";
 import { QRCodeSVG } from "qrcode.react";
-import { BarChart3, Check, Copy, ExternalLink, Monitor, Play, Radio, Square } from "lucide-react";
+import { BarChart3, Check, Copy, ExternalLink, Play, Radio, SlidersHorizontal, Square } from "lucide-react";
+import { StageLauncher } from "./StageLauncher";
 import { needsLocalViewer } from "../interactive/audienceLink";
 import { EditorDialog } from "../local/EditorDialog";
 import { PresentationCheck } from "../local/PresentationCheck";
@@ -164,12 +165,6 @@ export function BroadcastModal({
                 <Square />
                 Остановить вещание
               </button>
-              <a className="le-button" href={info.stageUrl} target="_blank" rel="noreferrer">
-                <Monitor /> Открыть экран
-              </a>
-              <a className="le-button le-play" href={info.directorUrl} target="_blank" rel="noreferrer">
-                Открыть пульт <ExternalLink />
-              </a>
             </>
           )}
         </>
@@ -223,7 +218,17 @@ export function BroadcastModal({
             </>
           )}
           {live && (
-            <p>Пульт оставьте у себя. Зрителям покажите вкладку с экраном.</p>
+            <div className="le-air-links">
+              <a href={info.directorUrl} target="_blank" rel="noreferrer">
+                <SlidersHorizontal />
+                <span>
+                  <strong>Пульт ведущего</strong>
+                  <small>Слайды, заметки и опросы. Оставьте у себя.</small>
+                </span>
+                <ExternalLink size={17} />
+              </a>
+              <StageLauncher deckId={deckId} mode="card"/>
+            </div>
           )}
           {localViewer ? (
             <p className="le-hint">

@@ -21,7 +21,8 @@ const ordered = new XMLParser({
   attributeNamePrefix: "",
   trimValues: false,
   parseTagValue: false,
-  ignoreDeclaration: true
+  ignoreDeclaration: true,
+  ignorePiTags: true
 });
 
 // Keep drawing order, text fields, manual breaks and mixed runs in XML order.
@@ -36,7 +37,12 @@ function parse(text: string): Xml {
       value: items.map((e) => e["#text"] ?? "").join("")
     };
   }
-  return convert(ordered.parse(text)[0]);
+  // With trimValues disabled a UTF-8 BOM before the declaration can be a
+  // separate #text node. Preserve whitespace in slide text, not the prolog.
+  const nodes: Record<string, any>[] = ordered.parse(text.replace(/^\uFEFF/, ""));
+  const root = nodes.find(node => Object.keys(node).some(key => key !== ":@" && Array.isArray(node[key])));
+  if (!root) throw new Error("Не удалось прочитать PPTX: в XML отсутствует корневой элемент.");
+  return convert(root);
 }
 const child = (n: Xml | undefined, t: string) => n?.children.find((x) => x.tag === t);
 const all = (n: Xml | undefined, t: string) => n?.children.filter((x) => x.tag === t) ?? [];

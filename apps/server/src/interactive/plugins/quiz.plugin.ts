@@ -59,6 +59,11 @@ export class QuizPlugin implements ServerInteractivePlugin<QuizExportBundle> {
     }
   }
 
+  resetRounds(): void {
+    this.meta = {};
+    this.syncConfigs(this.configs);
+  }
+
   hydrate(): void {
     const saved = this.db.getKv<Record<string, StoredQuizMeta>>(this.kvKey(), {});
     for (const [quizId] of Object.entries(this.configs)) {

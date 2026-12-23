@@ -4,13 +4,19 @@ import { Clock, Keyboard, Maximize2, Minimize2, RefreshCw, Scan, X } from "lucid
 import { getSocket } from "../app/socketClient";
 import { ShowScreen } from "../interactive/ShowScreen";
 import { StageSound } from "../interactive/modules/sounds/StageSound";
+import { CurtainMusic } from "../interactive/modules/sounds/CurtainMusic";
 import { readPin, savePin, useRoom } from "../interactive/useRoom";
 import { StagePreflight } from "../preload/Preflight";
 import { usePresentationStore } from "../store/presentationStore";
 import { Logo } from "../team/Logo";
+import { usePresentationWindow } from "../components/StageLauncher";
 
 export function StageView() {
   const { deckId } = useParams<{ deckId?: string }>();
+  const clean = new URLSearchParams(location.search).get("display") === "zoom";
+  usePresentationWindow(deckId ?? "", clean);
+  const [panel, setPanel] = useState(false);
+  const hidden = clean && !panel;
   const [pin, setPin] = useState("");
   const {deck, snapshot, ready, phase, error, notice, retry} = useRoom({deckId, role:"stage", pin});
   const permitted = usePresentationStore(s => s.stageCanControl);
@@ -36,7 +42,7 @@ export function StageView() {
   }, [timer, ready]);
 
   useEffect(() => {
-    if (!ready) return;
+    if (!ready || clean) return;
     if (keys && !permitted) {
       setKeys(false);
       setAlert("Управление со сцены недоступно. Проверьте права или PIN.");
@@ -56,7 +62,7 @@ export function StageView() {
       window.removeEventListener("pointerdown", wake);
       window.clearTimeout(timeout);
     };
-  }, [keys, permitted, ready]);
+  }, [keys, permitted, ready, clean]);
 
   const toggleFullscreen = useCallback(async () => {
     try {
@@ -71,8 +77,10 @@ export function StageView() {
     const changed = () => setFullscreen(!!document.fullscreenElement);
     function onKey(e: KeyboardEvent) {
       if (!ready || e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
-      if (e.code === "KeyZ") setSafe(v => !v);
+      if (clean && e.code === "KeyH") setPanel(v => !v);
       else if (e.code === "KeyF") void toggleFullscreen();
+      else if (hidden) return;
+      else if (e.code === "KeyZ") setSafe(v => !v);
       else if (e.code === "KeyT") setTimer(v => !v);
       else if (keys && permitted && getSocket()?.connected) {
         if (e.code === "Space" && e.target instanceof HTMLButtonElement) return;
@@ -92,7 +100,7 @@ export function StageView() {
       document.removeEventListener("fullscreenchange", changed);
       window.removeEventListener("keydown", onKey);
     };
-  }, [keys, permitted, ready, toggleFullscreen, intro]);
+  }, [keys, permitted, ready, toggleFullscreen, intro, clean, hidden]);
 
   if (!deckId) return <Navigate to="/studio" replace />;
   if (!deck || !snapshot || phase === "denied" || phase === "waiting") {
@@ -108,23 +116,26 @@ export function StageView() {
   }
   const time = Math.abs(remaining);
   const message = !ready ? "Связь прервалась. Восстанавливаем показ…" : alert || notice?.message;
-  return <div ref={container} className="show-page" data-idle={idle && !message}>
+  return <div ref={container} className="show-page" data-idle={hidden || (idle && !message)}>
     <div className="show-window">
       <ShowScreen deck={deck} snapshot={snapshot} safe={safe}/>
     </div>
-    <StagePreflight key={deckId} deck={deck} index={snapshot.currentSlideIndex} ready={ready} live={!!snapshot.broadcastLive}/>
-    {message && <div className="show-alert" role="alert">{message}
+    <StagePreflight key={deckId} deck={deck} index={snapshot.currentSlideIndex} ready={ready} live={clean || !!snapshot.broadcastLive}/>
+    {!hidden && message && <div className="show-alert" role="alert">{message}
       {!ready ? <button onClick={retry}>Повторить</button> : alert && <button onClick={()=>setAlert("")} aria-label="Закрыть"><X size={16}/></button>}
     </div>}
-    {timer && <div className="show-timer" data-late={remaining < 0}>
+    {!hidden && timer && <div className="show-timer" data-late={remaining < 0}>
       {remaining < 0 ? "−" : ""}{String(Math.floor(time / 60)).padStart(2, "0")}:{String(time % 60).padStart(2, "0")}
     </div>}
-    <div className="show-toolbar" role="toolbar" aria-label="Экран показа"
+    <div className="show-toolbar" style={hidden ? {display:"none"} : undefined} role="toolbar" aria-label="Экран показа"
       onClick={e => {if (e.detail > 0) (e.target as HTMLElement).closest("button")?.blur();}}>
       <span data-live={ready && snapshot.broadcastLive}>{!ready ? "Нет связи" : snapshot.broadcastLive ? "В эфире" : "Репетиция"}</span>
+      {clean && <button onClick={()=>setPanel(false)}>Скрыть панель <kbd>H</kbd></button>}
       <button aria-pressed={safe} title="Зона Zoom (Z)" onClick={()=>setSafe(v=>!v)}><Scan/>Зона Zoom <kbd>Z</kbd></button>
       <button aria-pressed={timer} title="Таймер (T)" onClick={()=>setTimer(v=>!v)}><Clock/>Таймер <kbd>T</kbd></button>
       <StageSound key={deckId} connected={ready} live={!!snapshot.broadcastLive}/>
+      {deck.curtain.musicUrl && <CurtainMusic key={`music:${deckId}`} url={deck.curtain.musicUrl}
+        volume={deck.curtain.musicVolume ?? 35} active={ready && intro && !snapshot.blackout}/>}
       {(permitted || canUnlock) && <button disabled={!ready} aria-pressed={keys && permitted}
         title="Листать стрелками или пробелом" onClick={() => {
           if (!permitted && !keys) {

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useDirectorPreferences } from "../interactive/DirectorPreferences";
+import { StageLauncher } from "../components/StageLauncher";
 import { Link, Navigate, useParams, useSearchParams } from "react-router-dom";
 import { QRCodeSVG } from "qrcode.react";
 import { checkPresentation, getSlideMaxStep } from "@annual/shared";
@@ -216,7 +217,6 @@ export function DirectorView() {
     if (ready && socket?.connected) socket.emit("curtain:setOpen",{open:intro});
   };
   const resultsPath = "/results/" + encodeURIComponent(deckId);
-  const stagePath = "/stage/" + encodeURIComponent(deckId);
   const editPath = "/studio/" + encodeURIComponent(deckId);
   return <main className="dc" data-contrast={contrast} onClick={event=>{
     if (event.detail>0) (event.target as HTMLElement).closest("button")?.blur();
@@ -235,7 +235,7 @@ export function DirectorView() {
         <Users/>{snapshot.audienceCount}<span>Пригласить</span>{!urlLocal && <QrCode/>}
       </button>
       <Link className="dc-btn dc-report" aria-label="Результаты" title="Результаты" to={resultsPath} target="_blank" rel="noreferrer"><BarChart3/><span>Результаты</span></Link>
-      <a className="dc-btn" aria-label="Открыть экран" href={stagePath} target="_blank" rel="noreferrer" title="Открыть экран"><Monitor/><span>Открыть экран</span></a>
+      <StageLauncher deckId={deckId} mode="console"/>
       <button className={"dc-btn dc-air "+(live?"dc-stop":"dc-primary")} disabled={!ready || busy}
         onClick={()=>{setFailure(""); if (live) setModal("stop"); else void broadcast("start");}}>
         {live?<Square/>:<Radio/>}{busy?"Подождите…":live?"Остановить вещание":"Начать вещание"}
@@ -407,7 +407,7 @@ export function DirectorView() {
         </section>
         <section className="dc-pane" hidden={tab!=="qa"}><QaDirectorControls questions={interactive.qa}
           screen={!!interactive.qaScreenOpen} ticker={interactive.qaTickerEnabled !== false} products={deck.products}/></section>
-        <Soundboard key={deckId} active={tab==="sounds"} connected={ready} live={live} stagePath={stagePath}/>
+        <Soundboard key={deckId} active={tab==="sounds"} connected={ready} live={live} stagePath={`/stage/${encodeURIComponent(deckId)}`}/>
         <section className="dc-pane" hidden={tab!=="settings"}>
           <div className="dc-prefs"><button className="dc-btn" onClick={()=>setModal("shortcuts")}>Горячие клавиши</button>{toggle}</div>
           <DirectorSettings deck={deck} snapshot={snapshot} headers={headers} safe={safe} toggleSafe={()=>setSafe(!safe)}/>
