@@ -8,8 +8,8 @@ import { api, useTeam, type Session } from "./api";
 import type { useTeamSettings } from "./useTeamSettings";
 
 const timestamp = new Intl.DateTimeFormat("ru", {day:"numeric",month:"long",hour:"2-digit",minute:"2-digit",second:"2-digit"});
-const request = "Собери из моих материалов презентацию для команды по правилам CueStage. Если цель и аудитория понятны из материалов, сразу подготовь файл .cue.json. Уточняй только то, без чего нельзя сделать презентацию. Не добавляй неподтверждённых цифр и ничего не публикуй.";
-const checkRequest = "Вызови cuestage_get_style_packs и покажи доступные мне стили CueStage. Ничего не меняй.";
+const request = "Собери из моих материалов презентацию для команды по правилам CoreStudio. Если цель и аудитория понятны из материалов, сразу подготовь файл .cue.json. Уточняй только то, без чего нельзя сделать презентацию. Не добавляй неподтверждённых цифр и ничего не публикуй.";
+const checkRequest = "Вызови cuestage_get_style_packs и покажи доступные мне стили CoreStudio. Ничего не меняй.";
 
 function CopyBox({value,label}:{value:string;label:string}) {
   const [copied,setCopied] = useState("");
@@ -132,7 +132,7 @@ export function AgentSetup({s}:{s:ReturnType<typeof useTeamSettings>}) {
   return <div className="ts-agent">
     <div className="ts-hero">
       <div><h1>Подключить агента</h1>
-        <p>Для черновика на компьютере хватит навыка CueStage. Чтобы агент работал с проектами команды, подключите Studio через MCP.</p></div>
+        <p>Для черновика на компьютере хватит навыка CoreStudio. Чтобы агент работал с проектами команды, подключите Studio через MCP.</p></div>
       <img src={artworkUrl("illus/skill")} alt=""/>
     </div>
     <div className="ts-switch" role="group" aria-label="Режим работы">
@@ -144,7 +144,7 @@ export function AgentSetup({s}:{s:ReturnType<typeof useTeamSettings>}) {
       {!active ? "MCP · ключ не создан" : s.user?.mcpLastUsedAt ? "MCP · последний запрос " + timestamp.format(s.user.mcpLastUsedAt) : "MCP · ключ создан, запросов пока нет"}
     </div>}
     {!studio ? <div className="ts-steps">
-      <section><h2>Добавьте навык CueStage</h2>
+      <section><h2>Добавьте навык CoreStudio</h2>
         <p>Скачайте и распакуйте архив на компьютере с агентом. Для работы с локальным черновиком ключ не нужен.</p>
         <a className="ts-btn ts-primary" download href="/api/team/skill.zip"><Download size={17}/>Скачать навык</a>
         <details open><summary>Как установить навык</summary>
@@ -155,7 +155,7 @@ export function AgentSetup({s}:{s:ReturnType<typeof useTeamSettings>}) {
           <CopyBox value="python3 install.py --client claude" label="Скопировать для Claude Code"/>
           <p><strong>Другой клиент</strong></p>
           <p>В настройках навыков выберите импорт из папки. Укажите распакованную папку <code>cuestage</code> с файлом <code>SKILL.md</code>. Если клиент не поддерживает импорт, приложите этот файл к чату.</p>
-          <p>Откройте новый чат и попросите агента использовать навык CueStage.</p>
+          <p>Откройте новый чат и попросите агента использовать навык CoreStudio.</p>
         </details>
       </section>
       <section><h2>Передайте материалы</h2>
@@ -179,7 +179,7 @@ export function AgentSetup({s}:{s:ReturnType<typeof useTeamSettings>}) {
         <a className="ts-btn ts-primary" download href="/api/team/agent.zip"><Download size={17}/>Скачать Skill и MCP</a>
         <p>Распакуйте архив. Откройте терминал в папке с файлом <code>install.py</code>.</p>
         <details><summary>Другой клиент или ручная настройка</summary>
-          <p>Установите навык по инструкции на вкладке «На компьютере». Распакуйте MCP-сервер и создайте в клиенте сервер CueStage с транспортом <code>stdio</code>. Укажите полный путь к файлу <code>server.mjs</code>.</p>
+          <p>Установите навык по инструкции на вкладке «На компьютере». Распакуйте MCP-сервер и создайте в клиенте сервер CoreStudio с транспортом <code>stdio</code>. Укажите полный путь к файлу <code>server.mjs</code>.</p>
           <a className="ts-btn" download href="/api/team/mcp.zip"><Download size={17}/>Скачать MCP-сервер</a>
           <CopyBox value={config} label="Скопировать настройки"/>
           <p>Передайте личный ключ через переменную окружения процесса <code>CUESTAGE_TOKEN</code> из хранилища секретов. Пропустите шаг 3.</p>

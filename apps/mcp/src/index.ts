@@ -54,9 +54,9 @@ server.registerResource(
   "design-guide",
   "cuestage://design-guide",
   {
-    title: "CueStage AI Design Guide",
+    title: "CoreStudio AI Design Guide",
     description:
-      "Полное руководство по дизайну, правилам плотности слайдов, суфлёру и JSON-схемам 15 нативных шаблонов CueStage",
+      "Полное руководство по дизайну, правилам плотности слайдов, суфлёру и JSON-схемам 15 нативных шаблонов CoreStudio",
     mimeType: "text/markdown"
   },
   async (uri) => ({
@@ -74,7 +74,7 @@ server.registerResource(
   "themes",
   "cuestage://themes",
   {
-    title: "CueStage Mood Themes",
+    title: "CoreStudio Mood Themes",
     description: "Список 12 доступных тем настроения (MOOD_THEMES)",
     mimeType: "application/json"
   },
@@ -102,8 +102,8 @@ server.registerResource(
   "archetypes",
   "cuestage://archetypes",
   {
-    title: "CueStage Slide Archetypes",
-    description: "Справочник 18 шаблонов слайдов CueStage",
+    title: "CoreStudio Slide Archetypes",
+    description: "Справочник 18 шаблонов слайдов CoreStudio",
     mimeType: "application/json"
   },
   async (uri) => ({
@@ -122,11 +122,11 @@ server.registerResource(
 server.registerPrompt(
   "transform_presentation_to_cuestage",
   {
-    title: "Пересобрать презентацию в стиле CueStage",
+    title: "Пересобрать презентацию в стиле CoreStudio",
     description:
-      "Инструкция для модели прочитать презентацию и переделать её слайды в нативный стиль CueStage через MCP-инструменты",
+      "Инструкция для модели прочитать презентацию и переделать её слайды в нативный стиль CoreStudio через MCP-инструменты",
     argsSchema: {
-      deckId: z.string().optional().describe("ID презентации в CueStage (если уже загружена)"),
+      deckId: z.string().optional().describe("ID презентации в CoreStudio (если уже загружена)"),
       instructions: z.string().optional().describe("Дополнительные пожелания по тону и акцентам")
     }
   },
@@ -143,7 +143,7 @@ ${
   deckId
     ? `1. Вызови \`cuestage_get_deck\` для \`deckId="${deckId}"\` и изучи все разделы, слайды и заметки.\n`
     : "1. Вызови `cuestage_list_decks`, выбери нужную презентацию и прочитай её через `cuestage_get_deck`.\n"
-}2. Приведи слайды к стандарту CueStage: короткие заголовки, без стен текста, подходящие layout из [${CUESTAGE_NATIVE_LAYOUTS.join(", ")}], живые заметки суфлёра (\`speakerNotes\`).
+}2. Приведи слайды к стандарту CoreStudio: короткие заголовки, без стен текста, подходящие layout из [${CUESTAGE_NATIVE_LAYOUTS.join(", ")}], живые заметки суфлёра (\`speakerNotes\`).
 3. Сначала представь предлагаемые правки. После подтверждения автора обновляй существующие слайды через \`cuestage_update_slide\` или добавляй новые через \`cuestage_add_slides\`.${
             instructions ? `\n\nПожелания пользователя: ${instructions}` : ""
           }`
@@ -156,9 +156,9 @@ ${
 server.registerPrompt(
   "create_cuestage_presentation",
   {
-    title: "Создать новую презентацию CueStage с нуля",
+    title: "Создать новую презентацию CoreStudio с нуля",
     description:
-      "Пошаговая инструкция для создания новой презентации с разделами, слайдами и суфлёром через CueStage MCP",
+      "Пошаговая инструкция для создания новой презентации с разделами, слайдами и суфлёром через CoreStudio MCP",
     argsSchema: {
       topic: z.string().describe("Тема или бриф презентации"),
       audience: z.string().optional().describe("Целевая аудитория (например: топ-менеджмент, команда, клиенты)"),
@@ -183,7 +183,7 @@ server.registerPrompt(
 4. Только по команде автора отправь согласованную версию через cuestage_publish_local_project. Удали комментарии и несогласованные заметки. Запросы на доступ, начало и остановку показа выполняй отдельно по явному поручению.`
             : `${buildDesignGuideMarkdown()}
 
-## Задача: создать презентацию в CueStage
+## Задача: создать презентацию в CoreStudio
 - **Тема:** ${topic}
 - **Аудитория:** ${audience || "широкая бизнес-аудитория"}
 - **Целевой объём:** ${slidesCount || "6–10"} слайдов
@@ -203,8 +203,8 @@ server.registerPrompt(
 server.registerTool(
   "cuestage_health",
   {
-    title: "Проверка доступности CueStage",
-    description: "Проверяет подключение к серверу CueStage и возвращает статус активного эфира"
+    title: "Проверка доступности CoreStudio",
+    description: "Проверяет подключение к серверу CoreStudio и возвращает статус активного эфира"
   },
   async () => {
     try {
@@ -223,9 +223,9 @@ server.registerTool(
 server.registerTool(
   "cuestage_get_design_guide",
   {
-    title: "Получить гайд по дизайну CueStage",
+    title: "Получить гайд по дизайну CoreStudio",
     description:
-      "Возвращает правила стиля CueStage, список тем и JSON-схемы всех 15 нативных шаблонов слайдов"
+      "Возвращает правила стиля CoreStudio, список тем и JSON-схемы всех 15 нативных шаблонов слайдов"
   },
   async () => {
     try {
@@ -241,7 +241,7 @@ server.registerTool(
   "cuestage_list_decks",
   {
     title: "Список презентаций",
-    description: "Возвращает все презентации, доступные текущему логину в CueStage"
+    description: "Возвращает все презентации, доступные текущему логину в CoreStudio"
   },
   async () => {
     try {
@@ -334,7 +334,7 @@ server.registerTool(
   {
     title: "Добавить слайды",
     description:
-      "Добавляет один или несколько нативных слайдов CueStage в выбранный раздел (или в общие слайды). Перед вызовом изучите cuestage_get_design_guide.",
+      "Добавляет один или несколько нативных слайдов CoreStudio в выбранный раздел (или в общие слайды). Перед вызовом изучите cuestage_get_design_guide.",
     inputSchema: {
       deckId: z.string().min(2).describe("ID презентации"),
       productId: z.string().nullable().optional().describe("ID раздела (null или не задано — в общие слайды)"),
@@ -532,7 +532,7 @@ server.registerTool("cuestage_check_project", {
 server.registerTool(
   "cuestage_upload_media",
   {
-    title: "Загрузить медиафайл в CueStage",
+    title: "Загрузить медиафайл в CoreStudio",
     description: "Загружает PNG, JPEG, WebP, GIF или короткое MP4/WebM видео (до 20 МБ) и возвращает локальный URL вида /uploads/...",
     inputSchema: {
       filename: z.string().min(1).describe("Имя файла, например chart.png"),
@@ -596,7 +596,7 @@ if (clientConfig.token) {
     "style-packs",
     "cuestage://design-packs",
     {
-      title: "Каталог оформления CueStage",
+      title: "Каталог оформления CoreStudio",
       description: "Доступные пакеты, версии, макеты и пресеты рабочего пространства",
       mimeType: "application/json"
     },
@@ -641,7 +641,7 @@ if (clientConfig.token) {
   });
 
   server.registerTool("cuestage_sync_offline_kit", {
-    title: "Скачать комплект CueStage Local",
+    title: "Скачать комплект CoreStudio Local",
     description: "Загружает редактор и актуальный каталог в отдельную временную папку на компьютере агента. Возвращает путь к ZIP и SHA-256. Не распаковывает и не запускает файлы."
   }, async () => {
     try {
@@ -650,7 +650,7 @@ if (clientConfig.token) {
         redirect: "error", signal: AbortSignal.timeout(30000)
       });
       if (!response.ok || !response.headers.get("content-type")?.startsWith("application/zip")) {
-        throw new Error("Не удалось загрузить комплект CueStage Local, HTTP " + response.status);
+        throw new Error("Не удалось загрузить комплект CoreStudio Local, HTTP " + response.status);
       }
       const bytes = Buffer.from(await response.arrayBuffer());
       if (bytes.length < 4 || bytes.readUInt32LE(0) !== 0x04034b50) throw new Error("Повреждённый архив");

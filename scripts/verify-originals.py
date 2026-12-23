@@ -14,7 +14,7 @@ from urllib.parse import urlparse
 from playwright.sync_api import sync_playwright, Error
 
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("url", help="Local CueStage Vite URL")
+parser.add_argument("url", help="Local CoreStudio Vite URL")
 parser.add_argument("destination", type=Path)
 parser.add_argument("--sample", action="store_true", help="Expect only public schematic previews")
 parser.add_argument("--print-formats", action="store_true", help="Also export PDF and exact PPTX. Requires pdfinfo.")

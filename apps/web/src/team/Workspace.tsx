@@ -70,7 +70,7 @@ export default function Workspace() {
 
   useEffect(() => {
     let active = true;
-    document.title = "Мои презентации · CueStage";
+    document.title = "Мои презентации · CoreStudio";
     const draftsRequest = listDrafts(login).then(items => {
       if (active) { setDrafts(items); setLocalError(false); }
     }).catch(() => { if (active) setLocalError(true); });
@@ -249,7 +249,7 @@ export default function Workspace() {
     <main>
       <div className="ws-title">
         <h1>Презентации</h1>
-        <Link to="/demo"><CirclePlay size={19} />Гид по CueStage</Link>
+        <Link to="/demo"><CirclePlay size={19} />Гид по CoreStudio</Link>
       </div>
       {unavailable && <div role="status" className="ws-unavailable">
         Выбранный стиль больше недоступен. Начните с другого примера или с пустого слайда.
@@ -271,7 +271,7 @@ export default function Workspace() {
           disabled={busy}
           onClick={() => fileRef.current?.click()}
         >
-          <span><strong>Открыть пакет</strong>Файл из CueStage</span>
+          <span><strong>Открыть пакет</strong>Файл из CoreStudio</span>
           <Upload />
         </button>
         <Link to="/agent"><span><strong>Подключить агента</strong>Codex или Claude Code</span><Bot /></Link>

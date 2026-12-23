@@ -28,15 +28,15 @@ const link = path.join(state, "Open CueStage.html");
 const href = session.bootstrapAvailable ? url + "/#bootstrap=" + token : url;
 await writeFile(
   link,
-  '<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="referrer" content="no-referrer"><title>CueStage</title><a href="' +
+  '<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="referrer" content="no-referrer"><title>CoreStudio</title><a href="' +
     href +
-    '">Открыть CueStage</a><script>location.replace(' +
+    '">Открыть CoreStudio</a><script>location.replace(' +
     JSON.stringify(href) +
     ")</script></html>",
   { mode: 0o600 },
 );
 await chmod(link, 0o600);
-console.log("CueStage", url, "\nВход с этого компьютера", link);
+console.log("CoreStudio", url, "\nВход с этого компьютера", link);
 for (const signal of ["SIGTERM", "SIGINT"])
   process.once(signal, async () => {
     await server.close();

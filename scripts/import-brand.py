@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Restore the internal CueStage assets from the two local handoff directories.
+"""Restore the internal CoreStudio assets from the two local handoff directories.
 
 python3 scripts/import-brand.py ai-for-managers/design-system \
     t-mobile-disrupt/template/design-system [--output apps/web/public/brand]
@@ -65,7 +65,7 @@ def collect(course: Path, bets: Path) -> dict[str, bytes]:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Импорт локальных ресурсов CueStage")
+    parser = argparse.ArgumentParser(description="Импорт локальных ресурсов CoreStudio")
     parser.add_argument("course", type=Path, help="ai-for-managers/design-system")
     parser.add_argument("bets", type=Path, help="t-mobile-disrupt/template/design-system")
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT,

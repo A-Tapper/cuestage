@@ -1,4 +1,4 @@
-# CueStage UI system
+# CoreStudio UI system
 
 One set of rules for every screen: Home, Studio, the presenter console, the stage, the audience page, team settings.
 The values live in `apps/web/src/index.css` as `--ui-*` custom properties. A screen never invents its own size, radius or border colour: it uses a token.

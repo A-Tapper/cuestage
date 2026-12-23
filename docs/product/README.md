@@ -1,4 +1,4 @@
-# CueStage для продакт-менеджера
+# CoreStudio для продакт-менеджера
 
 [Как запустить демо](LOCAL-DEMO.md) · [План работ](CueStage-plan.md) · [CJM, JTBD и карта решений](CueStage-journeys.md) · [Сравнение дизайнов](template-pilot/README.md) · [Первоначальный обзор](CueStage-review.md)
 

@@ -289,7 +289,7 @@ export default function TeamSettings() {
     const id = window.setTimeout(() => setNotice(""),4500);
     return () => window.clearTimeout(id);
   },[s.notice]);
-  useEffect(() => { document.title = (admin ? "Управление" : "Подключить агента") + " · CueStage"; },[admin]);
+  useEffect(() => { document.title = (admin ? "Управление" : "Подключить агента") + " · CoreStudio"; },[admin]);
   return <div className="ts-page">
     <TeamHeader/>
     <main>

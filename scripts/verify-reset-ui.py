@@ -15,7 +15,7 @@ def check_window(director):
         launch.click()
     stage = popup.value
     stage.locator('.show-frame').wait_for(timeout=10000)
-    expect(stage).to_have_title('CueStage — Демонстрация')
+    expect(stage).to_have_title('CoreStudio — Демонстрация')
     expect(indicator).to_have_attribute('data-open', 'true')
     stage.mouse.move(150, 100)
     stage.keyboard.press('t')

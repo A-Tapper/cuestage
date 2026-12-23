@@ -73,8 +73,8 @@ function SignIn({session, invite, bootstrap, onUser}: WelcomeProps) {
   const [visible, setVisible] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
-  const title = invite ? "Вас пригласили" : creating ? "Первый запуск" : "Вход в CueStage";
-  useEffect(() => { document.title = title.includes("CueStage") ? title : title + " · CueStage"; }, [title]);
+  const title = invite ? "Вас пригласили" : creating ? "Первый запуск" : "Вход в CoreStudio";
+  useEffect(() => { document.title = title.includes("CoreStudio") ? title : title + " · CoreStudio"; }, [title]);
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -253,7 +253,7 @@ function Lesson({session, onUser, replay, onFinish, user}: WelcomeProps & {user:
     : "—";
 
   useEffect(() => {
-    document.title = "Гид по CueStage";
+    document.title = "Гид по CoreStudio";
     heading.current?.focus({preventScroll:true});
     window.scrollTo(0,0);
   }, [step]);
@@ -701,7 +701,7 @@ function Lesson({session, onUser, replay, onFinish, user}: WelcomeProps & {user:
 
           {liveTab === "rating" && (
             <div className="cw-rating-lab">
-              <h2>Насколько удобно начинать работу в CueStage?</h2>
+              <h2>Насколько удобно начинать работу в CoreStudio?</h2>
               <div className="cw-rating-buttons">
                 {[1, 2, 3, 4, 5].map((n) => (
                   <button

@@ -1,4 +1,4 @@
-// Original vector artwork for a standalone CueStage build. No inputs or asset dependencies.
+// Original vector artwork for a standalone CoreStudio build. No inputs or asset dependencies.
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -116,7 +116,7 @@ const art = {
 };
 const logo = (dark = false) => svg(group("translate(5 4) scale(.8)",box(0,0,54,44,9,"sky")+box(6,6,54,44,9,"purple")+
   box(12,12,54,44,9,"ink")+path("M32 21L51 34L32 47Z","foam"))+
-  '<text x="68" y="41" font-family="Arial,sans-serif" font-size="39" letter-spacing="-2" font-weight="700" fill="'+(dark ? "#fff" : "#231863")+'">CueStage</text>',249,56);
+  '<text x="68" y="41" font-family="Arial,sans-serif" font-size="39" letter-spacing="-2" font-weight="700" fill="'+(dark ? "#fff" : "#231863")+'">CoreStudio</text>',270,56);
 const files = Object.fromEntries(Object.entries(art).map(([name,body])=>[name,svg(body)]));
 files["logo-yellow"]=logo();
 files["logo-violet"]=logo(true);

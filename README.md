@@ -1,8 +1,8 @@
-# CueStage
+# CoreStudio
 
-**CueStage** — платформа для создания живых онлайн-презентаций, совместной подготовки слайдов командой и режиссируемого показа в Zoom/эфире с интерактивом для зрителей.
+**CoreStudio** — платформа для создания живых онлайн-презентаций, совместной подготовки слайдов командой и режиссируемого показа в Zoom/эфире с интерактивом для зрителей.
 
-> CueStage — collaborative live presentation studio, stage director console & real-time audience interaction platform (foundation for multi-team SaaS workspaces).
+> CoreStudio — collaborative live presentation studio, stage director console & real-time audience interaction platform (foundation for multi-team SaaS workspaces).
 
 ## Локальное демо для команды
 
@@ -54,7 +54,7 @@ npm run dev
 `npm run dev` и `npm start` читают `.env` из корня репозитория. Переменные, уже заданные в терминале, важнее. Относительные пути в `.env` считаются от корня репозитория.
 
 После запуска откройте:
-- `http://localhost:5173/` — центр управления CueStage
+- `http://localhost:5173/` — центр управления CoreStudio
 - `http://localhost:5173/studio` — конструктор и библиотека презентаций
 - `http://localhost:5173/stage` — экран трансляции
 - `http://localhost:5173/director` — пульт режиссёра (PIN по умолчанию задаётся в `DIRECTOR_PIN`)
@@ -116,7 +116,7 @@ node scripts/stress-test.mjs --team --heavy --timeout=90000
 # Лимиты на распаковку архивов PPTX, шрифтов и .cuestage.zip
 node scripts/verify-archive-limits.mjs
 
-# Тест CueStage MCP-сервера
+# Тест CoreStudio MCP-сервера
 node scripts/verify-mcp.mjs
 ```
 
@@ -131,14 +131,14 @@ cuestage/
 ├── packages/shared/       # Общие TypeScript-типы, темы, архетипы слайдов, AI Design Guide, Socket.IO-протокол
 ├── apps/server/           # Fastify + Socket.IO + node:sqlite + PPTX/PDF импорт + AI-клиент
 ├── apps/web/              # React + Vite + Tailwind CSS UI (Studio, Stage, Director, Join)
-├── apps/mcp/              # CueStage MCP-сервер (stdio) для подключения внешних ИИ-моделей и агентов
+├── apps/mcp/              # CoreStudio MCP-сервер (stdio) для подключения внешних ИИ-моделей и агентов
 ├── scripts/               # Скрипты проверки, стресс-теста и деплоя
 └── .github/workflows/     # GitHub Actions CI
 ```
 
 ## Подключение через MCP
 
-Внешние ИИ-агенты (Cursor, Claude Desktop, Codex CLI, Antigravity) могут подключаться к проектам CueStage через MCP-сервер [`apps/mcp`](apps/mcp/README.md) (`cuestage://design-guide`, инструменты чтения/создания/редактирования слайдов, настройки доступа и вывода в эфир).
+Внешние ИИ-агенты (Cursor, Claude Desktop, Codex CLI, Antigravity) могут подключаться к проектам CoreStudio через MCP-сервер [`apps/mcp`](apps/mcp/README.md) (`cuestage://design-guide`, инструменты чтения/создания/редактирования слайдов, настройки доступа и вывода в эфир).
 
 ## Лицензия
 

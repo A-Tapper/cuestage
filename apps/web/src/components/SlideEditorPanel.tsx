@@ -3829,7 +3829,7 @@ export function SlideEditorPanel({
                         </label>
                         <p className="ep-hint mt-1">
                           Исходный вид сохранён у {elements.filter(el=>el.pptxLayer).length} из {elements.length} элементов.
-                          После правки текста или стиля элемент рисует CueStage.
+                          После правки текста или стиля элемент рисует CoreStudio.
                         </p>
                       </div>
                     )}

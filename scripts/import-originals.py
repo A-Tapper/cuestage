@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compile trusted local handoffs into private, offline CueStage masters.
+"""Compile trusted local handoffs into private, offline CoreStudio masters.
 
 Requires playwright (Python) and Chrome or Playwright Chromium. The source
 decks are evaluated in an ephemeral, network-isolated browser. Only plain

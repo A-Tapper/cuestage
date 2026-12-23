@@ -134,7 +134,7 @@ export function StudioDashboard(props: Props) {
     });
 
   useEffect(() => {
-    document.title = "Studio · CueStage";
+    document.title = "Studio · CoreStudio";
     const close = (event: Event) => {
       if (!(event.target as Element)?.closest(".sd-actions")) setActions(null);
     };

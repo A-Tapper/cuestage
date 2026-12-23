@@ -136,7 +136,7 @@ def test(directory):
         verify(pack, [dict(slide, templateValues=signed)])
         del signed["series2"]
         verify(pack, [dict(slide, templateValues=signed)], "series2")
-    print("CueStage offline skill OK · 138 layouts · 2 client homes · rehearsal and validation")
+    print("CoreStudio offline skill OK · 138 layouts · 2 client homes · rehearsal and validation")
 
 
 if __name__ == "__main__":

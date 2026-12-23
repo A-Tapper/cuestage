@@ -820,7 +820,7 @@ export function DeckStudioView() {
         <form onSubmit={submitLogin} className="aurora-card p-7 w-full max-w-md space-y-4">
           <div className="flex items-center gap-2.5 text-amber-300">
             <UserCheck className="w-5 h-5" />
-            <h1 className="text-lg font-bold text-white">Вход в CueStage Studio</h1>
+            <h1 className="text-lg font-bold text-white">Вход в CoreStudio</h1>
           </div>
           <p className="text-xs text-slate-300 leading-relaxed">
             Введите ваш логин (без пароля). Вы сможете создавать новые презентации, импортировать PowerPoint и совместно редактировать проекты, к которым вам выдали доступ коллеги.
@@ -1489,7 +1489,7 @@ export function DeckStudioView() {
                   >
                     <HelpCircle className="w-4 h-4" />
                     <span>
-                      <strong>Гид по CueStage</strong>
+                      <strong>Гид по CoreStudio</strong>
                       <small>Интерактивный обзор с живыми примерами</small>
                     </span>
                   </button>

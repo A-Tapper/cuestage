@@ -173,7 +173,7 @@ try {
     }
     $zip.Dispose()
     [IO.File]::Copy($result,$Destination)
-    Write-Output "Ready for CueStage: $Destination"
+    Write-Output "Ready for CoreStudio: $Destination"
 } finally {
     if ($zip) { $zip.Dispose() }
     if ($presentation) { $presentation.Saved = -1; $presentation.Close() }

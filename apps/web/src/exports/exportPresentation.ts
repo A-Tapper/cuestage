@@ -41,7 +41,7 @@ export async function exportPresentation(
   if (pptx) {
     pptx.layout = "LAYOUT_WIDE";
     pptx.title = deck.title;
-    pptx.author = "CueStage";
+    pptx.author = "CoreStudio";
   }
 
   const host = document.createElement("div");

@@ -137,7 +137,7 @@ export function PptxCanvasReview({
             {render?.source ?? "Копия"} ·{" "}
             {count
               ? "Раздельных слоёв — " + count
-              : "Только снимок слайда. После правки весь слайд отрисует CueStage."}
+              : "Только снимок слайда. После правки весь слайд отрисует CoreStudio."}
             {live && " Для воспроизведения медиа используются отдельные объекты."}
             {render?.referenceUrl && !live && (
               <label className="block mt-1 cursor-pointer">

@@ -91,14 +91,14 @@ export function TeamGate() {
         <button onClick={() => void refresh()}>Повторить</button>
       </main>
     );
-  if (!session) return <main className="cue-gate" role="status">Открываем CueStage…</main>;
+  if (!session) return <main className="cue-gate" role="status">Открываем CoreStudio…</main>;
   const { teamMode, user } = session;
   const replay = location.pathname === "/demo" && !!user?.onboarding.complete;
   const welcome = teamMode && (!user?.onboarding.complete || replay || !!invite);
   const denied = location.pathname === "/admin" && user?.role !== "admin";
   return (
     <TeamContext.Provider value={{ user, teamMode, catalog, refresh, reloadCatalog, logout }}>
-      <Suspense fallback={<main className="cue-gate" role="status">Открываем CueStage…</main>}>
+      <Suspense fallback={<main className="cue-gate" role="status">Открываем CoreStudio…</main>}>
         {welcome ? (
           <Welcome
             key={location.key}

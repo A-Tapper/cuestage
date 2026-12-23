@@ -314,7 +314,7 @@ export function AiAssistModal({
                       {p.name}
                     </option>
                   ))}
-                  <option value="classic">Классический CueStage</option>
+                  <option value="classic">Классический CoreStudio</option>
                 </select>
               </label>
             </div>

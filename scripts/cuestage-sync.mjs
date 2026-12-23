@@ -15,7 +15,7 @@ const login = (process.env.CUESTAGE_LOGIN || "").trim();
 function usage() {
   console.error(
     [
-      "CueStage Sync CLI",
+      "CoreStudio Sync CLI",
       "Переменные окружения: CUESTAGE_URL, CUESTAGE_TOKEN (или CUESTAGE_LOGIN для локального режима)",
       "Команды:",
       "  node sync.mjs pull <deckId> [out.cuestage.zip]",

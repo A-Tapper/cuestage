@@ -1,7 +1,7 @@
 {
   "name": "cuestage",
   "version": "1.0.0",
-  "description": "CueStage — Collaborative live presentation studio, stage director console & real-time audience interaction platform",
+  "description": "CoreStudio — Collaborative live presentation studio, stage director console & real-time audience interaction platform",
   "license": "MIT",
   "private": true,
   "workspaces": [

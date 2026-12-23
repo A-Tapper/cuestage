@@ -86,7 +86,7 @@ function Poster({ story, design }: { story: Story; design: DesignId }) {
           style={{ objectFit: imageUrl ? imageFit ?? "contain" : juicy ? "contain" : "cover" }} />
       </div>
     </div>
-    {!juicy && <img className="ho-logo ho-up" src={artworkUrl("logo-violet")} alt={sampleArt ? "CueStage" : "Т-Мобайл"} />}
+    {!juicy && <img className="ho-logo ho-up" src={artworkUrl("logo-violet")} alt={sampleArt ? "CoreStudio" : "Т-Мобайл"} />}
     <div className="ho-cover-copy" ref={copy}>
       <Heading text={brand ? headline : posterHeading(headline)} lead={lead} badge={juicy ? badge : undefined} large={titleSize} />
     </div>
@@ -117,7 +117,7 @@ function Title({ story, design, statement }: CoverProps) {
   return <div className={statement ? "ho-statement" : "ho-cover"}>
     {hasArt && <Art artwork={coverArtwork(headline, design)} imageUrl={imageUrl} imageFit={imageFit} />}
     {!statement && (brand || single) &&
-      <img className="ho-logo ho-up" src={artworkUrl("logo-yellow")} alt={sampleArt ? "CueStage" : "Т-Мобайл"} />}
+      <img className="ho-logo ho-up" src={artworkUrl("logo-yellow")} alt={sampleArt ? "CoreStudio" : "Т-Мобайл"} />}
     <div className="ho-cover-copy" ref={copy}>
       <Heading text={headline} badge={single ? undefined : badge} lead={lead} large={titleSize} />
     </div>

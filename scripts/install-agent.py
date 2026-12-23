@@ -1,4 +1,4 @@
-"""Install a local CueStage skill and a private stdio server for one client."""
+"""Install a local CoreStudio skill and a private stdio server for one client."""
 import argparse
 import getpass
 import json
@@ -42,7 +42,7 @@ def new_key(key):
             except (getpass.GetPassWarning, EOFError):
                 stop("Используйте интерактивный терминал или переменную CUESTAGE_TOKEN.")
     if not re.fullmatch(r"[A-Za-z0-9_-]{43}", key.strip()):
-        stop("Неверный формат ключа CueStage.")
+        stop("Неверный формат ключа CoreStudio.")
     return key.strip()
 
 
@@ -74,7 +74,7 @@ def same_skill(path, source):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="CueStage для личного агента")
+    parser = argparse.ArgumentParser(description="CoreStudio для личного агента")
     parser.add_argument("--client", choices=["codex", "claude"], required=True)
     actions = parser.add_mutually_exclusive_group(required=True)
     actions.add_argument("--url", help="Адрес Studio при установке")
@@ -90,7 +90,7 @@ def main():
     if not cli:
         stop("Установите команду " + args.client + " или используйте ручную настройку в Studio.")
     if not node or int(subprocess.check_output([node, "-p", "process.versions.node.split('.')[0]"])) < 22:
-        stop("Для CueStage нужен Node.js 22 или новее.")
+        stop("Для CoreStudio нужен Node.js 22 или новее.")
     home = Path.home()
     private = home / ".cuestage"
     folder = private / args.client
@@ -111,7 +111,7 @@ def main():
     if not args.url:
         if (not registered or launcher not in found.stdout or not (skill / "SKILL.md").is_file()
                 or not (folder / "profile.json").is_file() or (folder / "profile.json").is_symlink()):
-            stop("В выбранном клиенте нет этой установки CueStage. Проверьте профиль и имя сервера.")
+            stop("В выбранном клиенте нет этой установки CoreStudio. Проверьте профиль и имя сервера.")
         if args.check:
             verify(node, folder)
             return
@@ -159,7 +159,7 @@ def main():
                     shutil.rmtree(skill)
                 shutil.rmtree(folder)
                 raise
-    print("Готово. Перезапустите клиент и попросите агента получить список оформлений CueStage.")
+    print("Готово. Перезапустите клиент и попросите агента получить список оформлений CoreStudio.")
 
 
 if __name__ == "__main__":
