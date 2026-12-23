@@ -1,6 +1,6 @@
 import { CanvasCells, CanvasProperties, applyCanvasStyle } from "./CanvasProperties";
 import { patchCanvasText } from "../slides/layouts/CanvasText";
-import { useId, useState } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { hasAppearanceOverride, slidePicture, stageAppearance } from "../design-system/stageAppearance";
 import { TransitionEditor } from "./TransitionEditor";
 import { TextFormatEditor } from "./TextFormatEditor";
@@ -32,7 +32,7 @@ import {
   type Slide,
   type ThemeId
 } from "@annual/shared";
-import { AlertTriangle, Copy, Eye, EyeOff, ImagePlus, Maximize2, Plus, Trash2 } from "lucide-react";
+import { AlertTriangle, Copy, Eye, EyeOff, Maximize2, Plus, Trash2 } from "lucide-react";
 import { ImageUploader } from "./ImageUploader";
 import "./editor-panel.css";
 
@@ -120,27 +120,25 @@ function ScreenElementToggle({
   toggleKey,
   label,
   active,
-  accent = false,
   onClick
 }: {
   toggleKey: string;
   label: string;
   active: boolean;
-  accent?: boolean;
   onClick: () => void;
 }) {
   return (
-    <button
-      type="button"
-      data-toggle-key={toggleKey}
-      aria-pressed={active}
-      onClick={onClick}
-      className="ep-btn ep-chip"
-    >
-      {accent ? <Maximize2 size={14} aria-hidden /> : active ? <Eye size={14} aria-hidden /> : <EyeOff size={14} aria-hidden />}
+    <label className="ep-check">
+      <input type="checkbox" data-toggle-key={toggleKey} checked={active} onChange={onClick} />
       <span>{label}</span>
-    </button>
+    </label>
   );
+}
+
+/** Open from the start when it holds something, then only the user opens or closes it. */
+function FilledDetails({filled, title, children}: {filled: boolean; title: string; children: ReactNode}) {
+  const [open] = useState(filled);
+  return <details className="ep-more" open={open}><summary>{title}</summary>{children}</details>;
 }
 
 function Theses({values, change}: {values: string[]; change: (values: string[]) => void}) {
@@ -191,7 +189,6 @@ export function SlideEditorPanel({
   onChangePoll,
   onChangeQuiz
 }: SlideEditorPanelProps) {
-  const [openBentoMedia, setOpenBentoMedia] = useState<Record<number, boolean>>({});
   const [activeTab, setActiveTab] = useState<"content" | "appearance" | "notes">("content");
   const linked = slide.layout === "interactive" && slide.data.interactiveType !== "quiz-results" &&
     allSlides.some(other => other.layout === "interactive" && other.id !== slide.id &&
@@ -223,7 +220,7 @@ export function SlideEditorPanel({
   return (
     <div className="cs-properties aurora-card p-5 space-y-4">
       {linked && <div className="cs-tip">Этот вопрос используется на нескольких слайдах. Изменения затронут их все.
-        <button className="cs-action" onClick={onSeparate}>Сделать независимым</button></div>}
+        <button type="button" className="ep-btn ep-chip" onClick={onSeparate}>Сделать независимым</button></div>}
       {warnings.map((w, i) => (
         <div key={i} className="ep-warn">
           <AlertTriangle size={16} aria-hidden />
@@ -231,11 +228,11 @@ export function SlideEditorPanel({
         </div>
       ))}
 
-      <div className="ep-head">
+      <div className="ep-stack">
         <h2 className="ep-panel-title">
           {PLAIN_TITLES[slide.layout] ?? SLIDE_ARCHETYPES.find(a=>a.layout===slide.layout && (slide.layout!=="interactive" || slide.data.interactiveType===a.kind))?.label ?? "Содержимое слайда"}
         </h2>
-        <div className="le-editor-tabs" role="tablist" aria-label="Разделы редактора слайда">
+        <div className="le-editor-tabs ep-tabs" role="tablist" aria-label="Разделы редактора слайда">
           <button
             type="button"
             role="tab"
@@ -294,45 +291,9 @@ export function SlideEditorPanel({
             </select>
           </label>
 
-          {picture ? null : handoff ? (
-            <p className="ep-hint">
-              Картинку можно добавить к текущей теме. Чтобы настроить акцентный цвет, выберите классическую тему.
-            </p>
-          ) : <label className="ep-label">
-            Эффект фона
-            <select
-              title="Фон слайда"
-              value={slide.bgStyle || ""}
-              onChange={(e) => {
-                const val = e.target.value as BgStyle | "";
-                onChangeSlide((s) => ({ ...s, bgStyle: val || undefined }));
-              }}
-              className="ep-input"
-            >
-              <option value="">{slide.layout === "interactive" ? "Авто" : "Как у раздела"}</option>
-              {BG_STYLE_OPTIONS.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.label}
-                </option>
-              ))}
-            </select>
-          </label>}
-
-          <TransitionEditor scope="slide" value={slide.transitionMs} inherited={deckTransition}
-            change={transitionMs => onChangeSlide(s => ({ ...s, transitionMs }))}/>
-          {!original && slide.layout !== "interactive" && <TextFormatEditor label="Шрифт заголовка"
-            fields={{title:"Заголовок"}} styles={slide.titleStyle && {title:slide.titleStyle}}
-            change={styles => onChangeSlide(s => ({...s, titleStyle:styles?.title}))}/>}
-          {slide.layout === "interactive" ? (
-            <ActivityStyleEditor key={slide.id} slide={slide} color={appearance.swatch} ink={appearance.theme.text} allSlides={allSlides}
-              polls={polls} quizzes={quizzes} authHeaders={authHeaders} change={onChangeSlide} copy={onCopyStyle} />
-          ) : (
-            <BackgroundImageEditor slide={slide} authHeaders={authHeaders}
-              onChange={backgroundImage => onChangeSlide(s => ({ ...s, backgroundImage }))} />
-          )}
-          {!handoff && <div className="ep-group">
+          {!handoff && <div className="ep-field">
             <div className="ep-head">
-              <h3 className="ep-title">Акцентный цвет</h3>
+              <span className="ep-label">Акцентный цвет</span>
               {slide.accentOverride && (
                 <button
                   type="button"
@@ -343,7 +304,7 @@ export function SlideEditorPanel({
                 </button>
               )}
             </div>
-            <div className="ep-wrap ep-checks">
+            <div className="ep-wrap">
               {QUICK_ACCENT_COLORS.slice(0, 8).map((hex) => (
                 <button
                   key={hex}
@@ -368,6 +329,42 @@ export function SlideEditorPanel({
               />
             </div>
           </div>}
+          {picture ? null : handoff ? (
+            <p className="ep-hint">
+              Картинку можно добавить к текущей теме. Чтобы настроить акцентный цвет, выберите классическую тему.
+            </p>
+          ) : <label className="ep-label">
+            Эффект фона
+            <select
+              title="Фон слайда"
+              value={slide.bgStyle || ""}
+              onChange={(e) => {
+                const val = e.target.value as BgStyle | "";
+                onChangeSlide((s) => ({ ...s, bgStyle: val || undefined }));
+              }}
+              className="ep-input"
+            >
+              <option value="">{slide.layout === "interactive" ? "Авто" : "Как у раздела"}</option>
+              {BG_STYLE_OPTIONS.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.label}
+                </option>
+              ))}
+            </select>
+          </label>}
+
+          {slide.layout === "interactive" ? (
+            <ActivityStyleEditor key={slide.id} slide={slide} color={appearance.swatch} ink={appearance.theme.text} allSlides={allSlides}
+              polls={polls} quizzes={quizzes} authHeaders={authHeaders} change={onChangeSlide} copy={onCopyStyle} />
+          ) : (
+            <BackgroundImageEditor slide={slide} authHeaders={authHeaders}
+              onChange={backgroundImage => onChangeSlide(s => ({ ...s, backgroundImage }))} />
+          )}
+          {!original && slide.layout !== "interactive" && <TextFormatEditor label="Шрифт заголовка"
+            fields={{title:"Заголовок"}} styles={slide.titleStyle && {title:slide.titleStyle}}
+            change={styles => onChangeSlide(s => ({...s, titleStyle:styles?.title}))}/>}
+          <TransitionEditor scope="slide" value={slide.transitionMs} inherited={deckTransition}
+            change={transitionMs => onChangeSlide(s => ({ ...s, transitionMs }))}/>
           <p className="ep-hint">
             Настройки действуют только на этот слайд. Стиль всей презентации меняется кнопкой «Стиль» вверху.
           </p>
@@ -478,76 +475,11 @@ export function SlideEditorPanel({
                 />
               </div>
               <section className="ep-group">
-                <div className="ep-head">
-                  <h3 className="ep-title">Блоки <span className="ep-count">{slide.data.items.length} из 8</span></h3>
-                  {slide.data.items.length < 8 && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onChangeSlide((s) =>
-                          s.layout === "bento"
-                            ? {
-                                ...s,
-                                data: {
-                                  ...s.data,
-                                  items: [
-                                    ...s.data.items,
-                                    { tag: `0${s.data.items.length + 1}`, title: "Новая карточка", value: "100%", detail: "Описание" }
-                                  ]
-                                }
-                              }
-                            : s
-                        )
-                      }
-                      className="ep-btn ep-add"
-                    >
-                      <Plus size={14} aria-hidden /> Добавить блок
-                    </button>
-                  )}
-                </div>
-                {slide.data.items.map((item, idx) => {
-                  const mediaOpen = Boolean(item.imageUrl) || Boolean(openBentoMedia[idx]);
-                  return (
+                <h3 className="ep-title">Блоки <span className="ep-count">{slide.data.items.length} из 8</span></h3>
+                {slide.data.items.map((item, idx) => (
                   <div key={idx} className="ep-card">
-                    <div className="cs-card-head">
+                    <div className="ep-card-head">
                       <strong>Блок {idx + 1}</strong>
-                      <textarea rows={1}
-                        value={item.tag || ""}
-                        aria-label={`Метка блока ${idx + 1}`}
-                        placeholder="Метка"
-                        onChange={(e) =>
-                          onChangeSlide((s) => {
-                            if (s.layout !== "bento") return s;
-                            const items = [...s.data.items];
-                            items[idx] = { ...items[idx], tag: e.target.value };
-                            return { ...s, data: { ...s.data, items } };
-                          })
-                        }
-                        className="ep-input"
-                      />
-                      <textarea rows={1}
-                        value={item.value || ""}
-                        aria-label={`Цифра блока ${idx + 1}`}
-                        placeholder="Цифра"
-                        onChange={(e) =>
-                          onChangeSlide((s) => {
-                            if (s.layout !== "bento") return s;
-                            const items = [...s.data.items];
-                            items[idx] = { ...items[idx], value: e.target.value };
-                            return { ...s, data: { ...s.data, items } };
-                          })
-                        }
-                        className="ep-input"
-                      />
-                      {!item.imageUrl && <button
-                        type="button"
-                        aria-expanded={mediaOpen}
-                        onClick={() => setOpenBentoMedia((prev) => ({ ...prev, [idx]: !mediaOpen }))}
-                        className="ep-btn ep-chip"
-                      >
-                        <ImagePlus size={14} aria-hidden />
-                        Картинка
-                      </button>}
                       {slide.data.items.length > 1 && (
                         <button
                           type="button"
@@ -566,83 +498,144 @@ export function SlideEditorPanel({
                         </button>
                       )}
                     </div>
-                    <textarea rows={1}
-                      value={item.title}
-                      aria-label={`Заголовок блока ${idx + 1}`}
-                      placeholder="Заголовок"
-                      onChange={(e) =>
-                        onChangeSlide((s) => {
-                          if (s.layout !== "bento") return s;
-                          const items = [...s.data.items];
-                          items[idx] = { ...items[idx], title: e.target.value };
-                          return { ...s, data: { ...s.data, items } };
-                        })
-                      }
-                      className="ep-input"
-                    />
-                    <textarea aria-label={`Описание блока ${idx + 1}`}
-                      rows={2}
-                      value={item.detail}
-                      placeholder="Описание"
-                      onChange={(e) =>
-                        onChangeSlide((s) => {
-                          if (s.layout !== "bento") return s;
-                          const items = [...s.data.items];
-                          items[idx] = { ...items[idx], detail: e.target.value };
-                          return { ...s, data: { ...s.data, items } };
-                        })
-                      }
-                      className="ep-input"
-                    />
+                    <div className="ep-pair">
+                      <label className="ep-label">
+                        Метка
+                        <textarea rows={1}
+                          value={item.tag || ""}
+                          aria-label={`Метка блока ${idx + 1}`}
+                          placeholder="Метка"
+                          onChange={(e) =>
+                            onChangeSlide((s) => {
+                              if (s.layout !== "bento") return s;
+                              const items = [...s.data.items];
+                              items[idx] = { ...items[idx], tag: e.target.value };
+                              return { ...s, data: { ...s.data, items } };
+                            })
+                          }
+                          className="ep-input"
+                        />
+                      </label>
+                      <label className="ep-label">
+                        Цифра
+                        <textarea rows={1}
+                          value={item.value || ""}
+                          aria-label={`Цифра блока ${idx + 1}`}
+                          onChange={(e) =>
+                            onChangeSlide((s) => {
+                              if (s.layout !== "bento") return s;
+                              const items = [...s.data.items];
+                              items[idx] = { ...items[idx], value: e.target.value };
+                              return { ...s, data: { ...s.data, items } };
+                            })
+                          }
+                          className="ep-input"
+                        />
+                      </label>
+                    </div>
+                    <label className="ep-label">
+                      Заголовок
+                      <textarea rows={1}
+                        value={item.title}
+                        aria-label={`Заголовок блока ${idx + 1}`}
+                        onChange={(e) =>
+                          onChangeSlide((s) => {
+                            if (s.layout !== "bento") return s;
+                            const items = [...s.data.items];
+                            items[idx] = { ...items[idx], title: e.target.value };
+                            return { ...s, data: { ...s.data, items } };
+                          })
+                        }
+                        className="ep-input"
+                      />
+                    </label>
+                    <label className="ep-label">
+                      Описание
+                      <textarea aria-label={`Описание блока ${idx + 1}`}
+                        rows={2}
+                        value={item.detail}
+                        onChange={(e) =>
+                          onChangeSlide((s) => {
+                            if (s.layout !== "bento") return s;
+                            const items = [...s.data.items];
+                            items[idx] = { ...items[idx], detail: e.target.value };
+                            return { ...s, data: { ...s.data, items } };
+                          })
+                        }
+                        className="ep-input"
+                      />
+                    </label>
+                    <FilledDetails filled={Boolean(item.imageUrl)} title="Картинка">
+                      <div className="ep-stack">
+                        <ImageUploader
+                          label={`Картинка блока ${idx + 1}`}
+                          imageUrl={item.imageUrl}
+                          imageFit={item.imageFit ?? "contain"}
+                          mediaStyle={item.mediaStyle}
+                          showFitToggle
+                          authHeaders={authHeaders}
+                          onChangeMediaStyle={(style) =>
+                            onChangeSlide((s) => {
+                              if (s.layout !== "bento") return s;
+                              const items = [...s.data.items];
+                              items[idx] = { ...items[idx], mediaStyle: style };
+                              return { ...s, data: { ...s.data, items } };
+                            })
+                          }
+                          onChangeUrl={(url) => {
+                            onChangeSlide((s) => {
+                              if (s.layout !== "bento") return s;
+                              const items = [...s.data.items];
+                              items[idx] = {
+                                ...items[idx],
+                                imageUrl: url,
+                                imageFit: url ? (items[idx].imageFit ?? "contain") : undefined
+                              };
+                              return { ...s, data: { ...s.data, items } };
+                            });
+                          }}
+                          onChangeFit={(fit) =>
+                            onChangeSlide((s) => {
+                              if (s.layout !== "bento") return s;
+                              const items = [...s.data.items];
+                              items[idx] = { ...items[idx], imageFit: fit };
+                              return { ...s, data: { ...s.data, items } };
+                            })
+                          }
+                        />
+                      </div>
+                    </FilledDetails>
                     <TextFormatEditor label={`Шрифт блока ${idx + 1}`} styles={item.textStyles}
                       fields={{title:"Заголовок", detail:"Описание", value:"Цифра", tag:"Метка"}}
                       change={textStyles => onChangeSlide(s => s.layout === "bento" ? {...s, data:{...s.data,
                         items:s.data.items.map((it, i) => i === idx ? {...it, textStyles} : it)
                       }} : s)}/>
-                    {mediaOpen && (
-                      <ImageUploader
-                        label={`Картинка блока ${idx + 1}`}
-                        imageUrl={item.imageUrl}
-                        imageFit={item.imageFit ?? "contain"}
-                        mediaStyle={item.mediaStyle}
-                        showFitToggle
-                        authHeaders={authHeaders}
-                        onChangeMediaStyle={(style) =>
-                          onChangeSlide((s) => {
-                            if (s.layout !== "bento") return s;
-                            const items = [...s.data.items];
-                            items[idx] = { ...items[idx], mediaStyle: style };
-                            return { ...s, data: { ...s.data, items } };
-                          })
-                        }
-                        onChangeUrl={(url) => {
-                          if (!url) {
-                            setOpenBentoMedia((prev) => ({ ...prev, [idx]: false }));
-                          }
-                          onChangeSlide((s) => {
-                            if (s.layout !== "bento") return s;
-                            const items = [...s.data.items];
-                            items[idx] = {
-                              ...items[idx],
-                              imageUrl: url,
-                              imageFit: url ? (items[idx].imageFit ?? "contain") : undefined
-                            };
-                            return { ...s, data: { ...s.data, items } };
-                          });
-                        }}
-                        onChangeFit={(fit) =>
-                          onChangeSlide((s) => {
-                            if (s.layout !== "bento") return s;
-                            const items = [...s.data.items];
-                            items[idx] = { ...items[idx], imageFit: fit };
-                            return { ...s, data: { ...s.data, items } };
-                          })
-                        }
-                      />
-                    )}
                   </div>
-                  );
-                })}
+                ))}
+                {slide.data.items.length < 8 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onChangeSlide((s) =>
+                        s.layout === "bento"
+                          ? {
+                              ...s,
+                              data: {
+                                ...s.data,
+                                items: [
+                                  ...s.data.items,
+                                  { tag: `0${s.data.items.length + 1}`, title: "Новая карточка", value: "100%", detail: "Описание" }
+                                ]
+                              }
+                            }
+                          : s
+                      )
+                    }
+                    className="ep-btn ep-add"
+                  >
+                    <Plus size={14} aria-hidden /> Добавить блок
+                  </button>
+                )}
               </section>
               <section className="ep-group">
                 <h3 className="ep-title">Показ по шагам</h3>
@@ -719,8 +712,8 @@ export function SlideEditorPanel({
                     className="ep-input" />
                 </label>
                 {product?.name?.trim() && (slide.data.headline === undefined
-                  ? <p className="cs-tip">Используется название раздела.</p>
-                  : <button type="button" className="cs-action" onClick={() => onChangeSlide(s => s.layout === "chapter"
+                  ? <p className="ep-hint mt-1.5">Используется название раздела.</p>
+                  : <button type="button" className="ep-btn ep-chip mt-1.5" onClick={() => onChangeSlide(s => s.layout === "chapter"
                     ? { ...s, data: { ...s.data, headline: undefined } } : s)}>Взять название раздела</button>)}
               </div>
               <div>
@@ -771,24 +764,24 @@ export function SlideEditorPanel({
           {slide.layout === "media" && (
             <>
               <div>
-                <label className="ep-label" htmlFor="ep-media-headline">Заголовок</label>
-                <textarea rows={1} id="ep-media-headline"
-                  value={slide.data.headline}
-                  onChange={(e) =>
-                    onChangeSlide((s) =>
-                      s.layout === "media" ? { ...s, data: { ...s.data, headline: e.target.value } } : s
-                    )
-                  }
-                  className="ep-input"
-                />
-              </div>
-              <div>
                 <label className="ep-label" htmlFor="ep-media-tag">Надпись сверху</label>
                 <textarea rows={1} id="ep-media-tag"
                   value={slide.data.tag || ""}
                   onChange={(e) =>
                     onChangeSlide((s) =>
                       s.layout === "media" ? { ...s, data: { ...s.data, tag: e.target.value } } : s
+                    )
+                  }
+                  className="ep-input"
+                />
+              </div>
+              <div>
+                <label className="ep-label" htmlFor="ep-media-headline">Заголовок</label>
+                <textarea rows={1} id="ep-media-headline"
+                  value={slide.data.headline}
+                  onChange={(e) =>
+                    onChangeSlide((s) =>
+                      s.layout === "media" ? { ...s, data: { ...s.data, headline: e.target.value } } : s
                     )
                   }
                   className="ep-input"
@@ -830,26 +823,13 @@ export function SlideEditorPanel({
                 />
               </div>
 
-              <details className="ep-more" open={Boolean(slide.data.focusPoints?.length)}>
-                <summary>Приближение по шагам</summary>
+              <FilledDetails filled={Boolean(slide.data.focusPoints?.length)} title="Приближение по шагам">
                 <div className="ep-stack">
                   <p className="ep-hint">Каждый шаг показа приближает одну точку картинки.</p>
                   {(slide.data.focusPoints ?? []).map((fp, idx) => (
                     <div key={idx} className="ep-card">
-                      <div className="ep-row">
-                        <textarea rows={1} aria-label={`Название точки ${idx + 1}`}
-                          value={fp.label}
-                          placeholder="Название"
-                          onChange={(e) =>
-                            onChangeSlide((s) => {
-                              if (s.layout !== "media") return s;
-                              const fps = [...(s.data.focusPoints ?? [])];
-                              fps[idx] = { ...fps[idx], label: e.target.value };
-                              return { ...s, data: { ...s.data, focusPoints: fps } };
-                            })
-                          }
-                          className="ep-input"
-                        />
+                      <div className="ep-card-head">
+                        <strong>Точка {idx + 1}</strong>
                         <button
                           type="button"
                           onClick={() =>
@@ -872,6 +852,21 @@ export function SlideEditorPanel({
                           <Trash2 size={14} aria-hidden />
                         </button>
                       </div>
+                      <label className="ep-label">
+                        Название
+                        <textarea rows={1} aria-label={`Название точки ${idx + 1}`}
+                          value={fp.label}
+                          onChange={(e) =>
+                            onChangeSlide((s) => {
+                              if (s.layout !== "media") return s;
+                              const fps = [...(s.data.focusPoints ?? [])];
+                              fps[idx] = { ...fps[idx], label: e.target.value };
+                              return { ...s, data: { ...s.data, focusPoints: fps } };
+                            })
+                          }
+                          className="ep-input"
+                        />
+                      </label>
                       <div className="ep-trio">
                         <label className="ep-label">
                           Слева, %
@@ -954,7 +949,7 @@ export function SlideEditorPanel({
                     <Plus size={14} aria-hidden /> Добавить точку
                   </button>
                 </div>
-              </details>
+              </FilledDetails>
             </>
           )}
 
@@ -974,24 +969,27 @@ export function SlideEditorPanel({
 
             return (
               <>
-                <div className="cs-segments ep-seg" role="group" aria-label="Что показать">
-                  {(
-                    [
-                      ["image", "Картинка"],
-                      ["video", "Видео"],
-                      ["embed", "Веб-страница"],
-                      ["html", "Свой код"]
-                    ] as const
-                  ).map(([m, lbl]) => (
-                    <button
-                      key={m}
-                      type="button"
-                      aria-pressed={slide.data.mode === m}
-                      onClick={() => patchSandbox({ mode: m })}
-                    >
-                      {lbl}
-                    </button>
-                  ))}
+                <div>
+                  <span className="ep-label">Что показать</span>
+                  <div className="cs-segments ep-seg ep-seg-2 mt-1.5" role="group" aria-label="Что показать">
+                    {(
+                      [
+                        ["image", "Картинка"],
+                        ["video", "Видео"],
+                        ["embed", "Веб-страница"],
+                        ["html", "Свой код"]
+                      ] as const
+                    ).map(([m, lbl]) => (
+                      <button
+                        key={m}
+                        type="button"
+                        aria-pressed={slide.data.mode === m}
+                        onClick={() => patchSandbox({ mode: m })}
+                      >
+                        {lbl}
+                      </button>
+                    ))}
+                  </div>
                 </div>
 
                 {(slide.data.mode === "video" || slide.data.mode === "image") && (
@@ -1055,12 +1053,11 @@ export function SlideEditorPanel({
                 <details className="ep-more">
                   <summary>Экран и фон</summary>
                   <div className="ep-stack">
-                    <div className="ep-wrap" role="group" aria-label="Элементы экрана">
+                    <div className="ep-pair ep-checks" role="group" aria-label="Элементы экрана">
                       <ScreenElementToggle
                         toggleKey="fullBleed"
                         label="Во весь экран"
                         active={isFullBleed}
-                        accent
                         onClick={() => {
                           const next = !isFullBleed;
                           patchSandbox({
@@ -1110,25 +1107,24 @@ export function SlideEditorPanel({
                         onClick={() => patchSandbox({ showCaption: !showCaption })}
                       />
                     </div>
-                    <div>
-                      <label className="ep-label" htmlFor="ep-background">Цвет фона</label>
-                      <div className="ep-wrap mt-1.5">
+                    <div className="ep-tint">
+                      <label className="ep-label">Цвет фона
                         <input id="ep-background"
                           type="color"
                           value={slide.data.backgroundColor || "#050814"}
                           onChange={(e) => patchSandbox({ backgroundColor: e.target.value })}
                           className="ep-color"
                         />
-                        {slide.data.backgroundColor && (
-                          <button
-                            type="button"
-                            onClick={() => patchSandbox({ backgroundColor: undefined })}
-                            className="ep-link ep-quiet"
-                          >
-                            Сбросить
-                          </button>
-                        )}
-                      </div>
+                      </label>
+                      {slide.data.backgroundColor && (
+                        <button
+                          type="button"
+                          onClick={() => patchSandbox({ backgroundColor: undefined })}
+                          className="ep-link ep-quiet"
+                        >
+                          Сбросить
+                        </button>
+                      )}
                     </div>
                   </div>
                 </details>
@@ -1378,49 +1374,11 @@ export function SlideEditorPanel({
               </div>
 
               <section className="ep-group">
-                <div className="ep-head">
-                  <h3 className="ep-title">Метрики <span className="ep-count">{slide.data.metrics.length} из 6</span></h3>
-                  {slide.data.metrics.length < 6 && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onChangeSlide((s) =>
-                          s.layout === "kpi"
-                            ? {
-                                ...s,
-                                data: {
-                                  ...s.data,
-                                  metrics: [
-                                    ...s.data.metrics,
-                                    { label: "Новая метрика", value: "+25%", delta: "За год" }
-                                  ]
-                                }
-                              }
-                            : s
-                        )
-                      }
-                      className="ep-btn ep-add"
-                    >
-                      <Plus size={14} aria-hidden /> Добавить метрику
-                    </button>
-                  )}
-                </div>
+                <h3 className="ep-title">Метрики <span className="ep-count">{slide.data.metrics.length} из 6</span></h3>
                 {slide.data.metrics.map((m, idx) => (
                   <div key={idx} className="ep-card">
-                    <div className="ep-row">
-                      <textarea rows={1} aria-label={`Значение метрики ${idx + 1}`}
-                        placeholder="Значение"
-                        value={m.value}
-                        onChange={(e) =>
-                          onChangeSlide((s) => {
-                            if (s.layout !== "kpi") return s;
-                            const next = [...s.data.metrics];
-                            next[idx] = { ...next[idx], value: e.target.value };
-                            return { ...s, data: { ...s.data, metrics: next } };
-                          })
-                        }
-                        className="ep-input"
-                      />
+                    <div className="ep-card-head">
+                      <strong>Метрика {idx + 1}</strong>
                       {slide.data.metrics.length > 1 && (
                         <button
                           type="button"
@@ -1439,32 +1397,54 @@ export function SlideEditorPanel({
                         </button>
                       )}
                     </div>
-                    <textarea rows={1} aria-label={`Название метрики ${idx + 1}`}
-                      placeholder="Название"
-                      value={m.label}
-                      onChange={(e) =>
-                        onChangeSlide((s) => {
-                          if (s.layout !== "kpi") return s;
-                          const next = [...s.data.metrics];
-                          next[idx] = { ...next[idx], label: e.target.value };
-                          return { ...s, data: { ...s.data, metrics: next } };
-                        })
-                      }
-                      className="ep-input"
-                    />
-                    <textarea rows={1} aria-label={`Изменение метрики ${idx + 1}`}
-                      placeholder="Дельта / тренд"
-                      value={m.delta}
-                      onChange={(e) =>
-                        onChangeSlide((s) => {
-                          if (s.layout !== "kpi") return s;
-                          const next = [...s.data.metrics];
-                          next[idx] = { ...next[idx], delta: e.target.value };
-                          return { ...s, data: { ...s.data, metrics: next } };
-                        })
-                      }
-                      className="ep-input"
-                    />
+                    <label className="ep-label">
+                      Название
+                      <textarea rows={1} aria-label={`Название метрики ${idx + 1}`}
+                        value={m.label}
+                        onChange={(e) =>
+                          onChangeSlide((s) => {
+                            if (s.layout !== "kpi") return s;
+                            const next = [...s.data.metrics];
+                            next[idx] = { ...next[idx], label: e.target.value };
+                            return { ...s, data: { ...s.data, metrics: next } };
+                          })
+                        }
+                        className="ep-input"
+                      />
+                    </label>
+                    <div className="ep-pair">
+                      <label className="ep-label">
+                        Значение
+                        <textarea rows={1} aria-label={`Значение метрики ${idx + 1}`}
+                          value={m.value}
+                          onChange={(e) =>
+                            onChangeSlide((s) => {
+                              if (s.layout !== "kpi") return s;
+                              const next = [...s.data.metrics];
+                              next[idx] = { ...next[idx], value: e.target.value };
+                              return { ...s, data: { ...s.data, metrics: next } };
+                            })
+                          }
+                          className="ep-input"
+                        />
+                      </label>
+                      <label className="ep-label">
+                        Дельта / тренд
+                        <textarea rows={1} aria-label={`Дельта / тренд метрики ${idx + 1}`}
+                          placeholder="Дельта / тренд"
+                          value={m.delta}
+                          onChange={(e) =>
+                            onChangeSlide((s) => {
+                              if (s.layout !== "kpi") return s;
+                              const next = [...s.data.metrics];
+                              next[idx] = { ...next[idx], delta: e.target.value };
+                              return { ...s, data: { ...s.data, metrics: next } };
+                            })
+                          }
+                          className="ep-input"
+                        />
+                      </label>
+                    </div>
                     <TextFormatEditor label={`Шрифт метрики ${idx + 1}`} styles={m.textStyles}
                       fields={{title:"Название", value:"Значение", tag:"Дельта / тренд"}}
                       change={textStyles => onChangeSlide(s => s.layout === "kpi" ? {...s, data:{...s.data,
@@ -1472,12 +1452,38 @@ export function SlideEditorPanel({
                       }} : s)}/>
                   </div>
                 ))}
+                {slide.data.metrics.length < 6 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onChangeSlide((s) =>
+                        s.layout === "kpi"
+                          ? {
+                              ...s,
+                              data: {
+                                ...s.data,
+                                metrics: [
+                                  ...s.data.metrics,
+                                  { label: "Новая метрика", value: "+25%", delta: "За год" }
+                                ]
+                              }
+                            }
+                          : s
+                      )
+                    }
+                    className="ep-btn ep-add"
+                  >
+                    <Plus size={14} aria-hidden /> Добавить метрику
+                  </button>
+                )}
               </section>
-              <details className="ep-more" open={Boolean(slide.data.quarters?.length)}>
-                <summary>График по кварталам</summary>
+              <FilledDetails filled={Boolean(slide.data.quarters?.length)} title="График по кварталам">
                 <div className="ep-stack">
+                  {Boolean(slide.data.quarters?.length) && <div className="ep-points ep-bars" aria-hidden="true">
+                    <span className="ep-label">Подпись</span><span className="ep-label">Высота, %</span>
+                  </div>}
                   {(slide.data.quarters ?? []).map((q, qIdx) => (
-                    <div key={qIdx} className="ep-row">
+                    <div key={qIdx} className="ep-points ep-bars">
                       <textarea rows={1} aria-label={`Подпись столбца ${qIdx + 1}`}
                         value={q.label}
                         placeholder="Q1"
@@ -1504,9 +1510,8 @@ export function SlideEditorPanel({
                             return { ...s, data: { ...s.data, quarters } };
                           })
                         }
-                        className="ep-input ep-short"
+                        className="ep-input"
                       />
-                      <span className="ep-hint mt-2.5" aria-hidden="true">%</span>
                       <button
                         type="button"
                         onClick={() =>
@@ -1552,7 +1557,7 @@ export function SlideEditorPanel({
                     </button>
                   )}
                 </div>
-              </details>
+              </FilledDetails>
             </>
           )}
 
@@ -1621,49 +1626,11 @@ export function SlideEditorPanel({
                 </div>
               </div>
               <section className="ep-group">
-                <div className="ep-head">
-                  <h3 className="ep-title">Строки <span className="ep-count">{slide.data.rows.length} из 6</span></h3>
-                  {slide.data.rows.length < 6 && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onChangeSlide((s) =>
-                          s.layout === "comparison"
-                            ? {
-                                ...s,
-                                data: {
-                                  ...s.data,
-                                  rows: [
-                                    ...s.data.rows,
-                                    { metric: "Метрика", before: "100", after: "250", delta: "+150%" }
-                                  ]
-                                }
-                              }
-                            : s
-                        )
-                      }
-                      className="ep-btn ep-add"
-                    >
-                      <Plus size={14} aria-hidden /> Добавить строку
-                    </button>
-                  )}
-                </div>
+                <h3 className="ep-title">Строки <span className="ep-count">{slide.data.rows.length} из 6</span></h3>
                 {slide.data.rows.map((r, idx) => (
                   <div key={idx} className="ep-card">
-                    <div className="ep-row">
-                      <textarea rows={1} aria-label={`Метрика в строке ${idx + 1}`}
-                        placeholder="Метрика"
-                        value={r.metric}
-                        onChange={(e) =>
-                          onChangeSlide((s) => {
-                            if (s.layout !== "comparison") return s;
-                            const rows = [...s.data.rows];
-                            rows[idx] = { ...rows[idx], metric: e.target.value };
-                            return { ...s, data: { ...s.data, rows } };
-                          })
-                        }
-                        className="ep-input"
-                      />
+                    <div className="ep-card-head">
+                      <strong>Строка {idx + 1}</strong>
                       {slide.data.rows.length > 1 && (
                         <button
                           type="button"
@@ -1682,6 +1649,21 @@ export function SlideEditorPanel({
                         </button>
                       )}
                     </div>
+                    <label className="ep-label">
+                      Метрика
+                      <textarea rows={1} aria-label={`Метрика в строке ${idx + 1}`}
+                        value={r.metric}
+                        onChange={(e) =>
+                          onChangeSlide((s) => {
+                            if (s.layout !== "comparison") return s;
+                            const rows = [...s.data.rows];
+                            rows[idx] = { ...rows[idx], metric: e.target.value };
+                            return { ...s, data: { ...s.data, rows } };
+                          })
+                        }
+                        className="ep-input"
+                      />
+                    </label>
                     <div className="ep-trio">
                       <label className="ep-label">
                         Было
@@ -1731,6 +1713,30 @@ export function SlideEditorPanel({
                     </div>
                   </div>
                 ))}
+                {slide.data.rows.length < 6 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onChangeSlide((s) =>
+                        s.layout === "comparison"
+                          ? {
+                              ...s,
+                              data: {
+                                ...s.data,
+                                rows: [
+                                  ...s.data.rows,
+                                  { metric: "Метрика", before: "100", after: "250", delta: "+150%" }
+                                ]
+                              }
+                            }
+                          : s
+                      )
+                    }
+                    className="ep-btn ep-add"
+                  >
+                    <Plus size={14} aria-hidden /> Добавить строку
+                  </button>
+                )}
               </section>
             </>
           )}
@@ -1750,50 +1756,12 @@ export function SlideEditorPanel({
                 />
               </div>
               <section className="ep-group">
-                <div className="ep-head">
-                  <h3 className="ep-title">Этапы <span className="ep-count">{slide.data.items.length} из 6</span></h3>
-                  {slide.data.items.length < 6 && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onChangeSlide((s) =>
-                          s.layout === "timeline"
-                            ? {
-                                ...s,
-                                data: {
-                                  ...s.data,
-                                  items: [
-                                    ...s.data.items,
-                                    { quarter: `Этап ${s.data.items.length + 1}`, title: "Новая веха", detail: "Описание этапа", done: true }
-                                  ]
-                                }
-                              }
-                            : s
-                        )
-                      }
-                      className="ep-btn ep-add"
-                    >
-                      <Plus size={14} aria-hidden /> Добавить этап
-                    </button>
-                  )}
-                </div>
+                <h3 className="ep-title">Этапы <span className="ep-count">{slide.data.items.length} из 6</span></h3>
                 <div className="ep-cards">
                   {slide.data.items.map((it, idx) => (
                     <div key={idx} className="ep-card">
-                      <div className="ep-row">
-                        <textarea rows={1} aria-label={`Срок этапа ${idx + 1}`}
-                          placeholder="Срок"
-                          value={it.quarter}
-                          onChange={(e) =>
-                            onChangeSlide((s) => {
-                              if (s.layout !== "timeline") return s;
-                              const items = [...s.data.items];
-                              items[idx] = { ...items[idx], quarter: e.target.value };
-                              return { ...s, data: { ...s.data, items } };
-                            })
-                          }
-                          className="ep-input"
-                        />
+                      <div className="ep-card-head">
+                        <strong>Этап {idx + 1}</strong>
                         <label className="ep-check">
                           <input
                             type="checkbox"
@@ -1827,36 +1795,79 @@ export function SlideEditorPanel({
                           </button>
                         )}
                       </div>
-                      <textarea rows={1} aria-label={`Заголовок этапа ${idx + 1}`}
-                        placeholder="Заголовок"
-                        value={it.title}
-                        onChange={(e) =>
-                          onChangeSlide((s) => {
-                            if (s.layout !== "timeline") return s;
-                            const items = [...s.data.items];
-                            items[idx] = { ...items[idx], title: e.target.value };
-                            return { ...s, data: { ...s.data, items } };
-                          })
-                        }
-                        className="ep-input"
-                      />
-                      <textarea aria-label={`Описание этапа ${idx + 1}`}
-                        rows={2}
-                        placeholder="Описание"
-                        value={it.detail}
-                        onChange={(e) =>
-                          onChangeSlide((s) => {
-                            if (s.layout !== "timeline") return s;
-                            const items = [...s.data.items];
-                            items[idx] = { ...items[idx], detail: e.target.value };
-                            return { ...s, data: { ...s.data, items } };
-                          })
-                        }
-                        className="ep-input"
-                      />
+                      <label className="ep-label">
+                        Срок
+                        <textarea rows={1} aria-label={`Срок этапа ${idx + 1}`}
+                          value={it.quarter}
+                          onChange={(e) =>
+                            onChangeSlide((s) => {
+                              if (s.layout !== "timeline") return s;
+                              const items = [...s.data.items];
+                              items[idx] = { ...items[idx], quarter: e.target.value };
+                              return { ...s, data: { ...s.data, items } };
+                            })
+                          }
+                          className="ep-input"
+                        />
+                      </label>
+                      <label className="ep-label">
+                        Заголовок
+                        <textarea rows={1} aria-label={`Заголовок этапа ${idx + 1}`}
+                          value={it.title}
+                          onChange={(e) =>
+                            onChangeSlide((s) => {
+                              if (s.layout !== "timeline") return s;
+                              const items = [...s.data.items];
+                              items[idx] = { ...items[idx], title: e.target.value };
+                              return { ...s, data: { ...s.data, items } };
+                            })
+                          }
+                          className="ep-input"
+                        />
+                      </label>
+                      <label className="ep-label">
+                        Описание
+                        <textarea aria-label={`Описание этапа ${idx + 1}`}
+                          rows={2}
+                          value={it.detail}
+                          onChange={(e) =>
+                            onChangeSlide((s) => {
+                              if (s.layout !== "timeline") return s;
+                              const items = [...s.data.items];
+                              items[idx] = { ...items[idx], detail: e.target.value };
+                              return { ...s, data: { ...s.data, items } };
+                            })
+                          }
+                          className="ep-input"
+                        />
+                      </label>
                     </div>
                   ))}
                 </div>
+                {slide.data.items.length < 6 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onChangeSlide((s) =>
+                        s.layout === "timeline"
+                          ? {
+                              ...s,
+                              data: {
+                                ...s.data,
+                                items: [
+                                  ...s.data.items,
+                                  { quarter: `Этап ${s.data.items.length + 1}`, title: "Новая веха", detail: "Описание этапа", done: true }
+                                ]
+                              }
+                            }
+                          : s
+                      )
+                    }
+                    className="ep-btn ep-add"
+                  >
+                    <Plus size={14} aria-hidden /> Добавить этап
+                  </button>
+                )}
                 <label className="ep-check">
                   <input
                     type="checkbox"
@@ -1915,63 +1926,13 @@ export function SlideEditorPanel({
                   className="ep-input"
                 />
               </div>
-              <div>
-                <label className="ep-label" htmlFor="ep-summary-closing">Строка внизу</label>
-                <textarea rows={1} id="ep-summary-closing"
-                  value={slide.data.closingNote}
-                  onChange={(e) =>
-                    onChangeSlide((s) =>
-                      s.layout === "summary" ? { ...s, data: { ...s.data, closingNote: e.target.value } } : s
-                    )
-                  }
-                  className="ep-input"
-                />
-              </div>
               <section className="ep-group">
-                <div className="ep-head">
-                  <h3 className="ep-title">Пункты <span className="ep-count">{slide.data.goals.length} из 8</span></h3>
-                  {slide.data.goals.length < 8 && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onChangeSlide((s) =>
-                          s.layout === "summary"
-                            ? {
-                                ...s,
-                                data: {
-                                  ...s.data,
-                                  goals: [
-                                    ...s.data.goals,
-                                    { quarter: `0${s.data.goals.length + 1}`, title: "Новый пункт", detail: "Описание" }
-                                  ]
-                                }
-                              }
-                            : s
-                        )
-                      }
-                      className="ep-btn ep-add"
-                    >
-                      <Plus size={14} aria-hidden /> Добавить пункт
-                    </button>
-                  )}
-                </div>
+                <h3 className="ep-title">Пункты <span className="ep-count">{slide.data.goals.length} из 8</span></h3>
                 <div className="ep-cards">
                   {slide.data.goals.map((g, idx) => (
                     <div key={idx} className="ep-card">
-                      <div className="ep-row">
-                        <textarea rows={1} aria-label={`Метка пункта ${idx + 1}`}
-                          placeholder="Метка"
-                          value={g.quarter}
-                          onChange={(e) =>
-                            onChangeSlide((s) => {
-                              if (s.layout !== "summary") return s;
-                              const goals = [...s.data.goals];
-                              goals[idx] = { ...goals[idx], quarter: e.target.value };
-                              return { ...s, data: { ...s.data, goals } };
-                            })
-                          }
-                          className="ep-input"
-                        />
+                      <div className="ep-card-head">
+                        <strong>Пункт {idx + 1}</strong>
                         {slide.data.goals.length > 1 && (
                           <button
                             type="button"
@@ -1990,37 +1951,92 @@ export function SlideEditorPanel({
                           </button>
                         )}
                       </div>
-                      <textarea rows={1} aria-label={`Заголовок пункта ${idx + 1}`}
-                        placeholder="Заголовок"
-                        value={g.title}
-                        onChange={(e) =>
-                          onChangeSlide((s) => {
-                            if (s.layout !== "summary") return s;
-                            const goals = [...s.data.goals];
-                            goals[idx] = { ...goals[idx], title: e.target.value };
-                            return { ...s, data: { ...s.data, goals } };
-                          })
-                        }
-                        className="ep-input"
-                      />
-                      <textarea aria-label={`Описание пункта ${idx + 1}`}
-                        rows={2}
-                        placeholder="Описание"
-                        value={g.detail}
-                        onChange={(e) =>
-                          onChangeSlide((s) => {
-                            if (s.layout !== "summary") return s;
-                            const goals = [...s.data.goals];
-                            goals[idx] = { ...goals[idx], detail: e.target.value };
-                            return { ...s, data: { ...s.data, goals } };
-                          })
-                        }
-                        className="ep-input"
-                      />
+                      <label className="ep-label">
+                        Метка
+                        <textarea rows={1} aria-label={`Метка пункта ${idx + 1}`}
+                          value={g.quarter}
+                          onChange={(e) =>
+                            onChangeSlide((s) => {
+                              if (s.layout !== "summary") return s;
+                              const goals = [...s.data.goals];
+                              goals[idx] = { ...goals[idx], quarter: e.target.value };
+                              return { ...s, data: { ...s.data, goals } };
+                            })
+                          }
+                          className="ep-input"
+                        />
+                      </label>
+                      <label className="ep-label">
+                        Заголовок
+                        <textarea rows={1} aria-label={`Заголовок пункта ${idx + 1}`}
+                          value={g.title}
+                          onChange={(e) =>
+                            onChangeSlide((s) => {
+                              if (s.layout !== "summary") return s;
+                              const goals = [...s.data.goals];
+                              goals[idx] = { ...goals[idx], title: e.target.value };
+                              return { ...s, data: { ...s.data, goals } };
+                            })
+                          }
+                          className="ep-input"
+                        />
+                      </label>
+                      <label className="ep-label">
+                        Описание
+                        <textarea aria-label={`Описание пункта ${idx + 1}`}
+                          rows={2}
+                          value={g.detail}
+                          onChange={(e) =>
+                            onChangeSlide((s) => {
+                              if (s.layout !== "summary") return s;
+                              const goals = [...s.data.goals];
+                              goals[idx] = { ...goals[idx], detail: e.target.value };
+                              return { ...s, data: { ...s.data, goals } };
+                            })
+                          }
+                          className="ep-input"
+                        />
+                      </label>
                     </div>
                   ))}
                 </div>
+                {slide.data.goals.length < 8 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onChangeSlide((s) =>
+                        s.layout === "summary"
+                          ? {
+                              ...s,
+                              data: {
+                                ...s.data,
+                                goals: [
+                                  ...s.data.goals,
+                                  { quarter: `0${s.data.goals.length + 1}`, title: "Новый пункт", detail: "Описание" }
+                                ]
+                              }
+                            }
+                          : s
+                      )
+                    }
+                    className="ep-btn ep-add"
+                  >
+                    <Plus size={14} aria-hidden /> Добавить пункт
+                  </button>
+                )}
               </section>
+              <div>
+                <label className="ep-label" htmlFor="ep-summary-closing">Строка внизу</label>
+                <textarea rows={1} id="ep-summary-closing"
+                  value={slide.data.closingNote}
+                  onChange={(e) =>
+                    onChangeSlide((s) =>
+                      s.layout === "summary" ? { ...s, data: { ...s.data, closingNote: e.target.value } } : s
+                    )
+                  }
+                  className="ep-input"
+                />
+              </div>
             </>
           )}
 
@@ -2032,39 +2048,42 @@ export function SlideEditorPanel({
               const pollMode = poll.pollMode ?? "choice";
               return (
                 <>
-                  <div className="cs-segments ep-seg" role="group" aria-label="Вид опроса">
-                    {(
-                      [
-                        ["choice", "Выбор"],
-                        ["rating", "Шкала 1–5"],
-                        ["wordcloud", "Облако слов"]
-                      ] as const
-                    ).map(([m, lbl]) => (
-                      <button
-                        key={m}
-                        type="button"
-                        data-poll-mode={m}
-                        onClick={() =>
-                          onChangePoll(pid, (p) => ({
-                            ...p,
-                            pollMode: m,
-                            options:
-                              m === "rating"
-                                ? p.options.length >= 2 && p.pollMode === "rating"
-                                  ? p.options
-                                  : ["1", "2", "3", "4", "5"]
-                                : m === "wordcloud"
-                                  ? []
-                                  : p.options.length >= 2
+                  <div>
+                    <span className="ep-label">Вид опроса</span>
+                    <div className="cs-segments ep-seg mt-1.5" role="group" aria-label="Вид опроса">
+                      {(
+                        [
+                          ["choice", "Выбор"],
+                          ["rating", "Шкала 1–5"],
+                          ["wordcloud", "Облако слов"]
+                        ] as const
+                      ).map(([m, lbl]) => (
+                        <button
+                          key={m}
+                          type="button"
+                          data-poll-mode={m}
+                          onClick={() =>
+                            onChangePoll(pid, (p) => ({
+                              ...p,
+                              pollMode: m,
+                              options:
+                                m === "rating"
+                                  ? p.options.length >= 2 && p.pollMode === "rating"
                                     ? p.options
-                                    : ["Вариант 1", "Вариант 2"]
-                          }))
-                        }
-                        aria-pressed={pollMode === m}
-                      >
-                        {lbl}
-                      </button>
-                    ))}
+                                    : ["1", "2", "3", "4", "5"]
+                                  : m === "wordcloud"
+                                    ? []
+                                    : p.options.length >= 2
+                                      ? p.options
+                                      : ["Вариант 1", "Вариант 2"]
+                            }))
+                          }
+                          aria-pressed={pollMode === m}
+                        >
+                          {lbl}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                   <div>
                     <label className="ep-label" htmlFor="ep-interactive-question">Вопрос опроса</label>
@@ -2124,21 +2143,7 @@ export function SlideEditorPanel({
 
                   {pollMode === "choice" && (
                     <section className="ep-group">
-                      <div className="ep-head">
-                        <h3 className="ep-title">Варианты ответа</h3>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            onChangePoll(pid, (p) => ({
-                              ...p,
-                              options: [...p.options, `Вариант ${p.options.length + 1}`]
-                            }))
-                          }
-                          className="ep-btn ep-add"
-                        >
-                          <Plus size={14} aria-hidden /> Добавить вариант
-                        </button>
-                      </div>
+                      <h3 className="ep-title">Варианты ответа</h3>
                       <div className="ep-stack">
                         {poll.options.map((opt, idx) => (
                           <div key={idx} className="ep-row">
@@ -2173,6 +2178,18 @@ export function SlideEditorPanel({
                           </div>
                         ))}
                       </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onChangePoll(pid, (p) => ({
+                            ...p,
+                            options: [...p.options, `Вариант ${p.options.length + 1}`]
+                          }))
+                        }
+                        className="ep-btn ep-add"
+                      >
+                        <Plus size={14} aria-hidden /> Добавить вариант
+                      </button>
                     </section>
                   )}
                 </>
@@ -2201,23 +2218,7 @@ export function SlideEditorPanel({
                     />
                   </div>
                   <section className="ep-group">
-                    <div className="ep-head">
-                      <h3 className="ep-title">Варианты и правильный ответ</h3>
-                      {quizCfg.options.length < 6 && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            onChangeQuiz(qid, (q) => ({
-                              ...q,
-                              options: [...q.options, `Вариант ${q.options.length + 1}`]
-                            }))
-                          }
-                          className="ep-btn ep-add"
-                        >
-                          <Plus size={14} aria-hidden /> Добавить вариант
-                        </button>
-                      )}
-                    </div>
+                    <h3 className="ep-title">Варианты и правильный ответ</h3>
                     <div className="ep-stack">
                       {quizCfg.options.map((opt, idx) => {
                         const isCorrect = quizCfg.correctIndex === idx;
@@ -2242,6 +2243,7 @@ export function SlideEditorPanel({
                               }
                               className="ep-input"
                             />
+                            {quizCfg.options.length > 2 && isCorrect && <span className="ep-slot" />}
                             {quizCfg.options.length > 2 && !isCorrect && (
                               <button
                                 type="button"
@@ -2263,6 +2265,20 @@ export function SlideEditorPanel({
                         );
                       })}
                     </div>
+                    {quizCfg.options.length < 6 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onChangeQuiz(qid, (q) => ({
+                            ...q,
+                            options: [...q.options, `Вариант ${q.options.length + 1}`]
+                          }))
+                        }
+                        className="ep-btn ep-add"
+                      >
+                        <Plus size={14} aria-hidden /> Добавить вариант
+                      </button>
+                    )}
                     <div>
                       <label className="ep-label" htmlFor="ep-interactive-duration">Время на ответ, секунд</label>
                       <input id="ep-interactive-duration"
@@ -2394,6 +2410,18 @@ export function SlideEditorPanel({
           {slide.layout === "quote" && (
             <>
               <div>
+                <label className="ep-label" htmlFor="ep-quote-eyebrow">Надпись сверху</label>
+                <textarea rows={1} id="ep-quote-eyebrow"
+                  value={slide.data.eyebrow || ""}
+                  onChange={(e) =>
+                    onChangeSlide((s) =>
+                      s.layout === "quote" ? { ...s, data: { ...s.data, eyebrow: e.target.value } } : s
+                    )
+                  }
+                  className="ep-input"
+                />
+              </div>
+              <div>
                 <label className="ep-label" htmlFor="ep-quote-quote">Текст цитаты</label>
                 <textarea id="ep-quote-quote"
                   rows={3}
@@ -2444,18 +2472,6 @@ export function SlideEditorPanel({
                   />
                 </div>
               </div>
-              <div>
-                <label className="ep-label" htmlFor="ep-quote-eyebrow">Надпись сверху</label>
-                <textarea rows={1} id="ep-quote-eyebrow"
-                  value={slide.data.eyebrow || ""}
-                  onChange={(e) =>
-                    onChangeSlide((s) =>
-                      s.layout === "quote" ? { ...s, data: { ...s.data, eyebrow: e.target.value } } : s
-                    )
-                  }
-                  className="ep-input"
-                />
-              </div>
               <ImageUploader
                 label="Портрет или логотип"
                 imageUrl={slide.data.avatarUrl}
@@ -2503,33 +2519,7 @@ export function SlideEditorPanel({
                 />
               </div>
               <section className="ep-group">
-                <div className="ep-head">
-                  <h3 className="ep-title">Картинки <span className="ep-count">{slide.data.items.length} из 4</span></h3>
-                  {slide.data.items.length < 4 && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onChangeSlide((s) =>
-                          s.layout === "gallery"
-                            ? {
-                                ...s,
-                                data: {
-                                  ...s.data,
-                                  items: [
-                                    ...s.data.items,
-                                    { url: "", tag: `Экран 0${s.data.items.length + 1}`, caption: "", fit: "contain" }
-                                  ]
-                                }
-                              }
-                            : s
-                        )
-                      }
-                      className="ep-btn ep-add"
-                    >
-                      <Plus size={14} aria-hidden /> Добавить картинку
-                    </button>
-                  )}
-                </div>
+                <h3 className="ep-title">Картинки <span className="ep-count">{slide.data.items.length} из 4</span></h3>
                 {slide.data.items.map((item, idx) => (
                   <div key={idx} className="ep-card">
                     <div className="ep-card-head">
@@ -2590,34 +2580,62 @@ export function SlideEditorPanel({
                         })
                       }
                     />
-                    <textarea rows={1} aria-label={`Метка картинки ${idx + 1}`}
-                      placeholder="Метка"
-                      value={item.tag || ""}
-                      onChange={(e) =>
-                        onChangeSlide((s) => {
-                          if (s.layout !== "gallery") return s;
-                          const items = [...s.data.items];
-                          items[idx] = { ...items[idx], tag: e.target.value };
-                          return { ...s, data: { ...s.data, items } };
-                        })
-                      }
-                      className="ep-input"
-                    />
-                    <textarea rows={1} aria-label={`Подпись картинки ${idx + 1}`}
-                      placeholder="Подпись"
-                      value={item.caption || ""}
-                      onChange={(e) =>
-                        onChangeSlide((s) => {
-                          if (s.layout !== "gallery") return s;
-                          const items = [...s.data.items];
-                          items[idx] = { ...items[idx], caption: e.target.value };
-                          return { ...s, data: { ...s.data, items } };
-                        })
-                      }
-                      className="ep-input"
-                    />
+                    <label className="ep-label">
+                      Метка
+                      <textarea rows={1} aria-label={`Метка картинки ${idx + 1}`}
+                        value={item.tag || ""}
+                        onChange={(e) =>
+                          onChangeSlide((s) => {
+                            if (s.layout !== "gallery") return s;
+                            const items = [...s.data.items];
+                            items[idx] = { ...items[idx], tag: e.target.value };
+                            return { ...s, data: { ...s.data, items } };
+                          })
+                        }
+                        className="ep-input"
+                      />
+                    </label>
+                    <label className="ep-label">
+                      Подпись
+                      <textarea rows={1} aria-label={`Подпись картинки ${idx + 1}`}
+                        value={item.caption || ""}
+                        onChange={(e) =>
+                          onChangeSlide((s) => {
+                            if (s.layout !== "gallery") return s;
+                            const items = [...s.data.items];
+                            items[idx] = { ...items[idx], caption: e.target.value };
+                            return { ...s, data: { ...s.data, items } };
+                          })
+                        }
+                        className="ep-input"
+                      />
+                    </label>
                   </div>
                 ))}
+                {slide.data.items.length < 4 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onChangeSlide((s) =>
+                        s.layout === "gallery"
+                          ? {
+                              ...s,
+                              data: {
+                                ...s.data,
+                                items: [
+                                  ...s.data.items,
+                                  { url: "", tag: `Экран 0${s.data.items.length + 1}`, caption: "", fit: "contain" }
+                                ]
+                              }
+                            }
+                          : s
+                      )
+                    }
+                    className="ep-btn ep-add"
+                  >
+                    <Plus size={14} aria-hidden /> Добавить картинку
+                  </button>
+                )}
                 <label className="ep-check">
                   <input
                     type="checkbox"
@@ -2663,49 +2681,11 @@ export function SlideEditorPanel({
                 />
               </div>
               <section className="ep-group">
-                <div className="ep-head">
-                  <h3 className="ep-title">Этапы <span className="ep-count">{slide.data.stages.length} из 7</span></h3>
-                  {slide.data.stages.length < 7 && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onChangeSlide((s) =>
-                          s.layout === "funnel"
-                            ? {
-                                ...s,
-                                data: {
-                                  ...s.data,
-                                  stages: [
-                                    ...s.data.stages,
-                                    { label: "Новый этап", value: "100", percent: 35, conversion: "35%", note: "" }
-                                  ]
-                                }
-                              }
-                            : s
-                        )
-                      }
-                      className="ep-btn ep-add"
-                    >
-                      <Plus size={14} aria-hidden /> Добавить этап
-                    </button>
-                  )}
-                </div>
+                <h3 className="ep-title">Этапы <span className="ep-count">{slide.data.stages.length} из 7</span></h3>
                 {slide.data.stages.map((st, idx) => (
                   <div key={idx} className="ep-card">
-                    <div className="ep-row">
-                      <textarea rows={1} aria-label={`Название этапа ${idx + 1}`}
-                        placeholder="Название этапа"
-                        value={st.label}
-                        onChange={(e) =>
-                          onChangeSlide((s) => {
-                            if (s.layout !== "funnel") return s;
-                            const stages = [...s.data.stages];
-                            stages[idx] = { ...stages[idx], label: e.target.value };
-                            return { ...s, data: { ...s.data, stages } };
-                          })
-                        }
-                        className="ep-input"
-                      />
+                    <div className="ep-card-head">
+                      <strong>Этап {idx + 1}</strong>
                       <button
                         type="button"
                         onClick={() =>
@@ -2722,6 +2702,21 @@ export function SlideEditorPanel({
                         <Trash2 size={14} aria-hidden />
                       </button>
                     </div>
+                    <label className="ep-label">
+                      Название этапа
+                      <textarea rows={1} aria-label={`Название этапа ${idx + 1}`}
+                        value={st.label}
+                        onChange={(e) =>
+                          onChangeSlide((s) => {
+                            if (s.layout !== "funnel") return s;
+                            const stages = [...s.data.stages];
+                            stages[idx] = { ...stages[idx], label: e.target.value };
+                            return { ...s, data: { ...s.data, stages } };
+                          })
+                        }
+                        className="ep-input"
+                      />
+                    </label>
                     <div className="ep-trio">
                       <label className="ep-label">
                         Значение
@@ -2772,21 +2767,47 @@ export function SlideEditorPanel({
                         />
                       </label>
                     </div>
-                    <textarea rows={1} aria-label={`Пояснение к этапу ${idx + 1}`}
-                      placeholder="Пояснение"
-                      value={st.note || ""}
-                      onChange={(e) =>
-                        onChangeSlide((s) => {
-                          if (s.layout !== "funnel") return s;
-                          const stages = [...s.data.stages];
-                          stages[idx] = { ...stages[idx], note: e.target.value };
-                          return { ...s, data: { ...s.data, stages } };
-                        })
-                      }
-                      className="ep-input"
-                    />
+                    <label className="ep-label">
+                      Пояснение
+                      <textarea rows={1} aria-label={`Пояснение к этапу ${idx + 1}`}
+                        value={st.note || ""}
+                        onChange={(e) =>
+                          onChangeSlide((s) => {
+                            if (s.layout !== "funnel") return s;
+                            const stages = [...s.data.stages];
+                            stages[idx] = { ...stages[idx], note: e.target.value };
+                            return { ...s, data: { ...s.data, stages } };
+                          })
+                        }
+                        className="ep-input"
+                      />
+                    </label>
                   </div>
                 ))}
+                {slide.data.stages.length < 7 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onChangeSlide((s) =>
+                        s.layout === "funnel"
+                          ? {
+                              ...s,
+                              data: {
+                                ...s.data,
+                                stages: [
+                                  ...s.data.stages,
+                                  { label: "Новый этап", value: "100", percent: 35, conversion: "35%", note: "" }
+                                ]
+                              }
+                            }
+                          : s
+                      )
+                    }
+                    className="ep-btn ep-add"
+                  >
+                    <Plus size={14} aria-hidden /> Добавить этап
+                  </button>
+                )}
                 <label className="ep-check">
                   <input
                     type="checkbox"
@@ -2864,45 +2885,14 @@ export function SlideEditorPanel({
                   />
                 </div>
               </div>
-              <div>
-                <label className="ep-label" htmlFor="ep-chart-callout">Вывод под графиком</label>
-                <textarea rows={1} id="ep-chart-callout"
-                  value={slide.data.callout || ""}
-                  onChange={(e) =>
-                    onChangeSlide((s) =>
-                      s.layout === "chart" ? { ...s, data: { ...s.data, callout: e.target.value } } : s
-                    )
-                  }
-                  className="ep-input"
-                />
-              </div>
               <section className="ep-group">
                 <div className="ep-head">
                   <h3 className="ep-title">Данные</h3>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onChangeSlide((s) =>
-                        s.layout === "chart"
-                          ? {
-                              ...s,
-                              data: {
-                                ...s.data,
-                                points: [...s.data.points, { label: `P${s.data.points.length + 1}`, value: 50 }]
-                              }
-                            }
-                          : s
-                      )
-                    }
-                    className="ep-btn ep-add"
-                  >
-                    <Plus size={14} aria-hidden /> Добавить точку
-                  </button>
+                  <ChartPaste
+                    hasExtraData={!!slide.data.secondaryLabel || slide.data.points.some(p=>p.secondaryValue!==undefined || p.tag)}
+                    apply={(points,unit)=>onChangeSlide(s=>s.layout==="chart" ?
+                    {...s,data:{...s.data,points,unit:unit||s.data.unit,secondaryLabel:""}} : s)}/>
                 </div>
-                <ChartPaste
-                  hasExtraData={!!slide.data.secondaryLabel || slide.data.points.some(p=>p.secondaryValue!==undefined || p.tag)}
-                  apply={(points,unit)=>onChangeSlide(s=>s.layout==="chart" ?
-                  {...s,data:{...s.data,points,unit:unit||s.data.unit,secondaryLabel:""}} : s)}/>
                 <div className="ep-pair">
                   <div>
                     <label className="ep-label" htmlFor="ep-chart-primary">Название ряда 1</label>
@@ -2931,8 +2921,8 @@ export function SlideEditorPanel({
                     />
                   </div>
                 </div>
-                {slide.data.points.length > 0 && <div className="ep-points ep-hint" aria-hidden="true">
-                  <span>Подпись</span><span>Ряд 1</span><span>Ряд 2</span><span>Метка</span>
+                {slide.data.points.length > 0 && <div className="ep-points" aria-hidden="true">
+                  {["Подпись", "Ряд 1", "Ряд 2", "Метка"].map(name => <span key={name} className="ep-label">{name}</span>)}
                 </div>}
                 {slide.data.points.map((pt, idx) => (
                   <div key={idx} className="ep-points">
@@ -3004,7 +2994,38 @@ export function SlideEditorPanel({
                     </button>
                   </div>
                 ))}
+                <button
+                  type="button"
+                  onClick={() =>
+                    onChangeSlide((s) =>
+                      s.layout === "chart"
+                        ? {
+                            ...s,
+                            data: {
+                              ...s.data,
+                              points: [...s.data.points, { label: `P${s.data.points.length + 1}`, value: 50 }]
+                            }
+                          }
+                        : s
+                    )
+                  }
+                  className="ep-btn ep-add"
+                >
+                  <Plus size={14} aria-hidden /> Добавить точку
+                </button>
               </section>
+              <div>
+                <label className="ep-label" htmlFor="ep-chart-callout">Вывод под графиком</label>
+                <textarea rows={1} id="ep-chart-callout"
+                  value={slide.data.callout || ""}
+                  onChange={(e) =>
+                    onChangeSlide((s) =>
+                      s.layout === "chart" ? { ...s, data: { ...s.data, callout: e.target.value } } : s
+                    )
+                  }
+                  className="ep-input"
+                />
+              </div>
             </>
           )}
 
@@ -3035,38 +3056,7 @@ export function SlideEditorPanel({
                 />
               </div>
               <section className="ep-group">
-                <div className="ep-head">
-                  <h3 className="ep-title">Колонки <span className="ep-count">{slide.data.columns.length} из 4</span></h3>
-                  {slide.data.columns.length < 4 && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onChangeSlide((s) =>
-                          s.layout === "columns"
-                            ? {
-                                ...s,
-                                data: {
-                                  ...s.data,
-                                  columns: [
-                                    ...s.data.columns,
-                                    {
-                                      badge: `0${s.data.columns.length + 1}`,
-                                      title: "Новый блок",
-                                      metric: "",
-                                      points: ["Тезис 1", "Тезис 2"]
-                                    }
-                                  ]
-                                }
-                              }
-                            : s
-                        )
-                      }
-                      className="ep-btn ep-add"
-                    >
-                      <Plus size={14} aria-hidden /> Добавить колонку
-                    </button>
-                  )}
-                </div>
+                <h3 className="ep-title">Колонки <span className="ep-count">{slide.data.columns.length} из 4</span></h3>
                 {slide.data.columns.map((col, idx) => (
                   <div key={idx} className="ep-card">
                     <div className="ep-card-head">
@@ -3092,19 +3082,21 @@ export function SlideEditorPanel({
                         </button>
                       )}
                     </div>
-                    <textarea rows={1} aria-label={`Заголовок колонки ${idx + 1}`}
-                      placeholder="Заголовок"
-                      value={col.title}
-                      onChange={(e) =>
-                        onChangeSlide((s) => {
-                          if (s.layout !== "columns") return s;
-                          const columns = [...s.data.columns];
-                          columns[idx] = { ...columns[idx], title: e.target.value };
-                          return { ...s, data: { ...s.data, columns } };
-                        })
-                      }
-                      className="ep-input"
-                    />
+                    <label className="ep-label">
+                      Заголовок
+                      <textarea rows={1} aria-label={`Заголовок колонки ${idx + 1}`}
+                        value={col.title}
+                        onChange={(e) =>
+                          onChangeSlide((s) => {
+                            if (s.layout !== "columns") return s;
+                            const columns = [...s.data.columns];
+                            columns[idx] = { ...columns[idx], title: e.target.value };
+                            return { ...s, data: { ...s.data, columns } };
+                          })
+                        }
+                        className="ep-input"
+                      />
+                    </label>
                     <div className="ep-trio">
                       <label className="ep-label">
                         Номер
@@ -3156,6 +3148,35 @@ export function SlideEditorPanel({
                       ? {...s, data:{...s.data, columns:s.data.columns.map((c,i) => i === idx ? {...c, points} : c)}} : s)}/>
                   </div>
                 ))}
+                {slide.data.columns.length < 4 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onChangeSlide((s) =>
+                        s.layout === "columns"
+                          ? {
+                              ...s,
+                              data: {
+                                ...s.data,
+                                columns: [
+                                  ...s.data.columns,
+                                  {
+                                    badge: `0${s.data.columns.length + 1}`,
+                                    title: "Новый блок",
+                                    metric: "",
+                                    points: ["Тезис 1", "Тезис 2"]
+                                  }
+                                ]
+                              }
+                            }
+                          : s
+                      )
+                    }
+                    className="ep-btn ep-add"
+                  >
+                    <Plus size={14} aria-hidden /> Добавить колонку
+                  </button>
+                )}
                 <label className="ep-check">
                   <input
                     type="checkbox"
@@ -3380,7 +3401,7 @@ export function SlideEditorPanel({
                           );
                           onSelectCanvasElement?.(copy.id);
                         }}
-                        className="ep-delete"
+                        className="ep-icon"
                       >
                         <Copy size={14} aria-hidden />
                       </button>
@@ -3452,19 +3473,21 @@ export function SlideEditorPanel({
                               <option value="black">Очень жирный</option>
                             </select>
                           </div>
-                          <div>
-                            <label className="ep-label" htmlFor="ep-canvas-el-color">Цвет текста</label>
+                        </div>
+                        <div className="ep-tint">
+                          <label className="ep-label">Цвет текста
                             <input id="ep-canvas-el-color"
                               type="color"
                               value={selectedEl.style?.color || "#F8FAFC"}
                               onChange={(e) =>
                                 updateSelectedEl({ style: { ...selectedEl.style, color: e.target.value } })
                               }
-                              className="ep-color mt-1.5"
+                              className="ep-color"
                             />
-                          </div>
-                          <div>
-                            <label className="ep-label" htmlFor="ep-canvas-el-fill">Заливка</label>
+                          </label>
+                        </div>
+                        <div className="ep-tint">
+                          <label className="ep-label">Заливка
                             <input id="ep-canvas-el-fill"
                               type="color"
                               value={
@@ -3477,27 +3500,36 @@ export function SlideEditorPanel({
                                   style: { ...selectedEl.style, backgroundColor: e.target.value }
                                 })
                               }
-                              className="ep-color mt-1.5"
+                              className="ep-color"
                             />
-                          </div>
-                        </div>
-                        <div className="cs-segments ep-seg" role="group" aria-label="Выравнивание текста">
-                          {(
-                            [
-                              ["left", "Слева"],
-                              ["center", "По центру"],
-                              ["right", "Справа"]
-                            ] as const
-                          ).map(([align, name]) => (
-                            <button
-                              key={align}
-                              type="button"
-                              aria-pressed={(selectedEl.style?.align ?? "left") === align}
-                              onClick={() => updateSelectedEl({ style: { ...selectedEl.style, align } })}
-                            >
-                              {name}
+                          </label>
+                          {selectedEl.style?.backgroundColor && (
+                            <button type="button" className="ep-link ep-quiet" aria-label="Убрать заливку"
+                              onClick={() => updateSelectedEl({ style: { ...selectedEl.style, backgroundColor: undefined } })}>
+                              Убрать
                             </button>
-                          ))}
+                          )}
+                        </div>
+                        <div>
+                          <span className="ep-label">Выравнивание текста</span>
+                          <div className="cs-segments ep-seg mt-1.5" role="group" aria-label="Выравнивание текста">
+                            {(
+                              [
+                                ["left", "Слева"],
+                                ["center", "По центру"],
+                                ["right", "Справа"]
+                              ] as const
+                            ).map(([align, name]) => (
+                              <button
+                                key={align}
+                                type="button"
+                                aria-pressed={(selectedEl.style?.align ?? "left") === align}
+                                onClick={() => updateSelectedEl({ style: { ...selectedEl.style, align } })}
+                              >
+                                {name}
+                              </button>
+                            ))}
+                          </div>
                         </div>
                       </>
                     )}
@@ -3557,7 +3589,7 @@ export function SlideEditorPanel({
                     )}
 
                     {selectedEl.type === "table" &&
-                      <CanvasCells key={selectedEl.id} element={selectedEl} update={updateSelectedEl}/>}
+                      <CanvasCells key={"cells-" + selectedEl.id} element={selectedEl} update={updateSelectedEl}/>}
 
                     <CanvasProperties key={selectedEl.id} element={selectedEl} update={updateSelectedEl}/>
 
@@ -3762,7 +3794,7 @@ export function SlideEditorPanel({
                             className="ep-color"
                           />
                         </div>
-                        {selectedEl.style?.backgroundColor && (
+                        {selectedEl.type !== "text" && selectedEl.type !== "shape" && selectedEl.style?.backgroundColor && (
                           <button
                             type="button"
                             className="ep-btn ep-chip self-start"
@@ -3801,12 +3833,11 @@ export function SlideEditorPanel({
                         </p>
                       </div>
                     )}
-                    <div className="ep-wrap" role="group" aria-label="Элементы экрана">
+                    <div className="ep-pair ep-checks" role="group" aria-label="Элементы экрана">
                       <ScreenElementToggle
                         toggleKey="fullBleed"
                         label="Во весь экран"
                         active={isFullBleed}
-                        accent
                         onClick={() => {
                           const next = !isFullBleed;
                           patchCanvas({
@@ -3845,47 +3876,49 @@ export function SlideEditorPanel({
                     </div>
                     {picture ? (
                       <p className="cs-tip">Исходный фон холста сохранён.
-                        <button type="button" className="cs-action" onClick={() => setActiveTab("appearance")}>Изменить картинку на фоне</button>
+                        <button type="button" className="ep-btn ep-chip" onClick={() => setActiveTab("appearance")}>Изменить картинку на фоне</button>
                       </p>
                     ) : <>
-                      <div>
-                        <label className="ep-label" htmlFor="ep-background">Цвет фона</label>
-                        <div className="ep-wrap mt-1.5">
+                      <div className="ep-tint">
+                        <label className="ep-label">Цвет фона
                           <input id="ep-background"
                             type="color"
                             value={slide.data.backgroundColor || "#050814"}
                             onChange={(e) => patchCanvas({ backgroundColor: e.target.value })}
                             className="ep-color"
                           />
-                          {slide.data.backgroundColor && (
-                            <button
-                              type="button"
-                              onClick={() => patchCanvas({ backgroundColor: undefined })}
-                              className="ep-link ep-quiet"
-                            >
-                              Сбросить
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                      <div className="cs-segments ep-seg" role="group" aria-label="Что на фоне">
-                        {(
-                          [
-                            ["image", "Картинка"],
-                            ["video", "Видео"],
-                            ["html", "Свой код"]
-                          ] as const
-                        ).map(([m, lbl]) => (
+                        </label>
+                        {slide.data.backgroundColor && (
                           <button
-                            key={m}
                             type="button"
-                            data-bg-mode={m}
-                            aria-pressed={bgMode === m}
-                            onClick={() => patchCanvas({ backgroundMode: m })}
+                            onClick={() => patchCanvas({ backgroundColor: undefined })}
+                            className="ep-link ep-quiet"
                           >
-                            {lbl}
+                            Сбросить
                           </button>
-                        ))}
+                        )}
+                      </div>
+                      <div>
+                        <span className="ep-label">Что на фоне</span>
+                        <div className="cs-segments ep-seg mt-1.5" role="group" aria-label="Что на фоне">
+                          {(
+                            [
+                              ["image", "Картинка"],
+                              ["video", "Видео"],
+                              ["html", "Свой код"]
+                            ] as const
+                          ).map(([m, lbl]) => (
+                            <button
+                              key={m}
+                              type="button"
+                              data-bg-mode={m}
+                              aria-pressed={bgMode === m}
+                              onClick={() => patchCanvas({ backgroundMode: m })}
+                            >
+                              {lbl}
+                            </button>
+                          ))}
+                        </div>
                       </div>
                       {bgMode === "image" && (
                         <ImageUploader

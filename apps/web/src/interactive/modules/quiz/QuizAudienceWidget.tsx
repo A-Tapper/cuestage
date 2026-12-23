@@ -71,7 +71,7 @@ export function QuizAudienceWidget({ config, state, leaderboard, metaLabel }: Pr
             {picked === null
               ? "Вы пропустили этот раунд."
               : picked === state.correctIndex
-                ? "Верно!"
+                ? "Верно."
                 : "Не угадали. Верный вариант отмечен зелёным."}
             {rank >= 0 && " Всего баллов: " + leaderboard[rank].score}
           </div>

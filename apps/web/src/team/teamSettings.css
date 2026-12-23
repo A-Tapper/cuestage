@@ -1,44 +1,42 @@
 .ts-page {
-  --v:#5b36df; --line:#e9e7f0; --sub:#676375;
-  font:400 16px/1.45 "T-Sans",system-ui,sans-serif; background:white; color:#211d31; min-height:100dvh;
+  --v:var(--ui-accent); --line:var(--ui-line); --sub:var(--ui-muted);
+  font:400 16px/1.45 "T-Sans",system-ui,sans-serif; background:white; color:var(--ui-ink); min-height:100dvh;
 }
-.ts-page main {width:min(1120px,91%); margin:auto; padding:52px 0 80px}
+.ts-page main {width:min(1240px,91%); margin:auto; padding:52px 0 80px}
 .ts-page h1 {font-weight:700; font-size:clamp(34px,4vw,48px); line-height:1.08; letter-spacing:-.048em}
 .ts-page h2 {font-weight:700; font-size:26px; line-height:1.2; letter-spacing:-.035em}
 .ts-page h3 {font-weight:500; font-size:18px; letter-spacing:-.02em}
 .ts-page main p {color:var(--sub); margin-top:8px; text-wrap:pretty}
-.ts-page main p[role=alert],.ts-page .ts-danger {color:#b22044}
+.ts-page main p[role=alert],.ts-page .ts-danger {color:var(--ui-danger)}
 .ts-page main p.ts-notice {color:#12744a}
 .ts-page main > p[role] {margin:0 0 16px}
 .ts-page main :is(button,a,summary) {cursor:pointer}
-.ts-page main button:disabled {opacity:.55; cursor:default}
-.ts-page main :focus-visible {outline:3px solid #a492ff; outline-offset:3px}
-.ts-page main :is(input,select,textarea) {width:100%; min-width:0; border:1px solid #dddbe6; padding:12px 14px; border-radius:12px; color:#211d31; background:white; min-height:48px; font-size:16px; font-weight:400}
-.ts-heading,.ts-row,.ts-person,.ts-key,.ts-user-actions,.ts-switch {display:flex; align-items:center; gap:14px}
+.ts-page main button:disabled {opacity:var(--ui-disabled); cursor:default}
+.ts-page main :focus-visible {outline:2px solid var(--ui-focus); outline-offset:2px}
+.ts-page main :is(input,select,textarea) {width:100%; min-width:0; border:1px solid var(--line); padding:9px 12px; border-radius:var(--ui-r); color:var(--ui-ink); background:white; min-height:var(--ui-h); font-size:14px; line-height:20px; font-weight:400}
+.ts-page main select {appearance:none; padding-right:36px; background:white var(--ui-chevron) right 12px center/16px no-repeat}
+.ts-heading,.ts-row,.ts-person,.ts-key,.ts-user-actions {display:flex; align-items:center; gap:14px}
 .ts-heading {justify-content:space-between}
 .ts-row {flex-wrap:wrap}
 .ts-btn,.ts-icon,.ts-text {
   display:inline-flex; align-items:center; justify-content:center; gap:8px;
-  font-weight:500; font-size:15px; min-height:44px; border-radius:12px;
+  font-weight:600; font-size:13px; min-height:var(--ui-h); border-radius:var(--ui-r);
 }
-.ts-btn {padding:10px 18px; background:#f4f3f8}
-.ts-btn:hover,.ts-icon:hover {background:#edebf5}
-.ts-btn.ts-primary {color:white; background:var(--v)}
-.ts-btn.ts-primary:hover {background:#4624be}
-.ts-text {color:var(--v)}
-.ts-text:hover {text-decoration:underline}
-.ts-icon {width:44px; flex:none}
-.ts-switch {margin:26px 0 32px; border-bottom:1px solid var(--line); gap:26px}
-.ts-switch button {height:48px; color:var(--sub); font-weight:500; border-bottom:3px solid transparent}
-.ts-switch button[aria-pressed=true] {border-color:var(--v); color:var(--v)}
+.ts-btn {padding:0 16px; background:white; border:1px solid var(--line)}
+.ts-btn:hover,.ts-icon:hover,.ts-text:hover {background:var(--ui-accent-soft)}
+.ts-btn.ts-primary {color:white; background:var(--v); border-color:var(--v)}
+.ts-btn.ts-primary:hover {background:var(--ui-accent-ink)}
+.ts-text {padding:0 12px; color:var(--v)}
+.ts-icon {width:var(--ui-h); flex:none}
+.ts-switch {margin:24px 0 32px}
 .ts-tools {margin:24px 0}
 .ts-search {position:relative; width:min(340px,100%)}
-.ts-search svg {position:absolute; left:14px; top:15px; color:var(--sub)}
-.ts-page main .ts-search input {padding-left:44px}
+.ts-search svg {position:absolute; left:12px; top:11px; color:var(--sub)}
+.ts-page main .ts-search input {padding-left:40px}
 .ts-people {margin-bottom:18px; font-size:15px}
-.ts-people > div {display:grid; grid-template-columns:minmax(0,1fr) 15% 16% 11% 288px; align-items:center; gap:10px; padding:18px 0; border-bottom:1px solid var(--line)}
+.ts-people > div {display:grid; grid-template-columns:minmax(0,1fr) 15% 16% 11% 320px; align-items:center; gap:10px; padding:18px 0; border-bottom:1px solid var(--ui-line-soft)}
 .ts-people > div:first-child {padding:10px 0; font-size:14px; color:var(--sub)}
-.ts-user-actions {justify-content:flex-end; color:var(--sub); gap:14px; flex-wrap:wrap}
+.ts-user-actions {justify-content:flex-end; color:var(--sub); gap:0; flex-wrap:wrap}
 .ts-person > span {height:42px; width:42px; flex:none; border-radius:50%; background:#edeaff; color:var(--v); font-weight:500; display:grid; place-items:center; font-size:18px}
 .ts-people > div:nth-child(odd) .ts-person > span {background:#fff3c0; color:#6a4c01}
 .ts-person strong,.ts-preset strong {font-size:16px; font-weight:500}
@@ -49,7 +47,7 @@
 .ts-status[data-state=on]:before {background:#1aa76b}
 .ts-status[data-state=pending]:before {background:#e4a128}
 .ts-packs {display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:16px; margin:22px 0 44px}
-.ts-packs button {display:grid; grid-template-columns:1fr auto; align-items:center; padding:18px; border-radius:18px; text-align:left; background:#f5f3fc}
+.ts-packs button {display:grid; grid-template-columns:1fr auto; grid-template-rows:auto auto 1fr; align-items:center; padding:18px; border-radius:var(--ui-r-card); text-align:left; background:#f5f3fc}
 .ts-packs button.ts-brand {background:#fff7cc}
 .ts-packs button.ts-bets {background:#ece8ff}
 .ts-packs img {height:120px; margin:auto auto 14px; grid-column:1/-1; object-fit:contain}
@@ -58,57 +56,62 @@
 .ts-packs button[aria-checked=true] span {background:var(--v)}
 .ts-packs button[aria-checked=true] span:before {margin-left:auto}
 .ts-packs button[aria-checked=false] img {filter:grayscale(1); opacity:.65}
-.ts-modal {margin:auto; width:min(460px,92vw); border:0; padding:28px; border-radius:22px; box-shadow:0 16px 90px #190d4036; color:#211d31; background:#fff}
-.ts-modal::backdrop {background:#20163866; backdrop-filter:blur(3px)}
-.ts-modal label {display:block; font-size:15px; font-weight:500; margin:18px 0 0}
+.ts-modal {margin:auto; width:min(460px,92vw); border:0; padding:24px; border-radius:var(--ui-r-dialog); box-shadow:0 16px 90px #190d4036; color:var(--ui-ink); background:#fff}
+.ts-modal::backdrop {background:#1c183c59; backdrop-filter:blur(3px)}
+.ts-modal label {display:block; font-size:13px; font-weight:500; margin:18px 0 0}
 .ts-modal label :is(input,select,textarea) {margin-top:7px}
 .ts-modal #ts-login-hint {font-size:13px}
-.ts-modal .ts-btn {width:100%; margin-top:22px}
-.ts-modal > .ts-text {width:100%; margin-top:8px}
+.ts-footer {display:flex; justify-content:flex-end; gap:8px; margin-top:24px}
 .ts-modal p {font-size:15px}
+.ts-modal .ts-row {margin:8px 0 0 -12px}
 .ts-secret > div {display:flex; gap:6px; margin-top:6px}
 .ts-agent {max-width:940px; margin:auto}
-.ts-hero {display:flex; align-items:center; justify-content:space-between; gap:18px; padding:20px 6%; background:linear-gradient(105deg,#f4f1ff,#e7e1ff); border-radius:24px}
+.ts-hero {display:flex; align-items:center; justify-content:space-between; gap:18px; padding:20px 6%; background:linear-gradient(105deg,#f4f1ff,#e7e1ff); border-radius:var(--ui-r-card)}
 .ts-hero div {max-width:520px}
 .ts-hero img {height:180px; width:24%; object-fit:contain}
 .ts-agent section {margin-top:40px}
-.ts-key {padding:24px; border-radius:18px; border:1px solid var(--line)}
+.ts-key {padding:24px; border-radius:var(--ui-r-card); border:1px solid var(--line)}
 .ts-key {margin-top:20px}
 .ts-key > svg {margin-bottom:0}
 .ts-key .ts-row {margin-left:auto}
 .ts-agent ol {list-style:decimal; padding-left:22px; margin:22px 0}
 .ts-agent li {padding-left:4px; margin:12px 0}
-.ts-agent li a,.ts-agent summary {color:var(--v); font-weight:500}
+.ts-agent li a {color:var(--v); font-weight:500}
+.ts-agent details {padding:0 16px; border:1px solid var(--line); border-radius:var(--ui-r-card)}
+.ts-agent details[open] {padding-bottom:16px}
+.ts-agent summary {padding:10px 0; font-size:14px; line-height:20px; font-weight:600}
 .ts-agent li a:hover {text-decoration:underline}
 .ts-agent code,.ts-agent dt {font:500 .9em/1.45 ui-monospace,monospace; background:#f5f4fa; padding:1px 4px; border-radius:4px; overflow-wrap:anywhere}
 .ts-agent dt {margin-top:12px; display:inline-block}
 .ts-agent dd {font-size:15px; color:var(--sub)}
-@media(max-width:1000px) {
-  .ts-tools {align-items:start; flex-wrap:wrap}
+@media(max-width:1200px) {
+  .ts-tools {flex-wrap:wrap}
   .ts-people > div {grid-template-columns:minmax(0,1fr) 22% 23% 16%; gap:8px}
-  .ts-user-actions {grid-column:1/-1; justify-content:flex-start}
+  /* Under the name: past the 42px avatar and its gap, less the button's own padding. */
+  .ts-user-actions {grid-column:1/-1; justify-content:flex-start; margin:-4px 0 -8px 44px}
   .ts-user-actions:has(span) {display:none}
 }
 @media(max-width:690px){
   .ts-page main {padding:30px 0 60px}
   .ts-page h2 {font-size:23px}
   .ts-switch {margin:18px 0 24px}
+  .ts-page main :is(input,select,textarea) {font-size:16px}
   .ts-people > div:first-child {display:none}
   .ts-people > div {grid-template-columns:1fr; gap:6px; font-size:14px}
   .ts-people > div > span {margin-left:56px}
-  .ts-user-actions {column-gap:18px;row-gap:0}
   .ts-mcp:before {content:"MCP · "}
-  .ts-user-actions button,.ts-row :is(button,a) {font-size:14px}
   .ts-search {width:100%}
   .ts-tools,.ts-row {gap:10px}
   .ts-tools > button {width:100%}
   .ts-modal {padding:20px}
+  .ts-footer {flex-wrap:wrap}
+  .ts-footer > * {flex:1 1 auto}
   .ts-packs {grid-template-columns:1fr; gap:10px; margin-bottom:32px}
-  .ts-packs button {grid-template-columns:66px 1fr auto; gap:16px; padding:10px 16px}
+  .ts-packs button {grid-template-columns:66px 1fr auto; grid-template-rows:auto; gap:16px; padding:10px 16px}
   .ts-packs img {grid-column:1; height:65px; margin:0}
   .ts-tools .ts-row {gap:8px}
-  .ts-tools .ts-text {width:100%; justify-content:start}
-  .ts-tools .ts-btn {flex:1; padding:10px; min-width:128px}
+  .ts-tools .ts-text {order:1; width:100%; justify-content:start; padding:0}
+  .ts-tools .ts-btn {flex:1; padding:0 10px; min-width:128px}
   .ts-key {flex-wrap:wrap; padding:16px}
   .ts-key .ts-row {width:100%; justify-content:space-between}
   .ts-hero {position:relative; padding:24px 20px}
@@ -120,32 +123,34 @@
 .ts-page main p.ts-notice {
   position:fixed; z-index:40; bottom:24px; left:50%; transform:translateX(-50%); padding:13px 20px;
   background:#28243b; color:#fff; box-shadow:0 8px 24px #1e193533; width:max-content; max-width:90vw;
-  border-radius:14px; font-size:15px; pointer-events:none;
+  border-radius:var(--ui-r-pop); font-size:15px; pointer-events:none;
 }
-.ts-agent .ts-switch {margin-top:16px}
+.ts-agent .ts-switch {margin-top:24px}
 .ts-steps {counter-reset:agent}
 .ts-agent .ts-steps section {margin-top:0; padding:0 0 32px 58px; position:relative; counter-increment:agent}
 .ts-steps section:before {
   content:counter(agent); position:absolute; top:-3px; left:0; width:38px; height:38px;
   border-radius:50%; display:grid; place-items:center; background:#efebff; color:var(--v); font-weight:700;
 }
-.ts-steps section:not(:last-child):after {content:""; position:absolute; top:46px; left:18px; bottom:12px; border-left:1px solid #dfd7ff}
 .ts-steps .ts-btn {margin-top:14px}
 .ts-steps .ts-key .ts-btn {margin-top:0}
 .ts-steps details {margin-top:18px}
-.ts-steps .ts-key {background:#faf9fe; padding:18px 22px}
+.ts-steps .ts-key {background:var(--ui-accent-soft); padding:18px 22px}
 .ts-steps .ts-key > button {margin-left:auto}
-.ts-copybox {background:#f7f6fa; border-radius:16px; margin-top:16px; padding:16px 20px 6px}
+.ts-copybox {background:var(--ui-accent-soft); border-radius:var(--ui-r-card); margin-top:16px; padding:16px 20px 6px}
+.ts-page main .ts-copybox + p {margin-top:18px}
+.ts-page main details p:has(> strong:only-child) {color:var(--ui-ink); font-size:14px}
+.ts-page details p:has(> strong:only-child) + .ts-copybox {margin-top:8px}
+.ts-copybox .ts-text {margin-left:-12px}
+.ts-copybox .ts-text:hover {background:white}
 .ts-copybox > div {color:#3b3551; user-select:all; overflow-wrap:anywhere}
 .ts-copybox code {display:block; color:#3b3551; background:transparent; white-space:pre-wrap; padding:0; user-select:all}
 .ts-steps .ts-connection p[role=status] {color:#106941}
 .ts-key > svg {flex:none}
 @media(max-width:690px) {
   .ts-agent .ts-steps section {padding-left:0}
-  .ts-steps section:not(:last-child):after {display:none}
   .ts-steps h2 {padding-left:44px; font-size:21px; min-height:36px; display:flex; align-items:center}
   .ts-steps section:before {width:32px; height:32px; top:2px}
-  .ts-agent .ts-switch {gap:16px; font-size:15px}
   .ts-steps .ts-key {padding:14px}
   .ts-steps .ts-key > button {margin-left:0; width:100%}
   .ts-copybox {padding:14px 16px 6px}
@@ -156,23 +161,24 @@
 .ts-tools:has(.ts-search) {justify-content:start}
 @media(max-width:690px){
   .ts-page main .ts-user-filter {flex:1; min-width:140px}
-  .ts-tools .ts-reload {width:44px}
+  .ts-tools .ts-reload {width:var(--ui-h)}
 }
 .ts-mcp {color:var(--sub)}
-.ts-page main .ts-local {background:#fff5cb;padding:12px;border-radius:12px;color:#654709}
+.ts-page main .ts-local {background:#fff5cb;padding:12px;border-radius:var(--ui-r);color:#654709}
 .ts-summary {display:grid;grid-template-columns:auto 1fr;gap:10px;padding:16px 0;margin-top:12px;border-block:1px solid var(--line);font-size:14px}
 .ts-summary dt {color:var(--sub)}
 .ts-summary dd {text-align:right}
-.ts-btn.ts-destructive {background:#b22044;color:white}
+.ts-btn.ts-destructive {background:var(--ui-danger);border-color:var(--ui-danger);color:white}
+.ts-btn.ts-destructive:hover {background:#961a39}
 .ts-packs small {grid-column:1/-1;align-self:start;margin-top:8px;opacity:.8;font-size:14px}
 .ts-library {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(312px,100%),1fr));gap:20px}
-.ts-preset {display:block;position:relative;border:1px solid var(--line);padding:0;border-radius:18px}
-.ts-preset:hover {border-color:#a492ff}
+.ts-preset {display:block;position:relative;border:1px solid var(--line);padding:0;border-radius:var(--ui-r-card)}
+.ts-preset:hover {border-color:var(--ui-focus)}
 .ts-preset .ts-preview {margin:0 0 12px}
 .ts-edit {padding:14px 14px 52px;text-align:left;width:100%;border-radius:inherit;overflow-wrap:anywhere}
 .ts-preset .ts-edit > p {margin-top:6px}
-.ts-preset .ts-text {position:absolute;left:14px;bottom:4px}
-.ts-preset .ts-icon {position:absolute;right:6px;bottom:4px}
+.ts-preset .ts-text {position:absolute;left:2px;bottom:6px}
+.ts-preset .ts-icon {position:absolute;right:6px;bottom:6px}
 .ts-filter {margin-bottom:20px;font-size:14px;color:var(--sub)}
 .ts-modal:has(.ts-editor) {width:min(920px,94vw)}
 .ts-editor {display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:26px}

@@ -12,7 +12,7 @@
 .report small,.report p,.report th,.report dt {color:var(--muted); font-size:14px; font-weight:400}
 .report p {margin:12px 0}
 .report p[role=alert] {color:#a82939}
-.report dl,.report section {background:white; border:1px solid var(--line); border-radius:20px; padding:clamp(16px,2vw,26px)}
+.report dl,.report section {background:white; border:1px solid var(--line); border-radius:var(--ui-r-card); padding:clamp(16px,2vw,26px)}
 .report dl {display:grid; gap:18px; grid-template-columns:repeat(4,1fr); margin:24px 0 4px}
 .report dd {font-size:30px; margin-top:4px; color:var(--violet)}
 .rep-grid {display:grid; grid-template-columns:1.5fr 1fr; gap:18px}
@@ -33,7 +33,6 @@
 @media(max-width:760px) {
   .rep-grid {display:block}
   .report dl {grid-template-columns:repeat(2,1fr)}
-  .report .dc-btn {padding:10px; min-height:44px}
 }
 .rep-actions span {font-size:17px; padding:8px 12px; border-radius:12px; background:#f6f4fd}
 .report :is(h1,h2,h3,p,li,td) {white-space:pre-line}

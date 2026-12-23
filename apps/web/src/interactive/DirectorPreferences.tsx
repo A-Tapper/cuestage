@@ -1,8 +1,10 @@
 import { useState } from "react";
+import { Contrast } from "lucide-react";
 
-const defaults = {laser:"L",qr:"Q",pause:"B",jump:"G",next:"N",prev:"P"};
+const defaults = {next:"N",prev:"P",laser:"L",qr:"Q",pause:"B",jump:"G"};
 type Action = keyof typeof defaults;
-const labels:Record<Action,string> = {laser:"Указка",qr:"QR-код",pause:"Пауза",jump:"Перейти к слайду",next:"Вперёд",prev:"Назад"};
+const labels:Record<Action,string> = {laser:"Указка",qr:"QR-код",pause:"Чёрный экран",jump:"Перейти к слайду",next:"Вперёд",prev:"Назад"};
+const fixed:Partial<Record<Action,string[]>> = {next:["→","Пробел"],prev:["←"]};
 const id = "cuestage.director.v1";
 function load() {
   const initial = {keys:defaults,contrast:false};
@@ -20,17 +22,15 @@ export function useDirectorPreferences() {
     try { localStorage.setItem(id,JSON.stringify(next)); } catch { /* Use session state. */ }
   }
   const {keys,contrast} = prefs;
-  const toggle = <button type="button" className="dc-btn" aria-pressed={contrast}
-    onClick={()=>save({...prefs,contrast:!contrast})}>Высокая контрастность</button>;
+  const toggle = <button type="button" className="dc-toggle" role="switch" aria-checked={contrast}
+    onClick={()=>save({...prefs,contrast:!contrast})}><Contrast size={18}/>Высокая контрастность<span/></button>;
   const settings = <div className="dc-shortcuts">
-    <div><kbd>→ / Пробел</kbd><span>Следующий шаг</span></div>
-    <div><kbd>←</kbd><span>Предыдущий шаг</span></div>
     {(Object.keys(defaults) as Action[]).map(k=><div key={k}>
       <label htmlFor={"key-"+k}>{labels[k]}</label>
-      <select id={"key-"+k} value={keys[k]} onChange={event=>save({...prefs,keys:{...keys,[k]:event.target.value}})}>
+      <span>{fixed[k]?.map(key=><kbd key={key}>{key}</kbd>)}<select id={"key-"+k} value={keys[k]} onChange={event=>save({...prefs,keys:{...keys,[k]:event.target.value}})}>
         {Array.from("ABCDEFGHIJKLMNOPQRSTUVWXYZ",letter=>
           <option key={letter} disabled={letter!==keys[k] && Object.values(keys).includes(letter)}>{letter}</option>)}
-      </select>
+      </select></span>
     </div>)}
     <p>Клавиши работают в любой раскладке. Настройки сохраняются в этом браузере.</p>
     <button className="dc-btn" onClick={()=>save({...prefs,keys:defaults})}>Сбросить клавиши</button>

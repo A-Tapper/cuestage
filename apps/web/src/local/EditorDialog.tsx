@@ -22,6 +22,11 @@ export function EditorDialog({
   useEffect(() => {
     const node = dialog.current!;
     node.showModal();
+    // Never the close button. On touch a field would raise the keyboard over the dialog.
+    const field = matchMedia("(hover:none)").matches ? null : node.querySelector<HTMLElement>(
+      ".le-dialog-body :is(select,textarea,input:not([type=checkbox],[type=radio],[type=file],[type=color],[type=range])):not(:disabled,[readonly])"
+    );
+    (field ?? node.querySelector<HTMLElement>("footer .le-play:not(:disabled)") ?? node.querySelector("h2")!).focus();
     return () => node.close();
   }, []);
   return (
@@ -35,7 +40,7 @@ export function EditorDialog({
       }}
     >
       <header>
-        <h2 id={heading}>{title}</h2>
+        <h2 id={heading} tabIndex={-1}>{title}</h2>
         <button className="le-icon" disabled={busy} onClick={close} aria-label="Закрыть">
           <X />
         </button>

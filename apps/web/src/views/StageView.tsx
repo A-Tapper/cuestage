@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Navigate, useParams } from "react-router-dom";
-import { Clock, Keyboard, Maximize2, Minimize2, Monitor, RefreshCw, Scan, X } from "lucide-react";
+import { Clock, Keyboard, Maximize2, Minimize2, RefreshCw, Scan, X } from "lucide-react";
 import { getSocket } from "../app/socketClient";
 import { ShowScreen } from "../interactive/ShowScreen";
 import { StageSound } from "../interactive/modules/sounds/StageSound";
@@ -121,9 +121,9 @@ export function StageView() {
     </div>}
     <div className="show-toolbar" role="toolbar" aria-label="Экран показа"
       onClick={e => {if (e.detail > 0) (e.target as HTMLElement).closest("button")?.blur();}}>
-      <span data-live={ready && snapshot.broadcastLive}><Monitor/>{!ready ? "Нет связи" : snapshot.broadcastLive ? "В эфире" : "Репетиция"}</span>
-      <button aria-pressed={safe} onClick={()=>setSafe(v=>!v)}><Scan/>Зона Zoom <kbd>Z</kbd></button>
-      <button aria-pressed={timer} onClick={()=>setTimer(v=>!v)}><Clock/>Таймер <kbd>T</kbd></button>
+      <span data-live={ready && snapshot.broadcastLive}>{!ready ? "Нет связи" : snapshot.broadcastLive ? "В эфире" : "Репетиция"}</span>
+      <button aria-pressed={safe} title="Зона Zoom (Z)" onClick={()=>setSafe(v=>!v)}><Scan/>Зона Zoom <kbd>Z</kbd></button>
+      <button aria-pressed={timer} title="Таймер (T)" onClick={()=>setTimer(v=>!v)}><Clock/>Таймер <kbd>T</kbd></button>
       <StageSound key={deckId} connected={ready} live={!!snapshot.broadcastLive}/>
       {(permitted || canUnlock) && <button disabled={!ready} aria-pressed={keys && permitted}
         title="Листать стрелками или пробелом" onClick={() => {
@@ -135,9 +135,9 @@ export function StageView() {
             setPin(value);
           }
           setKeys(v=>!v);
-        }}><Keyboard/>{keys ? "Листайте стрелками" : "Клавиатура"}</button>}
+        }}><Keyboard/>Листать стрелками</button>}
       {permitted && !snapshot.curtainOpen && <button onClick={()=>getSocket()?.connected && getSocket()?.emit("curtain:setOpen",{open:true})}>Показать слайд</button>}
-      {document.fullscreenEnabled && <button onClick={toggleFullscreen}>
+      {document.fullscreenEnabled && <button title="Полный экран (F)" onClick={toggleFullscreen}>
         {fullscreen ? <Minimize2/> : <Maximize2/>}{fullscreen ? "Выйти" : "Полный экран"} <kbd>F</kbd>
       </button>}
     </div>

@@ -1,7 +1,7 @@
 import { artworkUrl } from "../handoff/artwork";
 import { useEffect, useState, type FormEvent } from "react";
 import { useLocation } from "react-router-dom";
-import { Check, Copy, Download, FileArchive, KeyRound, Lock, Radio, RotateCw } from "lucide-react";
+import { Check, Copy, Download, FileArchive, KeyRound, Radio, RotateCw } from "lucide-react";
 import { AgentFileCheck } from "./AgentFileCheck";
 import "./agentSetup.css";
 import { api, useTeam, type Session } from "./api";
@@ -82,7 +82,7 @@ function Connection() {
         <p>{watch === "init" ? "Получаем последнее время обращения…" : watch ? "В течение минуты отправьте агенту команду выше." :
           last ? "Последний запрос " + timestamp.format(last) : "Запустите проверку и отправьте команду агенту."}</p>
       </div>
-      <button className="ts-btn ts-primary" onClick={() => {
+      <button className="ts-btn" onClick={() => {
         setError(""); setStatus("");
         setWatch(watch ? undefined : "init");
       }}><RotateCw size={16}/>{watch ? "Остановить" : "Проверить подключение"}</button>
@@ -135,28 +135,14 @@ export function AgentSetup({s}:{s:ReturnType<typeof useTeamSettings>}) {
         <p>Для черновика на компьютере хватит навыка CueStage. Чтобы агент работал с проектами команды, подключите Studio через MCP.</p></div>
       <img src={artworkUrl("illus/skill")} alt=""/>
     </div>
-    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(260px,1fr))", gap: 12, marginBottom: 16 }}>
-      <div style={{ padding: 14, borderRadius: 14, border: "1px solid #e6e2f0", background: "#fff" }}>
-        <strong style={{ display: "block", marginBottom: 4 }}>Онлайн · Studio + Эфир</strong>
-        <p style={{ margin: 0, fontSize: 13, color: "#57526b" }}>
-          Командная работа, все 18 макетов, холсты/видео/HTML, импорт PPTX/PDF, пульт ведущего, сцена Zoom и зал по QR.
-        </p>
-      </div>
-      <div style={{ padding: 14, borderRadius: 14, border: "1px solid #e6e2f0", background: "#faf9fd" }}>
-        <strong style={{ display: "block", marginBottom: 4 }}>Локально · Агент + Офлайн</strong>
-        <p style={{ margin: 0, fontSize: 13, color: "#57526b" }}>
-          Приватная сборка с ИИ-агентом без выгрузки исходников, автономная репетиция на <code>127.0.0.1</code> и двусторонний перенос через <code>.cuestage.zip</code> и <code>node sync.mjs pull / push</code>.
-        </p>
-      </div>
-    </div>
-    <div className="ag-status" role="status">
-      <Radio size={18}/>
-      {!active ? "MCP · ключ не создан" : s.user?.mcpLastUsedAt ? "MCP · последний запрос " + timestamp.format(s.user.mcpLastUsedAt) : "MCP · ключ создан, запросов пока нет"}
-    </div>
     <div className="ts-switch" role="group" aria-label="Режим работы">
       <button aria-pressed={!studio} onClick={() => setStudio(false)}>На компьютере</button>
       <button aria-pressed={studio} onClick={() => setStudio(true)}>Studio через MCP</button>
     </div>
+    {studio && <div className="ag-status" role="status">
+      <Radio size={18}/>
+      {!active ? "MCP · ключ не создан" : s.user?.mcpLastUsedAt ? "MCP · последний запрос " + timestamp.format(s.user.mcpLastUsedAt) : "MCP · ключ создан, запросов пока нет"}
+    </div>}
     {!studio ? <div className="ts-steps">
       <section><h2>Добавьте навык CueStage</h2>
         <p>Скачайте и распакуйте архив на компьютере с агентом. Для работы с локальным черновиком ключ не нужен.</p>
@@ -208,7 +194,7 @@ export function AgentSetup({s}:{s:ReturnType<typeof useTeamSettings>}) {
             {active && <button className="ts-text ts-danger" disabled={s.busy} onClick={() => {
               if (window.confirm("Отозвать ключ? Агент потеряет доступ к Studio.")) void s.revokeToken();
             }}>Отозвать</button>}
-            <button className="ts-btn ts-primary" disabled={s.busy} onClick={() => {
+            <button className="ts-btn" disabled={s.busy} onClick={() => {
               if (!active || window.confirm("Заменить ключ? Предыдущий ключ сразу перестанет работать.")) void s.rotateToken();
             }}>{active ? "Заменить ключ" : "Создать ключ"}</button>
           </div>
@@ -246,20 +232,20 @@ export function AgentSetup({s}:{s:ReturnType<typeof useTeamSettings>}) {
       </section>
     </div>}
     <section id="security">
-      <h2><Lock size={22} style={{ display: "inline", verticalAlign: "-3px", marginRight: "8px" }} />Пароль и безопасность</h2>
-      <p>Обновите пароль учётной записи. После смены пароля все остальные ваши сеансы будут завершены.</p>
+      <h2>Пароль</h2>
+      <p>После смены пароля остальные сеансы завершатся.</p>
       <form onSubmit={e => void handlePasswordSubmit(e)} style={{ display: "grid", gap: "12px", maxWidth: "420px", marginTop: "16px" }}>
-        <label style={{ display: "grid", gap: "6px", fontSize: "14px", fontWeight: 500 }}>
+        <label style={{ display: "grid", gap: "6px", fontSize: "13px", fontWeight: 500 }}>
           Текущий пароль
           <input type="password" autoComplete="current-password" required value={currentPassword}
             onChange={e => setCurrentPassword(e.target.value)} disabled={s.busy} />
         </label>
-        <label style={{ display: "grid", gap: "6px", fontSize: "14px", fontWeight: 500 }}>
+        <label style={{ display: "grid", gap: "6px", fontSize: "13px", fontWeight: 500 }}>
           Новый пароль (минимум 12 символов)
           <input type="password" autoComplete="new-password" required minLength={12} maxLength={256} value={newPassword}
             onChange={e => setNewPassword(e.target.value)} disabled={s.busy} />
         </label>
-        <label style={{ display: "grid", gap: "6px", fontSize: "14px", fontWeight: 500 }}>
+        <label style={{ display: "grid", gap: "6px", fontSize: "13px", fontWeight: 500 }}>
           Повторите новый пароль
           <input type="password" autoComplete="new-password" required minLength={12} maxLength={256} value={confirmPassword}
             onChange={e => setConfirmPassword(e.target.value)} disabled={s.busy} />
@@ -267,7 +253,7 @@ export function AgentSetup({s}:{s:ReturnType<typeof useTeamSettings>}) {
         {pwError && <p role="alert">{pwError}</p>}
         {pwSuccess && <p role="status">{pwSuccess}</p>}
         <div>
-          <button type="submit" className="ts-btn ts-primary" disabled={s.busy}>Сменить пароль</button>
+          <button type="submit" className="ts-btn" disabled={s.busy}>Сменить пароль</button>
         </div>
       </form>
     </section>

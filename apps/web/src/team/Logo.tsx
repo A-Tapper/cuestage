@@ -63,7 +63,7 @@ export function TeamHeader() {
         }}>
           <div><strong>{user?.displayName}</strong><p>@{user?.login}</p></div>
           <nav aria-label="Разделы">{links}</nav>
-          <Link to="/demo"><CirclePlay size={18}/>Пройти демо</Link>
+          <Link to="/demo"><CirclePlay size={18}/>Гид по CueStage</Link>
           <Link to="/agent#security"><KeyRound size={18}/>Сменить пароль</Link>
           <button onClick={() => void logout().catch(e => setError(message(e)))}><LogOut size={18}/>Выйти</button>
           {error && <p role="alert">{error}</p>}

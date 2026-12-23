@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { checkPresentation, type BroadcastInfo, type PublicPresentationConfig } from "@annual/shared";
 import { QRCodeSVG } from "qrcode.react";
-import { BarChart3, Check, Copy, ExternalLink, Monitor, Play, Radio, SlidersHorizontal, Square } from "lucide-react";
+import { BarChart3, Check, Copy, ExternalLink, Monitor, Play, Radio, Square } from "lucide-react";
 import { needsLocalViewer } from "../interactive/audienceLink";
 import { EditorDialog } from "../local/EditorDialog";
 import { PresentationCheck } from "../local/PresentationCheck";
@@ -157,13 +157,16 @@ export function BroadcastModal({
             <>
               <button
                 type="button"
-                className="le-button mr-auto border-transparent! bg-transparent! text-[#a62c30]! hover:bg-[#fff5f5]!"
+                className="le-button le-air-stop"
                 autoFocus={stop === "cancelled"}
                 onClick={() => setStop("asking")}
               >
                 <Square />
                 Остановить вещание
               </button>
+              <a className="le-button" href={info.stageUrl} target="_blank" rel="noreferrer">
+                <Monitor /> Открыть экран
+              </a>
               <a className="le-button le-play" href={info.directorUrl} target="_blank" rel="noreferrer">
                 Открыть пульт <ExternalLink />
               </a>
@@ -220,29 +223,12 @@ export function BroadcastModal({
             </>
           )}
           {live && (
-            <div className="le-air-links">
-              <a href={info.directorUrl} target="_blank" rel="noreferrer">
-                <SlidersHorizontal />
-                <span>
-                  <strong>Пульт ведущего</strong>
-                  <small>Слайды, заметки и опросы. Оставьте у себя.</small>
-                </span>
-                <ExternalLink size={17} />
-              </a>
-              <a href={info.stageUrl} target="_blank" rel="noreferrer">
-                <Monitor />
-                <span>
-                  <strong>Открыть экран</strong>
-                  <small>Эту вкладку покажите зрителям.</small>
-                </span>
-                <ExternalLink size={17} />
-              </a>
-            </div>
+            <p>Пульт оставьте у себя. Зрителям покажите вкладку с экраном.</p>
           )}
           {localViewer ? (
             <p className="le-hint">
               {live
-                ? "Эфир доступен только на этом устройстве. В новой вкладке можно посмотреть эфир глазами зрителя."
+                ? "Эфир доступен только на этом устройстве."
                 : "Эфир будет доступен только на этом устройстве."}
             </p>
           ) : (
@@ -259,25 +245,27 @@ export function BroadcastModal({
               </div>
             </div>
           )}
-          {live && (
-            <div className="le-air-actions">
-              <a className="le-link" target="_blank" rel="noreferrer" href={info.joinUrl}>
-                Открыть как зритель <ExternalLink size={15} />
+          <div className="le-air-actions">
+            {live && (
+              <a className="le-button" target="_blank" rel="noreferrer" href={info.joinUrl}>
+                Открыть как зритель <ExternalLink />
               </a>
-              <small>Зрителей при открытии · {info.audienceCount}</small>
-            </div>
-          )}
-          <a className="le-button" href={"/results/" + encodeURIComponent(deckId)} target="_blank" rel="noreferrer">
-            <BarChart3 /> Результаты <ExternalLink />
-          </a>
+            )}
+            <a className="le-button" href={"/results/" + encodeURIComponent(deckId)} target="_blank" rel="noreferrer">
+              <BarChart3 /> Результаты <ExternalLink />
+            </a>
+            {live && <small>Зрителей при открытии · {info.audienceCount}</small>}
+          </div>
           <details className="le-air-team">
             <summary>{localViewer ? "Ссылки для этого устройства" : "Ссылки для команды"}</summary>
             <small>
               Ссылка на пульт даёт доступ к управлению эфиром.
               {!localViewer && " Передавайте её только соведущим."}
             </small>
-            {copyLink(info.stageUrl, "Экран")}
-            {copyLink(info.directorUrl, "Пульт")}
+            <div className="le-air-actions">
+              {copyLink(info.stageUrl, "Экран")}
+              {copyLink(info.directorUrl, "Пульт")}
+            </div>
           </details>
           {fallback && (
             <label>

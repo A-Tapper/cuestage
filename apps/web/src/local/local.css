@@ -621,7 +621,6 @@ body:has(.le-dialog[open]) {overflow:hidden}
 }
 @media (max-width:410px) {
   .le-tools .le-export span {display:none}
-  .le-dialog > footer .le-button {font-size:12px}
 }
 @media (max-width:355px) {
   .le-tools .le-button {padding:0 8px}
@@ -714,16 +713,6 @@ body:has(.le-dialog[open]) {overflow:hidden}
 .le-studio-nav {display:none}
 .le-studio-grid {width:min(calc(100% - 32px),1536px); margin:auto; padding-bottom:22px}
 .le-studio-grid > :is(aside,section) {min-width:0}
-.le-studio-grid .le-studio-extra {flex-wrap:wrap; align-items:flex-start}
-.le-studio-extra > .le-section-details {flex:1 1 0; min-width:0}
-.le-studio-extra > .le-section-details[open] {flex-basis:100%}
-.le-studio-extra > .le-studio-menu-wrap {margin-left:auto}
-.le-studio-extra .le-studio-menu-wrap > button {min-height:46px; padding-inline:10px}
-.le-studio-opts, .le-section-details {padding:10px 12px}
-.le-studio-opts > summary, .le-section-details > summary {margin:-10px -12px; padding:10px 12px}
-.le-studio-opts summary {cursor:pointer; font-weight:500}
-.le-studio-opts > summary {min-height:24px; line-height:24px; font-size:13px; font-weight:600; color:#2b2540}
-.le-studio-opts > select {margin:12px 0; width:100%}
 .le-studio-grid > aside {display:flex; flex-direction:column; gap:12px}
 .le-studio-grid > aside > * {margin:0}
 .le-studio-grid > :is(aside,section) > .aurora-card {
@@ -754,7 +743,7 @@ body:has(.le-dialog[open]) {overflow:hidden}
     color:#28213b; background:white; max-width:100%; font-size:13px; border:1px solid #e2e0e9; min-height:36px;
   }
   option {background:white}
-  :focus-visible {outline:2px solid #9579f5; outline-offset:1px}
+  :focus-visible {outline:2px solid var(--ui-focus); outline-offset:2px}
 }
 @media (max-width:1023px) {
   .le-studio-head {padding:10px 14px}
@@ -775,7 +764,6 @@ body:has(.le-dialog[open]) {overflow:hidden}
   .le-studio-actions > button.le-broadcast {order:1}
   .le-studio-menu {position:fixed; left:12px; right:12px; top:auto; bottom:16px; width:auto; max-height:70dvh; overflow-y:auto}
   .le-studio-grid > section > .aurora-card:not(.le-studio-preview) {padding:14px}
-  .le-studio-grid > aside button {min-height:34px}
   @scope (.le-studio-grid) to (.le-studio-preview, .le-studio-mini, .fixed, dialog) {
     .grid-cols-2 {grid-template-columns:1fr}
     .grid-cols-5 {grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -850,20 +838,18 @@ body:has(.le-dialog[open]) {overflow:hidden}
 .le-access .le-button {flex:none}
 .le-air-team summary {cursor:pointer; font-weight:500}
 .le-air-team[open] summary {margin-bottom:10px}
-.le-air-team .le-button {margin:6px 6px 0 0}
-.le-air-actions {display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:6px}
+.le-air-actions {display:flex; flex-wrap:wrap; align-items:center; gap:8px}
+.le-air-actions > small {margin:0 0 0 auto}
+.le-air-team .le-air-actions {margin-top:10px}
+.le-button.le-air-stop {margin-right:auto; padding-inline:8px; border-color:transparent; background:none; color:var(--ui-danger)}
+.le-button.le-air-stop:hover {background:#fff5f5}
 .le-air-title {display:flex; gap:14px; align-items:center; justify-content:space-between; font-size:18px; letter-spacing:-.02em; overflow-wrap:anywhere}
 .le-air-title > span {flex:none; font-size:14px; display:flex; gap:6px; align-items:center; border-radius:20px; background:#f3f2f8; padding:6px 10px}
 .le-air-title > span[data-live=true] {background:#e3f9ed; color:#197043}
-.le-audience-invite,.le-air-links a {padding:16px; display:flex; align-items:center; border-radius:14px; border:1px solid var(--edge); gap:16px}
+.le-audience-invite {padding:16px; display:flex; align-items:center; border-radius:14px; border:1px solid var(--edge); gap:16px}
 .le-audience-invite > svg {flex:none; padding:5px; background:white; border-radius:8px}
-.le-audience-invite strong,.le-air-links strong {font-size:16px; letter-spacing:-.02em; color:#201d30}
+.le-audience-invite strong {font-size:16px; letter-spacing:-.02em; color:#201d30}
 .le-audience-invite .le-button {margin-top:12px}
-.le-air-links {display:grid; gap:10px; grid-template-columns:repeat(2,minmax(0,1fr))}
-.le-air-links a {gap:10px; align-items:flex-start; background:#f7f5ff; color:var(--accent)}
-.le-air-links a:hover {border-color:var(--accent)}
-.le-air-links a svg {flex:none}
-.le-air-links a svg:last-child {margin-left:auto}
 .le-dialog .le-stop {color:#a62c30; background:#fff5f5; border-color:#ffd5d6}
 .le-picker-toolbar {display:flex; flex-direction:column; align-items:stretch; gap:10px; margin-bottom:14px}
 .le-picker-toolbar .le-layouts {display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin:0; padding:0}
@@ -964,7 +950,7 @@ body:has(.le-dialog[open]) {overflow:hidden}
   .reflect-btn-primary *,.aurora-accent-gradient * {color:white !important}
   .aurora-card-subtle {background:#f7f6fb; border-color:#e4e2ed}
   input:not([type="checkbox"],[type="radio"],[type="color"]),select,textarea {
-    min-width:0; max-width:100%; background:white !important; color:#211d31 !important; border-color:#d8d4e6 !important;
+    min-width:0; max-width:100%; background-color:white !important; color:#211d31 !important; border-color:#d8d4e6 !important;
   }
   input::placeholder,textarea::placeholder {color:#8a849c !important}
   option {background:white; color:#211d31}
@@ -982,13 +968,12 @@ body:has(.le-dialog[open]) {overflow:hidden}
   .le-tabs {gap:2px}
   .le-tabs button:nth-child(3) {flex:1.25}
   .le-data {font-size:16px}
-  .le-air-links {grid-template-columns:1fr}
   .le-audience-invite {padding:12px; gap:12px}
   .le-audience-invite > svg {width:94px; height:94px}
   .le-verify {width:32px}
   .le-picker {grid-template-columns:repeat(2,minmax(0,1fr)); gap:9px}
   .le-dialog > footer {gap:6px}
-  .le-dialog a.le-button {min-height:42px; font-size:13px; padding-inline:11px}
+  .le-dialog a.le-button {padding-inline:11px}
 }
 @media(max-width:380px) {
   .le-tabs button > svg,.le-dialog .le-stop svg,.le-dialog a.le-button svg {display:none}
@@ -1030,7 +1015,6 @@ body:has(.le-dialog[open]) {overflow:hidden}
 .le-preview-steps button {border:0; background:transparent; min-width:0; min-height:30px; padding:3px 9px}
 .le-preview-steps button[aria-pressed=true] {background:#5b36df; color:white}
 
-.le-section-details {overflow:hidden; background:white; border:1px solid #e8e6ef; border-radius:16px}
 .le-section-summary {
   list-style:none; cursor:pointer; min-height:24px; display:flex; align-items:center; gap:8px;
   user-select:none; font-size:13px; font-weight:600; color:#2b2540;
@@ -1146,8 +1130,7 @@ body:has(.le-dialog[open]) {overflow:hidden}
   .le-studio-grid {grid-template-columns:clamp(296px,21vw,340px) minmax(0,1fr);max-width:2060px;width:calc(100% - 32px)}
   .le-studio-grid>aside,.le-studio-grid>.cs-workspace {grid-column:span 1}
   .le-studio-grid>.cs-workspace {display:grid;grid-template-columns:minmax(0,1fr) clamp(338px,25vw,420px);gap:16px;align-items:start}
-  .cs-workspace>.le-quickstart-strip {grid-column:1/-1}
-  .cs-workspace>.le-preview-stage {margin:0;align-content:center;min-height:calc(100dvh - 154px);align-self:start}
+  .cs-workspace>.le-preview-stage {margin:0;align-content:start;align-self:start}
   .cs-workspace>.le-preview-stage[data-pinned=true] {top:14px;background:none;backdrop-filter:none;padding:0;box-shadow:none;margin:0}
   .cs-workspace>.le-preview-stage[data-pinned=true] .le-studio-preview {max-width:min(100%,calc((100dvh - 242px) * 16 / 9))}
   .cs-workspace>.cs-properties {padding:16px;overflow-wrap:anywhere;min-width:0}
@@ -1176,7 +1159,6 @@ body:has(.le-dialog[open]) {overflow:hidden}
 .le-live > .le-button:not(.le-play) {color:#14573d}
 .le-live > .le-button:not(.le-play):hover {background:#dcf1e6}
 .le-live > .le-button {cursor:pointer}
-.le-live > .le-button:focus-visible {outline:2px solid #6f4fe6; outline-offset:2px}
 .le-live-dot {width:8px; height:8px; flex:none; border-radius:50%; background:#16834f}
 @media (max-width:760px) {
   .le-live {width:calc(100% - 20px); gap:6px; margin-bottom:10px; padding:6px 6px 6px 12px}
@@ -1198,10 +1180,10 @@ body:has(.le-dialog[open]) {overflow:hidden}
 .le-outline .le-outline-head .le-outline-add:hover:enabled {background:#e1d9fd}
 .le-outline-scroll {min-height:0; overflow-y:auto; padding:4px 6px 10px; scrollbar-width:thin; scrollbar-color:#d3cee3 transparent}
 .le-outline-group + .le-outline-group {margin-top:6px; padding-top:6px; border-top:1px solid #eeecf4}
-.le-group-head {position:relative; display:grid; grid-template-columns:minmax(0,1fr) 36px; align-items:center; border-radius:10px; --row-bg:white}
+.le-group-head {position:relative; display:grid; grid-template-columns:minmax(0,1fr) 32px; align-items:center; padding:2px 0; border-radius:10px; --row-bg:white}
 .le-group-head:hover {--row-bg:#f7f5fd; background:var(--row-bg)}
 .le-group-head[data-drop=true], .le-slide-row[data-drop=true] {background:#f1eeff; box-shadow:inset 0 0 0 1px #7658ef}
-.le-outline .le-group-toggle {display:flex; align-items:center; gap:7px; min-width:0; min-height:36px; padding:0 6px; border-radius:8px; text-align:left; color:#625b78}
+.le-outline .le-group-toggle {display:flex; align-items:center; gap:7px; min-width:0; min-height:var(--ui-h-sm); padding:0 6px; border-radius:8px; text-align:left; color:#625b78}
 .le-outline .le-group-toggle:hover:enabled {background:none}
 .le-group-toggle > svg {flex:none}
 .le-group-toggle > i {width:8px; height:8px; flex:none; border-radius:50%}
@@ -1210,13 +1192,13 @@ body:has(.le-dialog[open]) {overflow:hidden}
 /* Actions lie over the right end of a line and must stay clear of its middle:
    a click there folds the section or selects the slide. */
 .le-group-tools, .le-slide-actions {position:absolute; background:var(--row-bg)}
-.le-group-tools {right:36px; top:0; display:flex}
+.le-group-tools {right:32px; top:2px; display:flex}
 .le-group-tools::before, .le-slide-actions::before {
   content:""; position:absolute; right:100%; top:0; bottom:0; width:16px; pointer-events:none;
   background:linear-gradient(to right,transparent,var(--row-bg));
 }
 .le-outline .le-row-btn {
-  display:grid; place-items:center; width:36px; min-width:0; height:36px; min-height:0; padding:0; border-radius:8px; color:#625b78;
+  display:grid; place-items:center; width:var(--ui-h-sm); min-width:0; height:var(--ui-h-sm); min-height:0; padding:0; border-radius:8px; color:#625b78;
 }
 .le-outline .le-group-tools .le-row-btn {width:28px}
 .le-outline .le-row-btn svg {width:15px; height:15px}
@@ -1225,7 +1207,7 @@ body:has(.le-dialog[open]) {overflow:hidden}
 .le-outline .le-row-add {color:#5432d1}
 .le-outline .le-row-delete:hover:enabled {background:#fbe1e3; color:#a32f3f}
 .le-outline-empty {display:block; width:100%; padding:8px 8px 10px 27px; font-size:12px; text-align:left; color:#686376}
-button.le-outline-empty {min-height:36px; color:#5435c6}
+button.le-outline-empty {min-height:var(--ui-h-sm); color:#5435c6}
 .le-slide-row {
   position:relative; display:grid; grid-template-columns:14px minmax(0,1fr); gap:2px; align-items:center;
   height:56px; padding:0 6px 0 2px; border-radius:10px; --row-bg:white;
@@ -1247,9 +1229,9 @@ button.le-outline-empty {min-height:36px; color:#5435c6}
 .le-studio-mini *, .le-studio-mini *::before, .le-studio-mini *::after {animation:none!important; transition:none!important}
 .le-slide-title, .le-slide-kind {grid-column:2; min-width:0; overflow:hidden; line-height:17px}
 .le-slide-title {display:flex; align-items:center; gap:5px; align-self:end; font-size:13px; font-weight:600; color:#28213b}
-.le-slide-title > span, .le-slide-kind {overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
-.le-slide-title > i {width:8px; height:8px; flex:none; border-radius:50%}
-.le-slide-kind {align-self:start; font-size:12px; color:#686376}
+.le-slide-title > span, .le-slide-kind > span {overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.le-slide-kind > i {width:8px; height:8px; flex:none; border-radius:50%}
+.le-slide-kind {display:flex; align-items:center; gap:5px; align-self:start; font-size:12px; color:#686376}
 .le-slide-row[data-active=true] .le-slide-title {color:#4524be}
 /* Up and down share a column, so half of the title stays readable beside the actions. */
 .le-slide-actions {right:4px; top:2px; bottom:2px; display:grid; grid-template:1fr 1fr/repeat(3,30px); align-items:center}
@@ -1257,13 +1239,17 @@ button.le-outline-empty {min-height:36px; color:#5435c6}
 .le-outline .le-slide-actions .le-row-btn:nth-child(-n+2) {grid-column:1; height:26px}
 .le-slide-actions .le-row-btn:nth-child(3) {grid-area:1/2/3/3}
 .le-slide-actions .le-row-btn:nth-child(4) {grid-area:1/3/3/4}
-.le-slide-row[data-active=true] :is(.le-slide-title,.le-slide-kind) {padding-right:92px}
+/* A selected row keeps its whole title: the actions come with the pointer or the keyboard. */
+.le-slide-row:is(:hover,:focus-within) :is(.le-slide-title,.le-slide-kind) {padding-right:92px}
 .le-slide-actions, .le-group-tools, .le-slide-row > svg {opacity:0; transition:opacity .12s ease-out}
-.le-slide-row:is(:hover,:focus-within,[data-active=true]) > :is(.le-slide-actions,svg),
+.le-slide-row:is(:hover,:focus-within) > :is(.le-slide-actions,svg), .le-slide-row[data-active=true] > svg,
 .le-group-head:is(:hover,:focus-within) > .le-group-tools {opacity:1}
 @media (hover:none) {
-  .le-slide-actions, .le-group-tools {opacity:1}
-  .le-slide-title, .le-slide-kind {padding-right:92px}
+  /* No pointer to hover with: the selected slide and every section show their actions.
+     On the other rows the hidden actions must not take a tap meant for the row. */
+  .le-slide-row[data-active=true] > .le-slide-actions, .le-group-tools {opacity:1}
+  .le-slide-row:not([data-active=true]) > .le-slide-actions {pointer-events:none}
+  .le-slide-row[data-active=true] :is(.le-slide-title,.le-slide-kind) {padding-right:92px}
   .cs-section-head > .le-group-toggle {padding-right:118px!important}
 }
 @media (prefers-reduced-motion:reduce) {
@@ -1280,13 +1266,201 @@ button.le-outline-empty {min-height:36px; color:#5435c6}
   .le-studio-head .le-studio-actions {flex:none; margin-left:auto}
   .le-studio {--studio-top:80px}
   .le-studio:has(> .le-live) {--studio-top:152px}
+  .le-studio:has(> .le-quickstart-strip) {--studio-top:162px}
   .le-studio-grid > aside {
     gap:8px; position:sticky; top:14px; max-height:calc(100dvh - var(--studio-top) - 14px); overflow-y:auto; scrollbar-width:thin;
   }
   .le-studio-grid > aside > * {flex:none}
-  .le-studio-grid > aside > .le-outline {flex:0 1 auto; min-height:260px}
+  .le-studio-grid > aside > .le-outline {flex:0 1 auto; min-height:148px}
 }
 
 /* Text edited on the slide itself */
 .le-studio-preview [data-le-edit] {cursor:text; outline:3px solid #7c5cffa6; outline-offset:6px; border-radius:6px}
 .le-studio-preview [data-le-edit=on] {outline-color:#7c5cff; background:#7c5cff14; user-select:text; -webkit-user-select:text; overflow:visible; text-overflow:clip}
+
+/* === CueStage UI system: the Studio shell (DESIGN.md) ===
+   Rules above set sizes screen by screen. This block is the one place that decides them:
+   two control heights, a radius per height, one border colour, one weight for a label. */
+.le-studio-actions > button, .le-studio-more-btn, .le-live > .le-button, .le-preview-bar button, .le-studio-nav button {
+  min-height:var(--ui-h); border-radius:var(--ui-r); border-color:var(--ui-line); font-size:13px; font-weight:600;
+}
+.le-studio-undo-group {min-height:var(--ui-h); border-radius:var(--ui-r); border-color:var(--ui-line)}
+.le-studio-undo-group > button {width:38px; height:38px}
+.le-preview-bar {border-color:var(--ui-line); border-radius:var(--ui-r-card); padding:7px}
+.le-preview-bar button {min-width:var(--ui-h)}
+.le-outline .le-outline-head button, .le-quickstart-actions button, .le-section-body .le-side-btn {
+  min-height:var(--ui-h-sm); border-radius:var(--ui-r-sm); border-color:var(--ui-line); font-size:13px; font-weight:600;
+}
+/* A segmented control is one 40px control with 32px segments inside. */
+.le-preview-steps, .le-editor-tabs {padding:3px; border-radius:var(--ui-r); border:1px solid var(--ui-line); background:#f4f2fb}
+.le-preview-bar .le-preview-steps button, .le-editor-tabs button {min-width:0; min-height:var(--ui-h-sm); border-radius:var(--ui-r-sm); font-size:13px; font-weight:600}
+/* "Saved" is a state, not an offer: it loses the button look until there is something to save. */
+.le-studio-actions > .le-save-btn:not(.reflect-btn-primary) {border-color:transparent; background:none; color:var(--ui-muted); padding-inline:4px}
+.le-studio-name > .studio-presence {margin-left:auto}
+
+/* The settings under the slide list are one card of equal rows. A row opens in place
+   or opens a menu; nothing moves sideways and nothing changes shape. */
+.le-studio-grid .le-studio-extra {
+  display:flex; flex-direction:column; flex-wrap:nowrap; align-items:stretch; gap:0;
+  background:white; border:1px solid var(--ui-line); border-radius:var(--ui-r-card);
+}
+.le-studio-extra > * + * {border-top:1px solid var(--ui-line-soft)}
+.le-studio-extra > :is(.le-section-details,.le-studio-opts) {
+  flex:none; padding:0; border-width:0; border-radius:0; background:none; box-shadow:none; overflow:visible;
+}
+.le-studio-extra > * + :is(.le-section-details,.le-studio-opts) {border-top-width:1px}
+.le-studio-extra > .le-studio-menu-wrap {display:flex; margin:0}
+.le-studio-extra > details > summary, .le-studio-extra .le-studio-menu-wrap > button {
+  display:flex; align-items:center; justify-content:flex-start; gap:10px; width:100%; min-height:var(--ui-h-row); margin:0; padding:0 14px;
+  border:0; border-radius:0; background:none; color:var(--ui-ink); font-size:13px; font-weight:600; line-height:1.2; text-align:left;
+}
+.le-studio-extra > details > summary > span {flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.le-studio-extra > details > summary::after {margin-top:0}
+.le-studio-extra > :first-child > :is(summary,button) {border-radius:15px 15px 0 0}
+.le-studio-extra > :last-child > button, .le-studio-extra > details:last-child:not([open]) > summary {border-radius:0 0 15px 15px}
+.le-studio-extra > details > summary:hover, .le-studio-extra .le-studio-menu-wrap > button:hover,
+.le-studio-extra .le-studio-menu-wrap > button[aria-expanded=true] {background:var(--ui-accent-soft); color:var(--ui-accent-ink); border-color:transparent}
+.le-studio-extra :is(summary,.le-studio-menu-wrap > button):focus-visible {outline:2px solid #947bee; outline-offset:-2px}
+.le-studio-extra :is(summary,.le-studio-menu-wrap > button) > svg:first-child {width:16px; height:16px; flex:none; color:var(--ui-accent)}
+.le-studio-extra .le-studio-menu-wrap > button > svg:last-child {margin-left:auto; opacity:.55; transition:rotate .18s ease-out}
+.le-studio-extra .le-studio-menu-wrap > button[aria-expanded=true] > svg:last-child {rotate:180deg}
+.le-studio-extra .le-section-body {display:grid; gap:10px; padding:2px 14px 14px; color:#57526b}
+.le-studio-extra .le-section-body > * {margin:0}
+.le-studio-extra .le-section-body :is(select, textarea, input:not([type=checkbox],[type=radio],[type=color],[type=file],[type=range])) {
+  width:100%; min-height:var(--ui-h); border-radius:var(--ui-r); border:1px solid var(--ui-line); background-color:white; padding:0 12px; font-size:14px; font-weight:400; color:var(--ui-ink);
+}
+.le-studio-extra .le-section-body .cs-fields > summary {min-height:var(--ui-h-sm); display:flex; align-items:center; font-size:13px}
+@media (min-width:761px) {.le-studio-extra .le-studio-menu.le-studio-menu-left {inset:auto 8px calc(100% + 6px) 8px; width:auto}}
+
+/* Fields and buttons of the slide panel follow the same two sizes. */
+.cs-properties :is(select, textarea, input:not([type=checkbox],[type=radio],[type=color],[type=file],[type=range])) {
+  min-height:var(--ui-h); border-radius:var(--ui-r); border-color:var(--ui-line);
+}
+.cs-properties button:not([style]):is([class*="px-"],[class*="ep-btn"]) {min-height:var(--ui-h-sm); border-radius:var(--ui-r-sm)}
+.cs-properties summary {min-height:var(--ui-h-sm); display:flex; align-items:center; gap:8px}
+.cs-properties summary::after {margin-top:0}
+.le-studio-extra > details > summary > small {
+  flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; font-weight:500; color:var(--ui-muted);
+}
+.le-studio-extra .le-field, .le-studio-extra .cs-fields label:not(.cs-check) {display:grid; gap:5px; font-size:13px; font-weight:500; color:#403956}
+.le-studio-extra .cs-fields {margin-top:0}
+.le-studio-extra .le-check {display:flex; align-items:center; gap:8px; min-height:var(--ui-h-sm); font-size:13px; color:var(--ui-ink); cursor:pointer}
+.le-studio-extra .le-check input {width:16px; height:16px; flex:none; accent-color:var(--ui-accent)}
+
+/* Buttons, fields and dialogs of the editor family follow the same sizes. */
+.le-button, .le-upload, .le-controls button {min-height:var(--ui-h); border-radius:var(--ui-r); font-weight:600}
+.le-button, .le-upload {border-color:var(--ui-line)}
+.le-icon {width:var(--ui-h); min-height:var(--ui-h); border-radius:var(--ui-r)}
+.le-data {min-height:var(--ui-h); border-radius:var(--ui-r); border-color:var(--ui-line)}
+.le-dialog {border-radius:var(--ui-r-dialog)}
+.le-dialog > header, .le-dialog > footer {padding:20px 24px}
+.le-dialog > header {padding-bottom:8px}
+.le-dialog-body {padding:14px 24px 24px}
+.le-dialog > footer .le-button {min-height:var(--ui-h); border-radius:var(--ui-r)}
+.le-dialog button:disabled {opacity:var(--ui-disabled)}
+.le-air-team > summary {display:flex; align-items:center; min-height:var(--ui-h-sm); font-size:13px; font-weight:600}
+.le-air-team > summary::after {margin-top:0}
+@media (min-width:761px) {
+  /* A dialog keeps its top edge when its content grows. */
+  .le-dialog {margin-top:max(24px, min(12vh, 120px)); max-height:calc(100dvh - max(24px, min(12vh, 120px)) - 24px)}
+}
+@media (max-width:760px) {
+  .le-dialog {border-radius:var(--ui-r-dialog) var(--ui-r-dialog) 0 0}
+  .le-dialog > header, .le-dialog > footer, .le-dialog-body {padding-inline:16px}
+}
+
+/* A select carries the same chevron as everything else that opens. */
+:is(.le-studio-extra.le-studio-extra,.le-studio-nav,.le-dialog) select {
+  appearance:none; text-overflow:ellipsis;
+  background:white url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23716b85' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") right 12px center/16px no-repeat;
+}
+.le-studio-extra.le-studio-extra .le-section-body select, .le-studio-nav select, .le-dialog select {padding-right:36px}
+.le-studio-extra.le-studio-extra .le-section-body textarea {padding-block:9px}
+/* An open row scrolls inside the card, so the list above and the rows below stay in sight:
+   14px sticky offset, 8px gap, 134px of rows, 200px of list. */
+@media (min-width:1024px) {
+  .le-studio-extra > details > .le-section-body {
+    max-height:max(160px, calc(100dvh - var(--studio-top) - 356px)); overflow-y:auto; scrollbar-width:thin;
+  }
+}
+.le-studio-extra .cs-fields {display:block}
+.le-studio-extra .cs-fields > :not(summary) {margin-top:10px}
+
+/* Header: the title is a 40px field, the undo pair is 40px with its line drawn inside, menus point down and turn over. */
+.le-studio-name a {min-height:var(--ui-h)}
+.le-studio-name textarea {min-height:var(--ui-h); border-radius:var(--ui-r)}
+.le-studio-undo-group {border:0; outline:1px solid var(--ui-line); outline-offset:-1px}
+.le-studio-undo-group > button {width:var(--ui-h); height:var(--ui-h)}
+.le-studio-more-btn > svg:last-child {transition:rotate .18s ease-out}
+.le-studio-more-btn[aria-expanded=true] > svg:last-child {rotate:180deg}
+.le-studio-menu {border-radius:var(--ui-r-pop); border-color:var(--ui-line)}
+.le-studio-menu > button {border-radius:var(--ui-r-sm)}
+.le-live {border-radius:var(--ui-r-card)}
+.le-quickstart-strip {width:min(calc(100% - 32px),2060px); margin:0 auto 16px; border-radius:var(--ui-r-card)}
+.le-quickstart-actions button {padding-block:0}
+.le-quickstart-actions button:hover {background:var(--ui-accent-soft); color:var(--ui-accent-ink); border-color:var(--ui-line)}
+.le-quickstart-actions .le-qs-close {justify-content:center; width:var(--ui-h-sm); padding:0; border-color:transparent}
+.cs-preview-head {padding:0; color:var(--ui-muted)}
+.cs-preview-head .cs-segments {min-height:var(--ui-h); padding:3px; border:1px solid var(--ui-line); border-radius:var(--ui-r); background:#f4f2fb}
+.cs-preview-head .cs-segments button {min-height:var(--ui-h-sm); padding:4px 10px; border-radius:var(--ui-r-sm); font-size:13px; font-weight:600}
+.le-preview-steps {flex-wrap:nowrap; max-width:100%; overflow-x:auto; scrollbar-width:none}
+.le-preview-steps button {flex:none}
+
+/* One focus ring; inside the edge where a parent clips it. */
+:is(.le-studio-head,.le-live) :focus-visible {outline:2px solid var(--ui-focus); outline-offset:2px}
+:is(.le-studio-undo-group,.le-studio-menu,.le-outline-scroll,.le-preview-steps) :focus-visible {outline-offset:-2px}
+.le-dialog h2:focus {outline:none}
+
+/* Dialog controls. */
+.le-switch {min-height:var(--ui-h); padding:3px; border:1px solid var(--ui-line); border-radius:var(--ui-r); background:#f4f2fb}
+.le-switch button {min-height:var(--ui-h-sm); padding:4px 10px; border-radius:var(--ui-r-sm); font-weight:600; line-height:1.2; color:var(--ui-muted)}
+.le-switch button[aria-pressed=true] {color:var(--ui-accent-ink)}
+@media (min-width:761px) {.le-switch button {white-space:nowrap}}
+input.le-data {height:var(--ui-h); padding:0 12px}
+.le-studio-tool :is(select, input:not([type=checkbox],[type=radio],[type=color],[type=file],[type=range]), textarea) {min-height:var(--ui-h); border-radius:var(--ui-r); font-size:14px}
+.le-studio-tool textarea[rows="1"] {padding-block:9px}
+.le-picker-toolbar {margin-bottom:0}
+.le-picker-toolbar .le-layouts button {justify-content:center; min-height:var(--ui-h-sm); padding-block:0; border-radius:var(--ui-r-sm); font-weight:600}
+.le-picker-search {height:var(--ui-h); border-color:var(--ui-line); border-radius:var(--ui-r)}
+/* The wrapper is the field, so the ring is on it and not on the bare input inside. */
+.le-picker-search:focus-within {border-color:var(--ui-line); box-shadow:none; outline:2px solid var(--ui-focus); outline-offset:2px}
+.le-dialog .le-picker-search input {outline:none}
+.le-dialog > footer > p:only-child {margin-right:auto}
+
+@media (max-width:1023px) {
+  .le-studio-grid .le-outline-head [data-desktop-chapter] {display:none}
+  .le-studio-grid > aside > .le-studio-nav {order:-1; justify-content:space-between}
+  .le-studio-nav select {height:var(--ui-h); padding-block:0; border-color:var(--ui-line); font-size:14px}
+  .le-studio-actions {width:100%}
+  .le-studio-actions > .le-broadcast {margin-left:auto}
+}
+@media (max-width:760px) {
+  .le-quickstart-strip {width:calc(100% - 20px)}
+  .le-preview-bar .le-preview-steps {order:1; width:100%}
+  .le-preview-steps button {flex:1 0 auto}
+  .le-studio-nav select, .le-studio-tool :is(select,input,textarea) {font-size:16px}
+  /* Nothing a finger must hit is smaller than 40px. */
+  .le-studio-grid > aside .le-studio-nav button, .le-outline .le-outline-head button, .le-quickstart-actions button,
+  .le-outline .le-group-toggle, button.le-outline-empty, .le-section-body .le-side-btn, .le-preview-bar .le-preview-steps button, .cs-preview-head .cs-segments button,
+  .le-studio-extra .le-section-body .cs-fields > summary, .le-studio-extra .le-check,
+  .le-dialog :is(button,summary), .le-picker-toolbar .le-layouts button {min-height:var(--ui-h)}
+  .le-quickstart-actions .le-qs-close, .le-studio-extra :is(button[aria-label^="Акцент"],[type=color]) {width:var(--ui-h); height:var(--ui-h)}
+  .le-studio-extra .le-field > div {gap:2px}
+  .le-group-head {grid-template-columns:minmax(0,1fr) var(--ui-h)}
+  .le-group-tools {right:var(--ui-h)}
+  .le-outline .le-group-head .le-row-btn {height:var(--ui-h)}
+  .le-outline .le-group-head .le-row-add {width:var(--ui-h)}
+  .le-dialog > footer {row-gap:10px}
+  .le-dialog > footer > .le-button {flex:1 1 auto}
+  .le-dialog > footer > .le-air-stop {order:1; flex-basis:100%}
+}
+@media (hover:none) {
+  /* The selected slide carries its actions on a line of their own: finger-sized, and the title stays whole. */
+  .le-slide-row[data-active=true] {height:auto; padding-block:3px}
+  .le-slide-row[data-active=true] :is(.le-slide-title,.le-slide-kind) {padding-right:0}
+  .le-slide-row[data-active=true] > .le-slide-actions {
+    position:static; grid-column:1/-1; grid-template:var(--ui-h)/repeat(4,var(--ui-h)); justify-content:end;
+  }
+  .le-slide-row[data-active=true] > .le-slide-actions::before {content:none}
+  .le-slide-row[data-active=true] > .le-slide-actions .le-row-btn:nth-child(n) {grid-area:auto; width:var(--ui-h); height:var(--ui-h)}
+}

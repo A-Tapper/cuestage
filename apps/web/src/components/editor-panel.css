@@ -1,27 +1,33 @@
-/* Slide field panel. Scale: labels 13, inputs 14, hints 12, group titles 13 semibold.
+/* Slide field panel. Scale: labels 13 medium, inputs 14, hints 12, group titles 13 semibold.
+   Fields are 40px, controls between them 32px (DESIGN.md).
    Class names are doubled where they must beat the scoped light-theme rules in local.css. */
 .ep-fields {display:flex; flex-direction:column; gap:16px; min-width:0; color:#28213b; font-size:13px}
 .ep-fields[hidden] {display:none}
 .ep-group {display:flex; flex-direction:column; gap:16px; min-width:0}
-.ep-group {margin-top:4px; padding-top:20px; border-top:1px solid #e7e5ef}
+.ep-group {margin-top:4px; padding-top:20px; border-top:1px solid var(--ui-line-soft)}
 .ep-group:first-child {margin-top:0; padding-top:0; border-top:0}
 .ep-stack {display:flex; flex-direction:column; gap:12px; min-width:0}
 .ep-pair {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px}
-.ep-trio {display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; align-items:end}
-.ep-cards {display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr)); gap:10px}
+.ep-trio {display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px}
+.ep-cards {display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr)); gap:16px}
 .ep-row {display:flex; align-items:flex-start; gap:8px; min-width:0}
 .ep-row>.ep-input {flex:1 1 0}
 .ep-row>.ep-short.ep-short {flex:0 0 96px}
-.ep-row>:is([type=radio],.ep-check) {margin-top:9px}
+/* The first line of a growing field and the controls beside it share one centre. */
+.ep-row>[type=radio] {margin-top:12px}
+.ep-row>.ep-delete,.ep-points>.ep-delete {margin-block:4px}
+.ep-slot {flex:none; width:24px}
 .ep-row.ep-end {align-items:flex-end}
 .ep-wrap {display:flex; flex-wrap:wrap; align-items:center; gap:6px; min-width:0}
-.ep-wrap.ep-checks {gap:10px 16px}
+.ep-wrap>.ep-hint {flex-basis:100%}
+.ep-pair.ep-checks {gap:10px 12px}
+.ep-field {display:flex; flex-direction:column; gap:6px; min-width:0}
 .ep-head {display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px}
 
 .ep-panel-title.ep-panel-title {font-size:15px; font-weight:600; color:#211d31}
 .ep-title.ep-title {font-size:13px; font-weight:600; line-height:1.4; color:#28213b}
 .ep-count {margin-left:2px; font-weight:400; color:#6b6580; font-variant-numeric:tabular-nums}
-.ep-label.ep-label {display:block; font-size:13px; font-weight:400; line-height:1.35; color:#57526b}
+.ep-label.ep-label {display:block; font-size:13px; font-weight:500; line-height:1.35; color:#403956}
 .ep-label>:is(.ep-input,input[type=range]),.ep-label+.ep-input {margin-top:6px}
 .ep-hint.ep-hint {font-size:12px; line-height:1.45; color:#6b6580}
 .ep-error {font-size:13px; line-height:1.4; color:#a93544}
@@ -29,83 +35,146 @@
 .ep-warn>svg {flex:none; margin-top:2px}
 
 .ep-input.ep-input {
-  display:block; width:100%; min-width:0; min-height:36px; padding:7px 10px;
-  border:1px solid #dcd8e8; border-radius:9px; background:white; color:#28213b;
+  display:block; width:100%; min-width:0; min-height:var(--ui-h); padding:9px 10px;
+  border:1px solid var(--ui-line); border-radius:var(--ui-r); background-color:white; color:#28213b;
   font-size:14px; font-weight:400; line-height:1.4;
 }
 textarea.ep-input:not([rows="1"]) {resize:vertical}
+/* A field shows all its text: it starts at its number of rows and grows. Code keeps its own scroll. */
+@supports (field-sizing:content) {
+  textarea.ep-input:not(.ep-code) {field-sizing:content; max-height:20lh; resize:none}
+  textarea.ep-input.ep-input[rows="2"] {min-height:calc(2lh + 20px)}
+  textarea.ep-input.ep-input[rows="3"] {min-height:calc(3lh + 20px)}
+  textarea.ep-input.ep-input[rows="8"] {min-height:calc(8lh + 20px)}
+  .cs-properties .op-field .op-text.op-text {field-sizing:content; max-height:20lh; resize:none}
+}
 .ep-input::placeholder {color:#716b85; opacity:1}
 .ep-input.ep-input:hover {border-color:#bfb7d8}
-.ep-input.ep-input:focus-visible {outline:2px solid #7c5cf0; outline-offset:0; border-color:transparent}
+.ep-input.ep-input:focus-visible {outline:2px solid var(--ui-focus); outline-offset:0; border-color:transparent}
 .ep-code.ep-code {font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:13px}
-.ep-color.ep-color {display:block; width:40px; height:36px; padding:3px; border:1px solid #dcd8e8; border-radius:9px; background:white; cursor:pointer}
+.ep-color.ep-color {display:block; width:40px; height:40px; padding:4px; border:1px solid var(--ui-line); border-radius:var(--ui-r); background:white; cursor:pointer}
 .ep-label>.ep-color {margin-top:6px}
-.ep-fields input[type=range],.ep-more input[type=range] {display:block; width:100%; accent-color:#6241de; cursor:pointer}
+.ep-wrap>.ep-color.ep-color {width:32px; height:32px; border-radius:var(--ui-r-sm)}
+/* A colour setting is one row: name, reset, swatch at the right edge. */
+.ep-tint {display:flex; align-items:center; gap:12px; min-height:var(--ui-h-sm)}
+.ep-tint>.ep-label.ep-label {display:contents}
+.ep-tint>.ep-link {order:1; margin-left:auto}
+.ep-tint>.ep-label>.ep-color.ep-color {order:2; flex:none; width:32px; height:32px; margin:0; border-radius:var(--ui-r-sm)}
+.ep-tint:not(:has(>.ep-link))>.ep-label>.ep-color.ep-color {margin-left:auto}
+.ep-fields input[type=range],.ep-label>input[type=range] {display:block; width:100%; min-height:20px; padding:0; border:0; background:none; accent-color:var(--ui-accent); cursor:pointer}
 .ep-check.ep-check {display:flex; align-items:flex-start; gap:8px; font-size:13px; line-height:1.4; color:#28213b; cursor:pointer}
-.ep-check>input {flex:none; width:16px; height:16px; margin-top:1px; accent-color:#5b36df}
+.ep-check>input {flex:none; width:16px; height:16px; margin-top:1px; accent-color:var(--ui-accent)}
 
-.ep-card.ep-card {display:flex; flex-direction:column; gap:8px; min-width:0; padding:12px; border:1px solid #e4e1ed; border-radius:12px; background:#faf9fd}
-.ep-card-head {display:flex; align-items:center; justify-content:space-between; gap:8px; min-height:32px}
+.ep-card.ep-card {display:flex; flex-direction:column; gap:12px; min-width:0; padding:12px; border:1px solid var(--ui-line); border-radius:var(--ui-r-pop); background:#faf9fd}
+.ep-card-head {display:flex; align-items:center; justify-content:space-between; gap:8px; min-height:32px; margin-block:-4px}
 .ep-card-head>strong {margin-right:auto; font-size:13px; font-weight:600; color:#28213b; overflow-wrap:anywhere}
 
 /* Buttons: add and secondary share one shape, chips are toggles. */
 :is(.ep-add,.ep-chip).ep-btn {
-  display:inline-flex; align-items:center; justify-content:center; gap:6px; min-height:32px; padding:5px 10px;
-  border:1px solid #dcd8e8; border-radius:8px; background:white; color:#403956;
-  font-size:13px; font-weight:500; line-height:1.3; cursor:pointer;
+  display:inline-flex; align-items:center; justify-content:center; gap:6px; min-height:var(--ui-h-sm); padding:5px 10px;
+  border:1px solid var(--ui-line); border-radius:var(--ui-r-sm); background:white; color:#403956;
+  font-size:13px; font-weight:600; line-height:1.3; cursor:pointer;
 }
-.ep-add.ep-btn {color:#512ac8; border-color:#dcd5fa}
+.ep-add.ep-btn {color:var(--ui-accent)}
+:is(.ep-group,.ep-stack,.ep-fields)>:is(.ep-add,.ep-link) {align-self:flex-start}
+.ep-square.ep-btn {width:32px; padding:0}
+.cs-tip>.ep-btn {display:flex; margin-top:8px}
 :is(.ep-add,.ep-chip).ep-btn:hover:enabled {color:#4a2abe; background:#f6f4ff; border-color:#bfb0f5}
 .ep-chip.ep-btn[aria-pressed=true] {color:#4b27c7; background:#f1eeff; border-color:#a996ff}
 .ep-chip.ep-btn>svg,.ep-add.ep-btn>svg {flex:none}
-.ep-link.ep-link {display:inline-flex; align-items:center; gap:5px; min-height:28px; font-size:13px; font-weight:500; color:#512ac8; cursor:pointer}
+.ep-link.ep-link {display:inline-flex; align-items:center; gap:5px; min-height:var(--ui-h-sm); border-radius:var(--ui-r-sm); font-size:13px; font-weight:500; color:var(--ui-accent); cursor:pointer}
 .ep-link.ep-link:hover {text-decoration:underline; text-underline-offset:3px}
-.ep-delete.ep-delete {
-  flex:none; display:grid; place-items:center; width:32px; height:32px; margin-block:2px;
-  border-radius:8px; color:#6b6580; cursor:pointer;
+.ep-icon.ep-icon,.ep-delete.ep-delete {
+  flex:none; display:grid; place-items:center; width:32px; height:32px;
+  border-radius:var(--ui-r-sm); color:var(--ui-muted); cursor:pointer;
 }
+/* Bins stand on one vertical line with the chevrons of the rows below them. */
+.ep-delete.ep-delete {margin-right:-8px}
 .ep-delete.ep-delete:hover:enabled {color:#a93544; background:#fdeef0}
 .ep-link.ep-quiet {color:#6b6580; font-weight:400}
-.ep-link.ep-quiet:hover:enabled {color:#a93544; background:none}
+.ep-link.ep-link:hover:enabled {background:none}
+.ep-link.ep-quiet:has(svg):hover:enabled {color:#a93544}
+/* A reset or a delete that appears beside a label must not push the field down. */
+.ep-head>.ep-link {margin-block:-7px}
 .ep-swatch.ep-swatch {width:26px; height:26px; border:1px solid #28213b33; border-radius:50%; cursor:pointer}
 .ep-swatch.ep-swatch[aria-pressed=true] {outline:2px solid #6039df; outline-offset:2px}
-.ep-swatch.ep-swatch:focus-visible {outline:3px solid #7c5cf0; outline-offset:2px}
-.ep-seg.ep-seg {display:flex; flex-wrap:wrap}
-.ep-seg.ep-seg button {flex:1 0 auto; min-height:30px; padding:5px 8px; font-size:13px}
+.ep-swatch.ep-swatch:focus-visible {outline:2px solid var(--ui-focus); outline-offset:2px}
+.ep-seg.ep-seg {display:flex; flex-wrap:wrap; gap:2px; padding:3px; border:1px solid var(--ui-line); border-radius:var(--ui-r); background:#f4f2fb}
+.ep-seg.ep-seg button {flex:1 0 auto; min-height:var(--ui-h-sm); padding:5px 8px; border-radius:var(--ui-r-sm); font-size:13px; font-weight:600}
+.ep-seg.ep-seg-2 {display:grid; grid-template-columns:1fr 1fr}
+.ep-tabs.ep-tabs {display:flex}
+.ep-tabs.ep-tabs button {flex:1 1 auto; justify-content:center}
 
-.ep-more.ep-more {min-width:0; padding-top:12px; border-top:1px solid #e7e5ef}
-.ep-more>summary {min-height:24px; font-size:13px; font-weight:600; line-height:24px; color:#28213b; cursor:pointer}
+.ep-more.ep-more {min-width:0; padding-top:8px; border-top:1px solid var(--ui-line-soft)}
+.ep-more>summary {min-height:var(--ui-h-sm); font-size:13px; font-weight:600; line-height:24px; color:#28213b; cursor:pointer}
 .ep-more>summary:hover {color:#4a2abe}
-.ep-more>.ep-stack {padding-top:12px}
+.ep-more>.ep-stack {padding-top:8px}
+/* The last block of a card or a panel: its row is its own bottom padding. */
+.ep-card>.ep-more:last-child:not([open]) {margin-bottom:-8px}
+.ep-card .ep-more+.ep-more,.ep-card>.ep-stack:has(>.ep-more:last-child)+.ep-more {margin-top:-4px}
+.ep-fields>.ep-more:not([open])+.ep-more {margin-top:-8px}
 
-.ep-drop.ep-drop {display:flex; align-items:center; gap:12px; padding:10px; border:1px dashed #c9c3dd; border-radius:11px; background:white; cursor:pointer}
+.ep-drop.ep-drop {display:flex; align-items:center; gap:12px; padding:10px; border:1px dashed #c9c3dd; border-radius:var(--ui-r); background:white; cursor:pointer}
 .ep-drop.ep-drop:is(:hover,[data-over=true]) {border-color:#8a6ef0; background:#f8f6ff}
-.ep-drop>:is(img,video) {flex:none; width:80px; height:48px; border:1px solid #e4e1ed; border-radius:8px; object-fit:cover}
-.ep-drop>span {flex:none; display:grid; place-items:center; width:40px; height:40px; border-radius:9px; background:#f1eeff; color:#5b36df}
+.ep-drop>:is(img,video) {flex:none; width:80px; height:48px; border:1px solid var(--ui-line); border-radius:var(--ui-r-sm); background:var(--ui-line); object-fit:cover}
+/* The label belongs to the box under it, as with any other field. */
+.ep-head+input+.ep-drop {margin-top:-6px}
+.ep-drop>span {flex:none; display:grid; place-items:center; width:40px; height:40px; border-radius:var(--ui-r-sm); background:#f1eeff; color:var(--ui-accent)}
 .ep-drop strong {display:block; font-size:13px; font-weight:500; color:#28213b}
 .ep-progress {height:6px; margin-top:6px; border-radius:3px; background:#ebe8f5; overflow:hidden}
 .ep-progress>i {display:block; height:100%; background:#5b36df}
 
 /* A chart point is one table row, so its cells stay compact. */
-.ep-points {display:grid; grid-template-columns:repeat(4,minmax(0,1fr)) 32px; gap:6px}
-.ep-points>.ep-input {padding-inline:7px}
+.ep-points {display:grid; grid-template-columns:repeat(4,minmax(0,1fr)) 24px; gap:8px}
+.ep-points.ep-bars {grid-template-columns:minmax(0,1fr) 96px 24px}
+.ep-points:not(.ep-bars)>.ep-input {padding-inline:7px}
+.ep-points[aria-hidden] {margin-bottom:-6px}
 .ep-points>[type=number] {appearance:textfield}
 .ep-points>[type=number]::-webkit-inner-spin-button {display:none}
 
 /* Imports can bring dozens of elements: keep the properties of the selected one near. */
 .ep-elements {display:flex; flex-wrap:wrap; gap:6px; max-height:192px; overflow-y:auto; padding:3px; margin:-3px}
-.ep-element {display:inline-flex; max-width:100%; border:1px solid #dcd8e8; border-radius:8px; background:white}
+.ep-element {display:inline-flex; max-width:100%; border:1px solid var(--ui-line); border-radius:8px; background:white}
 .ep-element[data-selected=true] {border-color:#a996ff; background:#f1eeff}
-.ep-element button {min-height:32px; padding:4px 9px; border-radius:7px; font-size:13px; color:#403956; cursor:pointer; overflow-wrap:anywhere; text-align:left}
+.ep-element button {min-height:32px; padding:4px 9px; border-radius:var(--ui-r-sm); font-size:13px; color:#403956; cursor:pointer; overflow-wrap:anywhere; text-align:left}
 .ep-element button+button {flex:none; display:grid; place-items:center; width:32px; padding:0; color:#6b6580}
 .ep-element[data-selected=true] button:first-child {color:#4b27c7; font-weight:500}
 .ep-element[data-hidden=true] button:first-child {color:#6b6580; text-decoration:line-through}
 
-.cs-properties :is(.cs-font,.cs-card-head>strong) {font-size:13px}
-.cs-properties .cs-font-tools :is(input:not([type=color]),select) {min-height:36px; font-size:14px}
-.cs-properties .cs-fields>:is(label,details) select {min-height:36px; font-size:14px}
+/* A select carries the same chevron as everything else that opens. */
+.cs-properties.cs-properties select {
+  appearance:none; padding-right:34px; text-overflow:ellipsis;
+  background:white url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23716b85' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") right 10px center/16px no-repeat;
+}
+.cs-properties .le-paste {min-height:var(--ui-h-sm); border-radius:var(--ui-r-sm); font-size:13px}
+
+/* Fields of a catalogue layout, drawn like the rest of the panel. */
+.cs-properties .op-fields {grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px 12px}
+.cs-properties .op-fields>* {grid-column:1/-1}
+.cs-properties .op-fields>[data-short=true] {grid-column:auto}
+.cs-properties .op-field>div {min-height:0}
+.cs-properties .op-field span {line-height:1.35; color:#403956}
+.cs-properties .op-field .op-text {display:block; padding:9px 10px; border-radius:var(--ui-r); font-size:14px; line-height:1.4}
+.cs-properties .op-field .op-text[rows="1"] {resize:none}
+.cs-properties .op-field button {width:32px; height:32px; margin-block:-7px; border-radius:var(--ui-r-sm); background:none; color:var(--ui-muted)}
+.cs-properties .op-field button:hover {background:var(--ui-accent-soft); color:var(--ui-accent-ink)}
+.cs-properties .op-field .op-upload {justify-content:flex-start; margin:0; padding:10px; border-color:#c9c3dd; border-radius:var(--ui-r); background:white; color:var(--ui-ink); font-weight:500}
+.cs-properties .op-upload>img {width:80px; height:48px; background:var(--ui-line); border:1px solid var(--ui-line); border-radius:var(--ui-r-sm)}
 
 @media(max-width:760px) {
-  .ep-input.ep-input,.cs-properties .cs-font-tools :is(input:not([type=color]),select),
-  .cs-properties .cs-fields>:is(label,details) select {font-size:16px}
+  .ep-input.ep-input,.cs-properties .op-field .op-text {padding-block:8px; font-size:16px; line-height:22px}
+  /* Everything a finger must hit is at least 40px. */
+  .cs-properties.cs-properties :is(.ep-btn.ep-btn,.ep-link,.le-paste,.ep-seg button,.ep-tabs button,.ep-more>summary,.ep-element button) {min-height:var(--ui-h)}
+  .cs-properties :is(.ep-icon.ep-icon,.ep-delete.ep-delete,.ep-square.ep-btn,.ep-element button+button,.op-field button) {width:var(--ui-h); height:var(--ui-h)}
+  .cs-properties :is(.ep-wrap>.ep-color.ep-color,.ep-tint>.ep-label>.ep-color,.ep-swatch.ep-swatch) {width:var(--ui-h); height:var(--ui-h)}
+  .cs-properties .ep-check {align-items:center; min-height:var(--ui-h)}
+  .cs-properties .ep-pair.ep-checks {row-gap:0}
+  .cs-properties :is(.ep-row,.ep-points)>.ep-delete {margin-block:0}
+  .ep-delete.ep-delete {margin-right:-12px}
+  .cs-properties .ep-slot {width:28px}
+  /* Even rows of swatches, no orphan at the end. */
+  .cs-properties .ep-wrap:has(>.ep-swatch) {display:grid; grid-template-columns:repeat(5,var(--ui-h)); gap:8px}
+  .cs-properties .ep-head>.ep-link {margin-block:-11px}
+  .ep-points {grid-template-columns:repeat(4,minmax(0,1fr)) 28px}
+  .ep-points.ep-bars {grid-template-columns:minmax(0,1fr) 96px 28px}
 }

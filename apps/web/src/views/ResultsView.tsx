@@ -212,7 +212,7 @@ export default function ResultsView() {
   const current = report?.deckId === deckId ? report : undefined;
   return <main className="dc report">
     <header className="dc-head">
-      <Link to="/studio"><Logo compact/></Link>
+      <Link className="dc-home" to="/" title="На главную"><Logo compact/></Link>
       <Link to="/studio" className="dc-btn"><ArrowLeft/>В Studio</Link>
       <Link className="dc-btn" to={"/director/"+id}>Пульт ведущего</Link>
     </header>

@@ -255,18 +255,21 @@ export function ImageUploader({
       ))}
 
       {imageUrl && showFitToggle && onChangeFit && (
-        <div className="cs-segments ep-seg" role="group" aria-label="Размещение">
-          {(
-            [
-              ["contain", "Целиком"],
-              ["fill", "Растянуть"],
-              ["cover", "Обрезать"]
-            ] as const
-          ).map(([fit, text]) => (
-            <button key={fit} type="button" aria-pressed={imageFit === fit} onClick={() => onChangeFit(fit)}>
-              {text}
-            </button>
-          ))}
+        <div>
+          <span className="ep-label">Размещение</span>
+          <div className="cs-segments ep-seg mt-1.5" role="group" aria-label="Размещение">
+            {(
+              [
+                ["contain", "Целиком"],
+                ["fill", "Растянуть"],
+                ["cover", "Обрезать"]
+              ] as const
+            ).map(([fit, text]) => (
+              <button key={fit} type="button" aria-pressed={imageFit === fit} onClick={() => onChangeFit(fit)}>
+                {text}
+              </button>
+            ))}
+          </div>
         </div>
       )}
 

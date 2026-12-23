@@ -1,9 +1,7 @@
-.ag-status,.ag-client {display:flex;align-items:center;gap:10px;margin-top:20px}
+.ag-status {display:flex;align-items:center;gap:10px;margin-bottom:24px}
+.ag-client {margin-top:16px}
 .ag-status {color:var(--sub);font-size:15px}
 .ag-status svg {flex:none;color:var(--v)}
-.ag-client {background:#f3f2f8;border-radius:14px;padding:4px;width:fit-content;gap:4px}
-.ag-client button {padding:10px 17px;min-height:44px;font-size:15px;font-weight:500;border-radius:10px}
-.ag-client button[aria-pressed=true] {color:var(--v);background:white;box-shadow:0 1px 5px #2815611c}
 .ts-agent .ts-steps .ts-row {margin-top:14px}
 .ts-agent .ts-steps .ts-row .ts-btn {margin-top:0}
 .ts-agent .ts-steps p[role=status] {color:#106941;overflow-wrap:anywhere}

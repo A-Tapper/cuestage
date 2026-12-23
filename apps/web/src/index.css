@@ -3,10 +3,54 @@
 /* Fallback keyboard focus ring. Layered and zero-specificity, so scoped screen rules win. */
 @layer base {
   :where(a, button, input, select, textarea, summary, [role="button"], [tabindex]):focus-visible {
-    outline: 2px solid #7c5cf6;
+    outline: 2px solid var(--ui-focus);
     outline-offset: 2px;
   }
 }
+
+/* The product typeface is registered here, so a page that shows no slide still gets it. */
+@font-face {font-family:"T-Sans";font-style:normal;font-weight:400;font-display:swap;src:url("/brand/fonts/t-sans-400.woff2") format("woff2")}
+@font-face {font-family:"T-Sans";font-style:normal;font-weight:500;font-display:swap;src:url("/brand/fonts/t-sans-500.woff2") format("woff2")}
+@font-face {font-family:"T-Sans";font-style:normal;font-weight:700;font-display:swap;src:url("/brand/fonts/t-sans-700.woff2") format("woff2")}
+
+/* CueStage UI system — the values every screen draws from. The rules are in DESIGN.md. */
+:root {
+  --ui-h: 40px;            /* a control: button, field, menu button */
+  --ui-h-sm: 32px;         /* a control inside a dense block: a panel, a card header */
+  --ui-h-row: 44px;        /* a full-width row of a settings card that opens in place or opens a menu */
+  --ui-h-lg: 48px;         /* a control pressed by a thumb or under stress: phone screens, sign-in, Back/Forward of the console */
+  --ui-r: 10px;            /* radius of a 40px control */
+  --ui-r-sm: 8px;          /* radius of a 32px control */
+  --ui-r-lg: 14px;         /* radius of a 48px control */
+  --ui-r-card: 16px;       /* cards */
+  --ui-r-dialog: 20px;     /* dialogs */
+  --ui-r-pop: 12px;        /* menus and popovers */
+  --ui-focus: #947bee;     /* the one focus ring: 2px, 2px away (inside the edge where a parent clips) */
+  --ui-danger: #b22044;
+  --ui-disabled: .45;      /* opacity of a disabled control */
+  --ui-line: #e3e0ee;      /* the one border colour */
+  --ui-line-soft: #eeecf4; /* dividers inside a card */
+  --ui-ink: #28213b;
+  --ui-muted: #6c667d;
+  --ui-accent: #5b36df;
+  --ui-accent-ink: #4a2abe;
+  --ui-accent-soft: #f5f2ff;
+  --ui-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+}
+
+/* One disclosure for the whole app: no native triangle. A chevron at the right edge says
+   "this opens" and turns over once it has. A menu button carries the same chevron. */
+summary {list-style: none; cursor: pointer;}
+summary::-webkit-details-marker {display: none;}
+summary::after {
+  content: ""; float: right; flex: none; width: 16px; height: 16px;
+  margin-left: auto; margin-top: calc((1lh - 16px) / 2);
+  background: currentColor; opacity: .55;
+  -webkit-mask: var(--ui-chevron) center / 16px no-repeat; mask: var(--ui-chevron) center / 16px no-repeat;
+  transition: rotate .18s ease-out;
+}
+details[open] > summary::after {rotate: 180deg;}
+@media (prefers-reduced-motion: reduce) {summary::after {transition: none;}}
 
 :root {
   --p-accent: #F59E0B;

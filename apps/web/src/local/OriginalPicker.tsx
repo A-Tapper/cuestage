@@ -214,7 +214,7 @@ function SlotText({label, value, numeric, title, change}: {
     change(next);
   }
   return <>
-    <textarea className="op-text" rows={numeric ? 1 : Math.max(2, Math.min(6, Math.ceil(value.length / 36)))}
+    <textarea className="op-text" rows={numeric ? 1 : Math.max(1, Math.min(6, Math.ceil(value.length / 36)))}
       aria-label={label} value={value} onChange={event => edit(event.target.value)} />
     {error && <p role="alert">{error}</p>}
   </>;
@@ -243,7 +243,8 @@ export function OriginalFields({item, title, values, change, uploadImage}: {
       const value = key === "title" ? title : custom ?? (hasSeries && isSeries ? "" : slot.value);
       const numbers = isSeries && value.trim() ? value.trim().split(/\s+/) : [];
       const invalidNumber = numbers.some(n => !Number.isFinite(Number(n)));
-      return <div className="op-field" key={key}>
+      return <div className="op-field" key={key}
+        data-short={type === "number" || (type === "text" && key !== "title" && !isSeries && !!slot.value && slot.value.length <= 8)}>
         {series[0]?.key === key && <p className="op-series-help">Для нового графика заполните все ряды. Разделяйте числа пробелами, а дробную часть отделяйте точкой. Чтобы вернуть исходные линии, сбросьте все ряды.</p>}
         <div><span>{label}</span>
           {isSeries && <small data-over={hasSeries && (numbers.length !== points || invalidNumber)}>{numbers.length} / {points}</small>}

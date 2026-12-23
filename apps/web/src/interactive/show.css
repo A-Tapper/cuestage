@@ -35,11 +35,14 @@
 .show-toolbar {bottom:max(18px,env(safe-area-inset-bottom)); transition:opacity .18s; flex-wrap:wrap; justify-content:center; max-width:96%; pointer-events:auto}
 .show-toolbar:hover {opacity:1}
 .show-page[data-idle=true] .show-toolbar:not(:focus-within) {opacity:0; pointer-events:none}
-.show-toolbar button,.show-toolbar span,.show-alert button {display:inline-flex; align-items:center; gap:8px; padding:10px 13px; border-radius:11px; cursor:pointer}
-.show-toolbar span {color:#d4d0de; cursor:default}
+.show-toolbar button,.show-alert button {display:inline-flex; align-items:center; gap:8px; min-height:var(--ui-h); padding:0 13px; border-radius:var(--ui-r); cursor:pointer}
+.show-toolbar button:disabled {cursor:default; opacity:var(--ui-disabled)}
+:is(.show-page,.show-gate) :focus-visible {outline:2px solid var(--ui-focus); outline-offset:2px}
+.show-toolbar span {display:inline-flex; align-items:center; gap:7px; padding:0 14px 0 10px; margin-right:4px; border-right:1px solid #ffffff26; color:#d4d0de}
+.show-toolbar span::before {content:""; width:8px; height:8px; border-radius:50%; background:currentColor}
 .show-toolbar span[data-live=true] {color:#73e6bc}
 .show-toolbar button:hover,.show-alert button {background:#ffffff26}
-.show-toolbar button[aria-pressed=true] {background:#6344df}
+.show-toolbar button[aria-pressed=true] {background:var(--ui-accent)}
 .show-toolbar svg {width:18px; height:18px}
 .show-toolbar kbd {color:#c5bbec; font-size:12px}
 .show-timer,.show-alert {top:16px; padding:10px 16px}
@@ -48,18 +51,22 @@
 .show-alert button {flex:none}
 .show-timer[data-late=true] {color:#ffb4a7}
 .show-gate {background:#f6f5fa; color:#211d31; padding:20px}
-.show-gate>div {width:min(100%,390px); padding:30px; background:white; border-radius:24px; border:1px solid #e7e5ef}
+.show-gate>div {width:min(100%,390px); padding:30px; background:white; border-radius:var(--ui-r-dialog); border:1px solid var(--ui-line)}
 .show-gate h1 {font-weight:700; font-size:26px; letter-spacing:-.035em; margin:28px 0 8px}
 .show-gate p {color:#655d79; font-weight:400; margin-bottom:12px}
-.show-gate button,.show-gate a,.show-gate input {display:flex; justify-content:center; align-items:center; gap:8px; border-radius:12px; min-height:46px; padding:10px 14px; width:100%; margin-top:10px}
-.show-gate input {border:1px solid #d5cfdf; font-size:16px}
-.show-gate a {color:#5435c8}
-.show-gate button {background:#5b36df; color:white}
-.show-gate button:disabled {opacity:.55}
-@media(max-width:760px) {
-  .show-toolbar {gap:0}
-  .show-toolbar :is(button,span) {font-size:12px; padding:10px; gap:5px}
+.show-gate button,.show-gate a,.show-gate input {display:flex; justify-content:center; align-items:center; gap:8px; border-radius:var(--ui-r-lg); min-height:var(--ui-h-lg); padding:0 14px; width:100%; margin-top:10px; font-weight:600}
+.show-gate input {border:1px solid var(--ui-line); font-size:16px; font-weight:400}
+.show-gate a {color:var(--ui-accent-ink)}
+.show-gate button {background:var(--ui-accent); color:white}
+.show-gate button:disabled {opacity:var(--ui-disabled); cursor:default}
+/* The toolbar stays one line: first without the key hints, then as icons. */
+@media(max-width:1040px) {
+  .show-toolbar {gap:2px; font-size:13px}
+  .show-toolbar :is(button,span) {padding-inline:10px; gap:6px}
   .show-toolbar kbd {display:none}
+}
+@media(max-width:880px) {
+  .show-toolbar button:has(svg) {width:var(--ui-h); padding:0; justify-content:center; font-size:0; gap:0}
 }
 .show-welcome .show-demo-art {width:445px; height:445px; object-fit:contain; flex:none; filter:drop-shadow(0 22px 12px #22155642)}
 
@@ -131,5 +138,5 @@
 .show-blackout {
   position:absolute; inset:0; z-index:48; background:#05060b; color:rgba(255,255,255,0.28);
   display:flex; align-items:center; justify-content:center; pointer-events:none;
-  font:600 28px/1 "T-Sans",system-ui,sans-serif; letter-spacing:0.18em; text-transform:uppercase;
+  font:600 28px/1 "T-Sans",system-ui,sans-serif;
 }

@@ -269,18 +269,14 @@ export function SectionImportModal({
     >
       <div className="le-studio-tool space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="inline-flex rounded-xl bg-white/5 border border-white/10 p-1 gap-1">
+          <div className="le-switch">
             <button
               type="button"
               onClick={() => {
                 setSourceTab("file");
                 setError(null);
               }}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition ${
-                sourceTab === "file"
-                  ? "aurora-accent-gradient text-slate-950"
-                  : "text-slate-300 hover:text-white"
-              }`}
+              aria-pressed={sourceTab === "file"}
             >
               <FileJson className="w-3.5 h-3.5" /> Из файла (.cue.json / .json)
             </button>
@@ -290,11 +286,7 @@ export function SectionImportModal({
                 setSourceTab("deck");
                 setError(null);
               }}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition ${
-                sourceTab === "deck"
-                  ? "aurora-accent-gradient text-slate-950"
-                  : "text-slate-300 hover:text-white"
-              }`}
+              aria-pressed={sourceTab === "deck"}
             >
               <FolderInput className="w-3.5 h-3.5" /> Из другой презентации Studio
             </button>
@@ -306,9 +298,9 @@ export function SectionImportModal({
               onClose();
               onOpenPptx(targetSection);
             }}
-            className="text-xs text-amber-300 hover:underline inline-flex items-center gap-1"
+            className="le-link min-h-8"
           >
-            <FileUp className="w-3.5 h-3.5" /> Импорт PowerPoint / PDF →
+            <FileUp className="w-3.5 h-3.5" /> Импорт PowerPoint / PDF
           </button>
         </div>
 
@@ -381,7 +373,7 @@ export function SectionImportModal({
               <button
                 type="button"
                 onClick={() => fileRef.current?.click()}
-                className="px-4 py-1.5 rounded-lg text-xs font-semibold bg-white/10 hover:bg-white/15 text-white"
+                className="le-button mx-auto"
               >
                 {parsedFile ? "Выбрать другой файл" : "Выбрать файл JSON"}
               </button>
@@ -417,7 +409,7 @@ export function SectionImportModal({
         ) : (
           <div className="space-y-2.5">
             <div className="relative">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-[13px]" />
               <input
                 type="search"
                 value={deckSearch}

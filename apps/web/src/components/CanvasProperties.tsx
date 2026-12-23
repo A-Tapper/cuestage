@@ -1,6 +1,7 @@
 import { plainText } from "../slides/layouts/CanvasText";
 import { useState } from "react";
 import type { CanvasElement, CanvasElementStyle } from "@annual/shared";
+import { Plus } from "lucide-react";
 
 type Props = { element: CanvasElement; update: (patch: Partial<CanvasElement>) => void };
 const field = "ep-input";
@@ -57,7 +58,7 @@ export function CanvasProperties({ element: el, update }: Props) {
     <div className="ep-stack">
       <details className="ep-more">
         <summary>Имя, поворот, отражение</summary>
-        <div className="ep-pair pt-3">
+        <div className="ep-pair pt-2">
           <label className="ep-label">
             Имя элемента
             <textarea rows={1}
@@ -90,7 +91,7 @@ export function CanvasProperties({ element: el, update }: Props) {
       {(el.type === "image" || el.type === "video") && (
         <details className="ep-more">
           <summary>Обрезка, %</summary>
-          <div className="ep-pair pt-3">
+          <div className="ep-pair pt-2">
             {(["left", "top", "right", "bottom"] as const).map((key, i) => (
               <label key={key} className="ep-label">
                 {["Слева", "Сверху", "Справа", "Снизу"][i]}
@@ -106,147 +107,160 @@ export function CanvasProperties({ element: el, update }: Props) {
                 />
               </label>
             ))}
-            <button type="button" className="ep-btn ep-chip self-end" onClick={() => update({ crop: undefined })}>
+          </div>
+          {el.crop && (
+            <button type="button" className="ep-link ep-quiet" onClick={() => update({ crop: undefined })}>
               Сбросить
             </button>
-          </div>
+          )}
         </details>
       )}
       {box && st && paragraph && (
         <details className="ep-more">
           <summary>Формат части текста</summary>
-          <select
-            aria-label="Фрагмент текста"
-            className={field + " mt-3"}
-            value={fragment === fragments[0] ? 0 : selected}
-            onChange={(e) => setSelected(Number(e.target.value))}
-          >
-            {fragments.map((r, i) => (
-              <option key={i} value={i}>
-                {i + 1}. {r.text.trim().slice(0, 50) || "Перенос"}
-              </option>
-            ))}
-          </select>
-          <textarea
-            className={field + " mt-3"}
-            aria-label="Текст фрагмента"
-            value={fragment.text}
-            onChange={(e) => {
-              const textBox = {
-                ...box,
-                paragraphs: box.paragraphs.map((p, i) =>
-                  i !== fragment.i
-                    ? p
-                    : {
-                        ...p,
-                        runs: p.runs.map((r, j) => (j !== fragment.j ? r : { ...r, text: e.target.value }))
+          <div className="ep-stack">
+            <label className="ep-label">
+              Фрагмент текста
+              <select
+                className={field}
+                value={fragment === fragments[0] ? 0 : selected}
+                onChange={(e) => setSelected(Number(e.target.value))}
+              >
+                {fragments.map((r, i) => (
+                  <option key={i} value={i}>
+                    {i + 1}. {r.text.trim().slice(0, 50) || "Перенос"}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="ep-label">
+              Текст фрагмента
+              <textarea
+                className={field}
+                value={fragment.text}
+                onChange={(e) => {
+                  const textBox = {
+                    ...box,
+                    paragraphs: box.paragraphs.map((p, i) =>
+                      i !== fragment.i
+                        ? p
+                        : {
+                            ...p,
+                            runs: p.runs.map((r, j) => (j !== fragment.j ? r : { ...r, text: e.target.value }))
+                          }
+                    )
+                  };
+                  update({ textBox, content: plainText(textBox) });
+                }}
+              />
+            </label>
+            <div className="ep-pair">
+              <label className="ep-label">
+                Шрифт
+                <input
+                  className={field}
+                  value={st.fontFamily ?? ""}
+                  onChange={(e) => changeFragment({ fontFamily: e.target.value })}
+                />
+              </label>
+              <label className="ep-label">
+                Размер
+                <input
+                  className={field}
+                  type="number"
+                  min={1}
+                  value={st.fontSize ?? 16}
+                  onChange={(e) => changeFragment({ fontSize: Number(e.target.value) })}
+                />
+              </label>
+              <label className="ep-label">
+                Высота строки
+                <input
+                  className={field}
+                  type="number"
+                  min={0.1}
+                  step={0.05}
+                  value={paragraph.lineHeight ?? 1.2}
+                  onChange={(e) =>
+                    update({
+                      textBox: {
+                        ...box,
+                        paragraphs: box.paragraphs.map((p) =>
+                          p === paragraph
+                            ? { ...p, lineHeight: Number(e.target.value), fixedHeight: undefined }
+                            : p
+                        )
                       }
-                )
-              };
-              update({ textBox, content: plainText(textBox) });
-            }}
-          />
-          <div className="ep-pair pt-3">
-            <label className="ep-label">
-              Шрифт
-              <input
-                className={field}
-                value={st.fontFamily ?? ""}
-                onChange={(e) => changeFragment({ fontFamily: e.target.value })}
-              />
-            </label>
-            <label className="ep-label">
-              Размер
-              <input
-                className={field}
-                type="number"
-                min={1}
-                value={st.fontSize ?? 16}
-                onChange={(e) => changeFragment({ fontSize: Number(e.target.value) })}
-              />
-            </label>
-            <label className="ep-label">
-              Цвет
-              <input
-                className="ep-color"
-                type="color"
-                value={st.color?.slice(0, 7) || "#000000"}
-                onChange={(e) => changeFragment({ color: e.target.value })}
-              />
-            </label>
-            <label className="ep-label">
-              Высота строки
-              <input
-                className={field}
-                type="number"
-                min={0.1}
-                step={0.05}
-                value={paragraph.lineHeight ?? 1.2}
-                onChange={(e) =>
-                  update({
-                    textBox: {
-                      ...box,
-                      paragraphs: box.paragraphs.map((p) =>
-                        p === paragraph
-                          ? { ...p, lineHeight: Number(e.target.value), fixedHeight: undefined }
-                          : p
-                      )
-                    }
-                  })
-                }
-              />
-            </label>
-            <label className="ep-check">
-              <input
-                type="checkbox"
-                checked={st.fontWeight === "bold"}
-                onChange={(e) => changeFragment({ fontWeight: e.target.checked ? "bold" : "normal" })}
-              />
-              Жирный
-            </label>
-            <label className="ep-check">
-              <input
-                type="checkbox"
-                checked={st.fontStyle === "italic"}
-                onChange={(e) => changeFragment({ fontStyle: e.target.checked ? "italic" : "normal" })}
-              />
-              Курсив
-            </label>
-            {["underline", "line-through"].map((key, i) => (
-              <label key={key} className="ep-check">
+                    })
+                  }
+                />
+              </label>
+              <label className="ep-label">
+                Положение текста
+                <select
+                  className={field}
+                  value={box.vertical}
+                  onChange={(e) =>
+                    update({ textBox: { ...box, vertical: e.target.value as typeof box.vertical } })
+                  }
+                >
+                  <option value="top">Сверху</option>
+                  <option value="middle">Посередине</option>
+                  <option value="bottom">Снизу</option>
+                </select>
+              </label>
+            </div>
+            <div className="ep-tint">
+              <label className="ep-label">Цвет
+                <input
+                  className="ep-color"
+                  type="color"
+                  value={st.color?.slice(0, 7) || "#000000"}
+                  onChange={(e) => changeFragment({ color: e.target.value })}
+                />
+              </label>
+            </div>
+            <div className="ep-pair ep-checks">
+              <label className="ep-check">
                 <input
                   type="checkbox"
-                  checked={!!st.decoration?.includes(key)}
-                  onChange={(e) => {
-                    const values = new Set(st.decoration?.split(" ").filter(Boolean));
-                    if (e.target.checked) values.add(key);
-                    else values.delete(key);
-                    changeFragment({ decoration: [...values].join(" ") });
-                  }}
+                  checked={st.fontWeight === "bold"}
+                  onChange={(e) => changeFragment({ fontWeight: e.target.checked ? "bold" : "normal" })}
                 />
-                {i ? "Зачёркнутый" : "Подчёркнутый"}
+                Жирный
               </label>
-            ))}
-            <label className="ep-check">
-              <input
-                type="checkbox"
-                checked={!box.nowrap}
-                onChange={(e) => update({ textBox: { ...box, nowrap: !e.target.checked } })}
-              />
-              Перенос строк
-            </label>
-            <select
-              className={field}
-              aria-label="Положение текста"
-              value={box.vertical}
-              onChange={(e) =>
-                update({ textBox: { ...box, vertical: e.target.value as typeof box.vertical } })
-              }
-            >
-              <option value="top">Сверху</option>
-              <option value="middle">Посередине</option>
-              <option value="bottom">Снизу</option>
-            </select>
+              <label className="ep-check">
+                <input
+                  type="checkbox"
+                  checked={st.fontStyle === "italic"}
+                  onChange={(e) => changeFragment({ fontStyle: e.target.checked ? "italic" : "normal" })}
+                />
+                Курсив
+              </label>
+              {["underline", "line-through"].map((key, i) => (
+                <label key={key} className="ep-check">
+                  <input
+                    type="checkbox"
+                    checked={!!st.decoration?.includes(key)}
+                    onChange={(e) => {
+                      const values = new Set(st.decoration?.split(" ").filter(Boolean));
+                      if (e.target.checked) values.add(key);
+                      else values.delete(key);
+                      changeFragment({ decoration: [...values].join(" ") });
+                    }}
+                  />
+                  {i ? "Зачёркнутый" : "Подчёркнутый"}
+                </label>
+              ))}
+              <label className="ep-check">
+                <input
+                  type="checkbox"
+                  checked={!box.nowrap}
+                  onChange={(e) => update({ textBox: { ...box, nowrap: !e.target.checked } })}
+                />
+                Перенос строк
+              </label>
+            </div>
           </div>
         </details>
       )}
@@ -291,8 +305,8 @@ export function CanvasCells({ element, update }: Props) {
       </label>
       <div className="ep-stack">
         {rows[index]?.map((cell, j) => (
-          <label className="ep-row" key={j}>
-            {j + 1}
+          <label className="ep-label" key={j}>
+            Столбец {j + 1}
             <textarea
               rows={2}
               className={field}
@@ -310,16 +324,16 @@ export function CanvasCells({ element, update }: Props) {
       </div>
       <div className="ep-wrap">
         <button
-          type="button" className="ep-btn ep-chip"
+          type="button" className="ep-btn ep-add"
           onClick={() => {
             update({ rows: [...rows, Array(columns).fill("")] });
             setSelected(rows.length);
           }}
         >
-          Добавить строку
+          <Plus size={14} aria-hidden /> Добавить строку
         </button>
         <button
-          type="button" className="ep-btn ep-chip"
+          type="button" className="ep-btn ep-add"
           onClick={() =>
             update({
               rows: rows.map((r) => [...r, ""]),
@@ -330,7 +344,7 @@ export function CanvasCells({ element, update }: Props) {
             })
           }
         >
-          Добавить столбец
+          <Plus size={14} aria-hidden /> Добавить столбец
         </button>
         {columns > 1 && !element.chartKind && <button type="button" className="ep-btn ep-chip" onClick={() => update({
           rows: rows.map(row => row.slice(0, columns - 1)),

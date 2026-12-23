@@ -217,7 +217,7 @@ export function AiAssistModal({
   return (
     <EditorDialog title="ИИ-помощник" close={onClose} wide busy={loading}>
       <div className="le-studio-tool space-y-4">
-        <div className="flex flex-wrap gap-2">
+        <div className="le-switch">
           {(["improve", "generate"] as const).map((id) => (
             <button
               key={id}
@@ -229,7 +229,6 @@ export function AiAssistModal({
                 setSummaryMsg(null);
                 setTab(id);
               }}
-              className="le-button"
             >
               {id === "improve" ? "Улучшить текущий слайд" : "Создать новые слайды"}
             </button>
@@ -254,7 +253,7 @@ export function AiAssistModal({
                   type="button"
                   aria-pressed={improvePrompt === chip}
                   onClick={() => setImprovePrompt(chip)}
-                  className="min-h-9 px-3 py-1.5 rounded-lg bg-white/5 border border-white/10 text-left text-xs text-slate-200"
+                  className="min-h-8 px-3 py-1 rounded-lg bg-white/5 border border-white/10 text-left text-xs text-slate-200"
                 >
                   {chip}
                 </button>
@@ -272,7 +271,7 @@ export function AiAssistModal({
                 <button
                   type="button"
                   onClick={() => setGeneratePrompt(GENERATE_EXAMPLE)}
-                  className="le-link min-h-9"
+                  className="le-link min-h-8"
                 >
                   Вставить пример
                 </button>

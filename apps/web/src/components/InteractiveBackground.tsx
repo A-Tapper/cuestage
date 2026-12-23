@@ -49,7 +49,7 @@ export function InteractiveBackground({ color, custom, onChange }: {
         )}
       </div>
       {invalid && <p role="status" className="ep-error">Введите 6 цифр или букв от A до F.</p>}
-      <div className="flex flex-wrap gap-2">
+      <div className="ep-wrap">
         {colors.map(hex => (
           <button
             key={hex}

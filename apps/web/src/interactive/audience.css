@@ -1,5 +1,5 @@
 .audience {
-  --aud-purple:#583bd2; --aud-muted:#625d72;
+  --aud-purple:var(--ui-accent); --aud-muted:#625d72;
   font:400 16px/1.4 "T-Sans",system-ui,sans-serif;
   min-height:100vh; min-height:100dvh; background:#f5f4f9; color:#1f1b2e;
   overflow-wrap:anywhere; font-variant-numeric:tabular-nums;
@@ -10,12 +10,12 @@
 .audience h2 {font-size:23px}
 .audience p,.aud-muted {color:var(--aud-muted); font-size:15px; margin-top:10px; line-height:1.45}
 .audience small {color:var(--aud-muted); font-size:13px}
-.audience button {cursor:pointer; font:500 15px/1.24 "T-Sans",system-ui,sans-serif; min-height:44px; touch-action:manipulation}
+.audience button {cursor:pointer; font:500 15px/1.24 "T-Sans",system-ui,sans-serif; min-height:var(--ui-h-lg); touch-action:manipulation}
 .audience button:disabled {cursor:default}
-.audience :focus-visible {outline:3px solid #8369f4; outline-offset:2px}
+.audience :focus-visible {outline:2px solid var(--ui-focus); outline-offset:2px}
 .audience button:not(:disabled):active {filter:brightness(.91)}
 .aud-flex {display:flex; align-items:center; justify-content:space-between; gap:10px; min-width:0}
-.aud-card {background:white; border:1px solid #eae8ef; border-radius:24px; padding:22px; margin-top:16px}
+.aud-card {background:white; border:1px solid var(--ui-line); border-radius:var(--ui-r-card); padding:22px; margin-top:16px}
 .aud-card > h2 {margin:17px 0}
 .aud-gate {display:flex; padding:30px 0; align-items:center}
 .aud-gate .aud-shell {max-width:468px; width:100%; padding:0 16px}
@@ -24,30 +24,31 @@
 .aud-art {position:relative; margin:-24px -24px 26px; height:clamp(124px,23vh,192px); background:#5848c3 radial-gradient(#ffffff22 1px,transparent 1px) 0 0/15px 15px}
 .aud-art img {position:absolute; height:114%; width:92%; left:4%; top:-7%; object-fit:contain; filter:drop-shadow(0 12px 9px #1f1b2e40)}
 .aud-gate h1 {font-size:30px; margin:6px 0 20px}
-.aud-kicker,.aud-live,.aud-meta {font-size:14px; font-weight:500; color:var(--aud-purple)}
+.aud-live,.aud-meta {font-size:14px; font-weight:500; color:var(--aud-purple)}
 .aud-form {display:flex; flex-direction:column; gap:10px}
 .aud-form label {font-weight:500}
 .aud-form :is(input,textarea,select) {
-  font-size:16px; min-height:50px; width:100%; min-width:0; border:1px solid #d8d5e3; border-radius:14px;
-  padding:12px 14px; background:#fff; color:#211c31;
+  font-size:16px; min-height:var(--ui-h-lg); width:100%; min-width:0; border:1px solid var(--ui-line); border-radius:var(--ui-r-lg);
+  padding:11px 14px; background:#fff; color:#211c31;
 }
 .aud-form textarea {resize:vertical}
+.aud-form select {appearance:none; padding-right:42px; background:#fff var(--ui-chevron) right 14px center/16px no-repeat}
 .aud-form p {margin:0; font-size:14px}
-.aud-form h2 {margin:0 0 6px}
+.aud-card.aud-form>h2 {margin:0 0 6px}
 .audience .aud-primary {display:inline-flex; align-items:center; justify-content:center; gap:10px; width:100%; margin-top:14px;
-  color:white; background:var(--aud-purple); min-height:50px; border-radius:14px; padding:10px 16px; font-size:16px}
-.audience .aud-primary:disabled {background:#eae8f3; color:#716984}
-.aud-flex .aud-primary {width:auto; margin:0; font-size:15px}
+  color:white; background:var(--aud-purple); border-radius:var(--ui-r-lg); padding:0 16px; font-weight:600}
+.audience .aud-primary:disabled {opacity:var(--ui-disabled)}
+.audience .aud-flex .aud-primary {width:auto; margin:0}
 .aud-profile,.aud-live,.aud-meta strong,.audience nav button {display:inline-flex; align-items:center; gap:7px}
 .aud-live {color:#21664b}
 .aud-live i,.audience nav i {display:inline-block; width:8px; height:8px; background:#279565; border-radius:50%}
-.aud-profile {max-width:65%; color:var(--aud-purple)}
+.audience .aud-profile {min-height:var(--ui-h); max-width:65%; color:var(--aud-purple)}
 .aud-profile span {overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
 .aud-profile svg {flex:none}
 .audience header .aud-form {margin-bottom:20px}
 .audience header p {margin-top:5px; font-size:14px}
-.audience nav {display:grid; grid-template-columns:1fr 1fr; background:#e9e7f0; padding:4px; border-radius:16px; margin-top:20px}
-.audience nav button {justify-content:center; border-radius:12px; color:#5b556b}
+.audience nav {display:grid; grid-auto-flow:column; grid-auto-columns:minmax(min-content,1fr); background:#e9e7f0; padding:3px; border:1px solid var(--ui-line); border-radius:var(--ui-r-lg); margin-top:20px}
+.audience nav button {justify-content:center; min-height:var(--ui-h); border-radius:var(--ui-r); color:#5b556b}
 .audience nav [aria-pressed=true] {color:var(--aud-purple); background:white; box-shadow:0 2px 5px #2320420e}
 .aud-error {padding:14px; margin-top:16px; background:#fff0ed; border-radius:14px; color:#9f281c}
 .aud-options {display:grid; gap:10px}
@@ -55,30 +56,34 @@
 .audience progress {display:block; width:100%; height:6px; background:#eeebf7; border-radius:8px; margin-top:12px; overflow:hidden; accent-color:var(--aud-purple)}
 .audience progress::-webkit-progress-bar {background:#eeebf7}
 .audience progress::-webkit-progress-value {background:var(--aud-purple); border-radius:8px}
-.audience .aud-options button {display:grid; gap:9px; text-align:left; background:white; border:1.5px solid #dfdce9; padding:13px; border-radius:15px; min-height:58px; font-size:16px; line-height:1.3}
-.aud-choice,.aud-results {display:flex; gap:10px; align-items:center}
+/* The share has its own column and the bar its own edge from the start: a vote moves nothing under the finger. */
+.audience .aud-options button {position:relative; display:grid; grid-template-columns:minmax(0,1fr) 42px; align-items:center; gap:9px; text-align:left; background:white; border:1.5px solid #dfdce9; padding:13px; border-radius:var(--ui-r-lg); min-height:58px; font-size:16px; line-height:1.3}
+.aud-choice {position:relative; display:flex; gap:10px; align-items:center}
 .aud-choice > span {flex:1}
-.aud-choice b {display:grid; place-items:center; width:30px; height:30px; border-radius:50%; font-weight:500; background:#f0edf9; color:var(--aud-purple)}
-.aud-choice svg {flex:none}
-.aud-options button.aud-picked {border-color:var(--aud-purple); color:#422ba3; background:#f2efff}
+.aud-choice b {display:grid; place-items:center; width:30px; height:30px; border-radius:50%; font-weight:500; background:color-mix(in srgb,var(--aud-purple) 9%,white); color:var(--aud-purple)}
+.aud-choice svg {position:absolute; inset:0 auto 0 0; margin-block:auto; width:30px; height:30px; padding:6px; border-radius:50%; color:white; background:var(--aud-purple)}
+.aud-options button>small {grid-column:1/-1; padding:0 0 4px 40px}
+.aud-options button.aud-picked {border-color:var(--aud-purple); color:color-mix(in srgb,var(--aud-purple) 80%,black); background:color-mix(in srgb,var(--aud-purple) 8%,white)}
 .aud-options button.aud-right {border-color:#26885c; color:#206143; background:#edf9f3}
 .aud-options button.aud-wrong {border-color:#da705d; color:#922d21; background:#fff3f1}
 .aud-options button[class^="aud-"] .aud-choice b {background:white; color:inherit}
-.aud-results > span {height:6px; background:#e7e4ef; border-radius:4px; flex:1}
+.aud-results {display:grid; justify-items:end; line-height:1.1}
+.aud-results > span {position:absolute; inset:auto 13px 5px; height:4px; background:#e7e4ef; border-radius:4px}
 .aud-results i {display:block; height:100%; background:var(--aud-purple); border-radius:4px}
 .aud-right .aud-results i {background:#26885c}
-.aud-results strong {min-width:43px; text-align:right; font-size:14px}
+.aud-wrong .aud-results i {background:#da705d}
+.aud-results strong {order:-1; font-size:14px}
 .aud-ranking > div + div {margin-top:14px}
 .aud-standby {text-align:center}
 .aud-standby img {width:132px; margin:0 auto}
 .aud-standby h2 {margin:10px 0 0}
 .aud-muted {text-align:center; padding:8px 0}
-.aud-vote {display:grid; place-items:center; padding:8px; min-width:46px; border-radius:14px; background:#f2efff; color:var(--aud-purple)}
+.aud-vote {display:grid; place-items:center; padding:8px; min-width:48px; border-radius:var(--ui-r-lg); background:color-mix(in srgb,var(--aud-purple) 9%,white); color:var(--aud-purple)}
 .aud-vote[aria-pressed=true] {color:white; background:var(--aud-purple)}
 .aud-reactions {position:fixed; bottom:0; inset-inline:0; background:white; border-top:1px solid #e2dfeb; padding:10px 16px calc(10px + env(safe-area-inset-bottom))}
 .aud-reactions .aud-flex {max-width:536px; margin:auto; gap:4px}
-.audience .aud-reactions button {display:grid; place-items:center; border-radius:14px; width:44px; background:#f5f4f9; font-size:22px}
-.aud-reactions button:disabled {opacity:.38}
+.audience .aud-reactions button {display:grid; place-items:center; border-radius:var(--ui-r-lg); width:48px; background:#f5f4f9; font-size:22px}
+.aud-reactions button:disabled {opacity:var(--ui-disabled)}
 @media(max-width:410px) {
   .aud-card {padding:17px}
   .audience nav button {font-size:14px; gap:5px}
@@ -93,8 +98,9 @@
 .audience .aud-options button:disabled {opacity:1; -webkit-text-fill-color:currentColor}
 .audience .aud-options button:not([class^="aud-"]) {color:#1f1b2e}
 .aud-options button.aud-picked {box-shadow:inset 0 0 0 1px var(--aud-purple)}
-.aud-options button.aud-right .aud-choice svg {background:#206143; color:white; border-radius:50%; padding:2px}
-.aud-meta strong:has(svg) {padding:5px 10px; border-radius:20px; background:#f0edff}
+.aud-options button.aud-right .aud-choice svg {background:#206143}
+.aud-options button.aud-wrong .aud-choice svg {background:#922d21}
+.aud-meta strong:has(svg) {padding:5px 10px; border-radius:20px; background:color-mix(in srgb,var(--aud-purple) 9%,white)}
 .audience header h1 {display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; margin-top:4px; font-size:23px}
 .audience .aud-helper {font-size:14px; color:var(--aud-muted); display:flex; align-items:center; gap:6px; margin:0 0 13px}
 .audience .aud-helper svg {flex:none}
@@ -103,8 +109,8 @@
 .aud-card:has([data-urgent="true"]) progress::-webkit-progress-value {background:#cc4537}
 .aud-options button.aud-picked .aud-choice b {color:white; background:var(--aud-purple)}
 .aud-ranking [data-self="true"] {color:var(--aud-purple); font-weight:700}
-.audience .aud-now {width:100%; display:flex; justify-content:center; align-items:center; gap:10px; margin-top:12px; color:white; background:var(--aud-purple); border-radius:14px}
-.aud-reactions button[data-active="true"] {background:#e6dfff; box-shadow:inset 0 0 0 1px #b8a6ff}
+.audience .aud-now {width:100%; display:flex; justify-content:center; align-items:center; gap:10px; margin-top:12px; color:white; background:var(--aud-purple); border-radius:var(--ui-r-lg)}
+.aud-reactions button[data-active="true"] {background:color-mix(in srgb,var(--aud-purple) 15%,white); box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--aud-purple) 45%,white)}
 .aud-error + .aud-options {margin-top:10px}
 .aud-flex .aud-primary {padding-inline:11px; gap:6px}
 .aud-shell:has(textarea:focus) + .aud-reactions {display:none}
@@ -112,11 +118,19 @@
   .aud-reactions button[data-active="true"] {animation:aud-feedback .45s ease-out}
   @keyframes aud-feedback {30% {transform:translateY(-7px) scale(1.12)}}
 }
+@media(max-width:620px) {
+  /* The name and its button stay above the phone keyboard. */
+  .aud-gate {align-items:flex-start; padding:20px 0}
+  .aud-gate .aud-shell {margin-block:0}
+  .aud-gate .aud-card {margin-top:16px}
+  .aud-art {height:96px}
+}
 @media(max-width:410px) {
   .aud-shell {padding:8px 12px calc(84px + env(safe-area-inset-bottom))}
   .audience header h1 {font-size:21px}
   .audience nav {margin-top:13px}
-  .audience .aud-options button {padding:10px; min-height:52px}
+  .audience .aud-options button {padding:10px}
+  .aud-results > span {inset-inline:10px}
   .aud-options {gap:8px}
   .aud-card > h2 {margin:14px 0 12px}
   .audience .aud-card {margin-top:12px}
@@ -127,13 +141,13 @@
 .audience nav {position:sticky; top:env(safe-area-inset-top,0px); z-index:2; box-shadow:0 -8px 0 8px #f5f4f9}
 .aud-reactions {z-index:3}
 .aud-pages {justify-content:space-between; margin-block:12px}
-.aud-pages button {padding:8px 14px; color:#5335c5; background:#fff; border-radius:12px}
-.aud-pages button:disabled {opacity:.45}
+.aud-pages button {padding:8px 14px; color:var(--aud-purple); background:#fff; border:1px solid var(--ui-line); border-radius:var(--ui-r-lg)}
+.aud-pages button:disabled {opacity:var(--ui-disabled)}
 .audience article,.audience textarea,.audience .aud-options button {scroll-margin:65px 0 90px}
 .audience .aud-form small {flex-shrink:0}
 
 .aud-logo {max-width:170px;height:40px;object-fit:contain;object-position:left center;margin-top:10px}
-.audience .aud-primary:enabled {background:var(--aud-brand,var(--aud-purple));color:var(--aud-ink,white)}
+.audience .aud-primary {background:var(--aud-brand,var(--aud-purple));color:var(--aud-ink,white)}
 .audience .aud-wait {display:inline-flex;align-items:center;gap:10px;border-radius:20px;padding:8px 14px;background:color-mix(in srgb,var(--aud-purple) 9%,white);font-size:14px;color:var(--aud-purple)}
 .aud-wait::before {content:"";height:8px;width:8px;background:currentColor;border-radius:50%}
 @media (prefers-reduced-motion:no-preference) {

@@ -23,7 +23,7 @@ import { toStudioDeck, type DeckSummary, type DesignId } from "@annual/shared";
 import { demo, toSlide } from "../local/project";
 import { HandoffSlide } from "../handoff/HandoffSlide";
 import { DeckCover } from "./DeckCover";
-import { downloadFile, importPackageFile, message, useTeam } from "./api";
+import { count, downloadFile, importPackageFile, message, useTeam } from "./api";
 import { Logo, TeamHeader } from "./Logo";
 import "./studio-dashboard.css";
 
@@ -163,7 +163,7 @@ export function StudioDashboard(props: Props) {
     setPublic(false);
     setTitle(action.kind === "copy" ? action.deck.title + " (копия)" : "");
     dialog.current?.showModal();
-    requestAnimationFrame(() => dialog.current?.querySelector<HTMLInputElement>("input[type=text]")?.focus());
+    requestAnimationFrame(() => dialog.current?.querySelector<HTMLElement>("textarea,.sd-submit")?.focus());
   }
   function close() {
     if (busy) return;
@@ -322,14 +322,18 @@ export function StudioDashboard(props: Props) {
               <FileUp size={18} />
               PowerPoint и PDF
             </button>
+            <button onClick={() => begin({ kind: "new" })}>
+              <Plus size={18} />
+              Создать презентацию
+            </button>
           </div>
         </div>
         <section>
-          <h2>Создать презентацию</h2>
+          <h2>Начать со стиля</h2>
           <div className="sd-start">
             <button onClick={() => begin({ kind: "new" })}>
               <span className="sd-thumb sd-blank">
-                <Plus size={38} strokeWidth={1.6} />
+                <Presentation size={38} strokeWidth={1.6} />
               </span>
               Классическая
             </button>
@@ -416,8 +420,10 @@ export function StudioDashboard(props: Props) {
                         {index === 0 && !query && d.role !== "public" && <small className="sd-resume">Продолжить работу</small>}
                         <h3>{d.title}</h3>
                         <p>
-                          {d.subtitle && d.subtitle + " · "}Слайдов · {d.slidesCount}
-                          {d.productsCount ? " · Разделов " + d.productsCount : ""}
+                          {d.broadcastLive && <span className="sd-live">В эфире{d.broadcastAudienceCount ? " · " + d.broadcastAudienceCount : ""}</span>}
+                          {count(d.slidesCount, "слайд", "слайда", "слайдов")}
+                          {d.productsCount ? " · " + count(d.productsCount, "раздел", "раздела", "разделов") : ""}
+                          {d.subtitle && " · " + d.subtitle}
                         </p>
                       </div>
                       <div>
@@ -445,13 +451,10 @@ export function StudioDashboard(props: Props) {
                       </button>
                       <button
                         onClick={() => props.broadcast(d)}
-                        aria-label={d.broadcastLive ? "В эфире" : "Вещание"}
-                        data-live={!!d.broadcastLive}
+                        title="Вещание"
                       >
-                        <Radio size={18} />
-                        <span>
-                          {d.broadcastLive ? "В эфире · " + (d.broadcastAudienceCount || 0) : "Вещание"}
-                        </span>
+                        <Radio size={17} />
+                        <span>Вещание</span>
                       </button>
                       <div className="sd-actions">
                         <button
@@ -569,7 +572,7 @@ export function StudioDashboard(props: Props) {
             {busy
               ? "Создаём…"
               : request?.kind === "json"
-                ? "Импортировать"
+                ? "Открыть"
                 : "Создать презентацию"}
           </button>
         </form>

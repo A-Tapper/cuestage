@@ -54,7 +54,7 @@ export function MediaStyleControls({
   return (
     <>
       {isVideo && onChangeVideoOptions && (
-        <div className="ep-wrap ep-checks" role="group" aria-label="Воспроизведение">
+        <div className="ep-pair ep-checks" role="group" aria-label="Воспроизведение">
           {(
             [
               ["autoplay", "Запускать сразу", true],

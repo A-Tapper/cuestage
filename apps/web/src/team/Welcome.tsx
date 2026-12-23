@@ -129,7 +129,7 @@ function SignIn({session, invite, bootstrap, onUser}: WelcomeProps) {
           <label htmlFor="cw-pass">{invite || creating ? "Новый пароль" : "Пароль"}</label>
           <div>
             <input autoComplete={invite || creating ? "new-password" : "current-password"} name="password"
-              id="cw-pass" type={visible ? "text" : "password"} minLength={12} maxLength={256} required
+              id="cw-pass" type={visible ? "text" : "password"} minLength={invite || creating ? 12 : undefined} maxLength={256} required
               placeholder={invite || creating ? "От 12 символов" : "Ваш пароль"}/>
             <button type="button" aria-label={visible ? "Скрыть пароль" : "Показать пароль"}
               onClick={() => setVisible(!visible)}>{visible ? <EyeOff size={20}/> : <Eye size={20}/>}</button>
@@ -229,7 +229,6 @@ function Lesson({session, onUser, replay, onFinish, user}: WelcomeProps & {user:
   const [myRating, setMyRating] = useState<number>();
   const [words, setWords] = useState<Record<string, number>>({ Удобно: 3, Дизайн: 2, Интерактив: 2, Быстро: 1 });
   const [wordDraft, setWordDraft] = useState("");
-  const [stageDone, setStageDone] = useState(false);
   const bubbleId = useRef(0);
 
   const choiceKey = "cuestage:demo:" + user.login;
@@ -254,7 +253,7 @@ function Lesson({session, onUser, replay, onFinish, user}: WelcomeProps & {user:
     : "—";
 
   useEffect(() => {
-    document.title = "Гид по возможностям · CueStage";
+    document.title = "Гид по CueStage";
     heading.current?.focus({preventScroll:true});
     window.scrollTo(0,0);
   }, [step]);
@@ -373,9 +372,8 @@ function Lesson({session, onUser, replay, onFinish, user}: WelcomeProps & {user:
     {step === 0 && (
       <section className="cw-tutorial cw-tutorial-wide">
         <div className="cw-description">
-          <span>Шаг 1 из 3 · Сборка слайдов</span>
           <h1 ref={heading} tabIndex={-1}>{titles[0]}</h1>
-          <p>Не нужно верстать вручную. В CueStage есть четыре способа быстро получить аккуратную презентацию:</p>
+          <p>Четыре способа собрать презентацию:</p>
           <ul className="cw-feature-list">
             <li><Layers size={17}/><span><strong>18 готовых макетов</strong> — цифры, сетка блоков, таймлайн, графики и интерактивы.</span></li>
             <li><Maximize2 size={17}/><span><strong>Холст и медиа без полос</strong> — фото, видео и HTML во весь экран с мягким фоном.</span></li>
@@ -490,8 +488,8 @@ function Lesson({session, onUser, replay, onFinish, user}: WelcomeProps & {user:
                   <small>Было · файл .pptx (12 МБ)</small>
                   <div className="cw-raw-slide">
                     <strong>Отчёт по продуктам</strong>
-                    <p>• Продажи выросли на 42% за год<br/>• 3 крупных запуска в Q3<br/>• Время ответа снижено вдвое<br/>• 1200 новых команд в октябре</p>
-                    <span className="cw-font-warn">⚠ Шрифт Corporate Sans не найден — можно догрузить .ttf/.otf</span>
+                    <ul><li>Продажи выросли на 42% за год</li><li>3 крупных запуска в Q3</li><li>Время ответа снижено вдвое</li><li>1200 новых команд в октябре</li></ul>
+                    <span className="cw-font-warn">Шрифт Corporate Sans не найден — можно догрузить .ttf/.otf</span>
                   </div>
                 </div>
                 <ArrowRight className="cw-ba-arrow" size={22}/>
@@ -523,7 +521,6 @@ function Lesson({session, onUser, replay, onFinish, user}: WelcomeProps & {user:
     {step === 1 && (
       <section className="cw-tutorial cw-tutorial-wide">
         <div className="cw-description">
-          <span>Шаг 2 из 3 · Стили и команда</span>
           <h1 ref={heading} tabIndex={-1}>{titles[1]}</h1>
           <p>Выберите стиль для всей презентации или отдельного раздела. Команда работает вместе и не мешает друг другу.</p>
           <div role="group" aria-label="Выберите стиль" className="cw-designs cw-designs-compact">
@@ -531,7 +528,7 @@ function Lesson({session, onUser, replay, onFinish, user}: WelcomeProps & {user:
               <button aria-pressed={style.id === pack.id} key={pack.id} disabled={busy} onClick={() => setDesign(pack.id)}>
                 <img src={artworkUrl((pack.id === "classic" ? "illus/prep" : designArt[pack.id]))} alt=""/>
                 <span>{pack.name}</span>
-                {style.id === pack.id ? <Check size={18}/> : <ChevronRight size={16}/>}
+                {style.id === pack.id && <Check size={18}/>}
               </button>
             ))}
           </div>
@@ -600,9 +597,8 @@ function Lesson({session, onUser, replay, onFinish, user}: WelcomeProps & {user:
       <section className="cw-player cw-live-sandbox">
         <div className="cw-live-head">
           <div>
-            <span className="cw-kicker">Шаг 3 из 3 · Интерактивная песочница эфира</span>
             <h1 ref={heading} tabIndex={-1}>{titles[2]}</h1>
-            <p>Один эфир — три экрана: <strong>Сцена</strong> (для Zoom), <strong>Пульт</strong> (у ведущего) и <strong>Зал</strong> (у зрителей с телефона без регистрации). Попробуйте кнопки ниже:</p>
+            <p>Один эфир — три экрана: <strong>Сцена</strong> (для Zoom), <strong>Пульт</strong> (у ведущего) и <strong>Зал</strong> (у зрителей с телефона без регистрации). Попробуйте кнопки ведущего.</p>
           </div>
           <div className="cw-director-bar" role="toolbar" aria-label="Попробовать инструменты ведущего">
             <button type="button" aria-pressed={laserOn} onClick={() => { setLaserOn(v => !v); setLaserPos(p => ({ ...p, active: false })); }}>
@@ -696,7 +692,7 @@ function Lesson({session, onUser, replay, onFinish, user}: WelcomeProps & {user:
                 onClick={() => setAnswer(i)}>{choice}</button>)}</div>
               {answer !== undefined && (
                 <p role="status">
-                  <strong>{answer === quiz.correct ? "Верно!" : "Правильный ответ — " + quiz.choices[quiz.correct!].toLowerCase() + "."}</strong>{" "}
+                  <strong>{answer === quiz.correct ? "Верно." : "Правильный ответ — " + quiz.choices[quiz.correct!].toLowerCase() + "."}</strong>{" "}
                   {quiz.notes}
                 </p>
               )}
@@ -739,7 +735,7 @@ function Lesson({session, onUser, replay, onFinish, user}: WelcomeProps & {user:
                 <input
                   type="text"
                   value={wordDraft}
-                  placeholder="Напишите своё слово и нажмите Enter"
+                  placeholder="Ваше слово"
                   onChange={(e) => setWordDraft(e.target.value)}
                   onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addWord(wordDraft); } }}
                 />
@@ -756,15 +752,15 @@ function Lesson({session, onUser, replay, onFinish, user}: WelcomeProps & {user:
 
         <div className="cw-finish cw-finish-ready">
           <div>
-            <h2>{stageDone || replay ? "Готово — можно создавать!" : "Всё самое главное вы уже попробовали"}</h2>
-            <p>Создадим копию примера в стиле «{style.name}» прямо в Studio, чтобы вы могли заменить данные своими — или вернёмся на главную.</p>
+            <h2>Своя презентация</h2>
+            <p>Откроем копию примера в стиле «{style.name}». Замените данные своими.</p>
           </div>
           <div className="cw-finish-actions">
-            <button type="button" className="cw-secondary" disabled={busy} onClick={() => { setStageDone(true); void advance(false, "home"); }}>
+            <button type="button" className="cw-secondary" disabled={busy} onClick={() => void advance(false, "home")}>
               На главную
             </button>
-            <button type="button" className="cw-primary" disabled={busy} onClick={() => { setStageDone(true); void advance(true, "studio"); }}>
-              {busy ? "Создаём…" : "Создать презентацию в Studio"}
+            <button type="button" className="cw-primary" disabled={busy} onClick={() => void advance(true, "studio")}>
+              {busy ? "Создаём…" : "Создать презентацию"}
               <ArrowRight size={18}/>
             </button>
           </div>

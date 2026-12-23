@@ -17,21 +17,20 @@ export function TransitionEditor(props: Props) {
     if (props.scope === "deck") props.change(value);
     else props.change(value === "auto" ? undefined : value);
   }
-  return <div className="cs-fields cs-transition">
-    <label>{title}
-      <select value={preset} onChange={e => choose(e.currentTarget.value)}>
+  return <div className="ep-stack">
+    <label className="ep-label">{title}
+      <select className="ep-input" value={preset} onChange={e => choose(e.currentTarget.value)}>
         <option value="auto">{props.scope === "deck" ? "По шаблону" :
           "Как в презентации · " + describe(transitionTime(props.inherited))}</option>
         <option value="off">Без перехода</option>
         <option value="fade">Плавная смена</option>
       </select>
     </label>
-    {typeof time === "number" && time > 0 && <label>
-      <span>Длительность <strong>{seconds(time)}</strong></span>
+    {typeof time === "number" && time > 0 && <label className="ep-label">
+      Длительность · {seconds(time)}
       <input type="range" min={100} max={2000} step={50} value={time}
         aria-label={props.scope === "deck" ? "Длительность переходов" : "Длительность перехода на слайд"}
         aria-valuetext={seconds(time)} onChange={e => props.change(e.currentTarget.valueAsNumber)}/>
-      <span aria-hidden="true">Быстрее<small>Медленнее</small></span>
     </label>}
   </div>;
 }
