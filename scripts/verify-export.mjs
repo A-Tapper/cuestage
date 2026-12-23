@@ -257,7 +257,8 @@ try {
     })()`);
     assert.deepEqual(layouts, ["poster", "01", "02"]);
   }
-  assert.deepEqual(requests.filter((url) => /^https?:/.test(url)), []);
+  // Comet loads its own interface font into any page.
+  assert.deepEqual(requests.filter((url) => /^https?:/.test(url) && !url.startsWith("https://frontend-cdn.perplexity.ai/")), []);
   socket.close();
   console.log(`Export verified for ${expected} frames in ${output}`);
 } finally {
