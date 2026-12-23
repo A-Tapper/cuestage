@@ -245,6 +245,45 @@ try {
   assert.equal(jsonUpd.json.deck.id, deckId);
   assert.equal(jsonUpd.json.deck.title, "Обновлённый из JSON");
 
+  // A deck that Studio could not save, open or broadcast is refused, and nothing is stored.
+  const good = { title: "Файл", slides: [{ id: "a", productId: null, layout: "chapter", speakerNotes: "", data: { milestone: "x" } }] };
+  const second = extra => ({ ...good, slides: [...good.slides, { id: "b", productId: null, speakerNotes: "", ...extra }] });
+  const cases = [
+    [{ ...good, polls: { p: { question: "?", options: ["1", "2"] } } }, /Опрос «p»/],
+    [{ ...good, polls: { p: null } }, /Опрос «p»: нет данных/],
+    [{ ...good, year: "2026" }, /Год/],
+    [second({ layout: "canvas" }), /Слайд 2: нет данных/],
+    [second({ layout: "hero" }), /Слайд 2: нет данных/],
+    [second({ id: "a", layout: "chapter", data: {} }), /Слайды 1 и 2/],
+    [second({ layout: "timeline", data: { items: "нет" } }), /Слайд 2: поле items/]
+  ];
+  const importJson = body => req("/api/studio/decks/import-json", { method: "POST", cookie, body });
+  const listIds = async () => (await req("/api/studio/decks", { cookie })).json.decks.map(d => d.id).sort();
+  const idsBefore = await listIds();
+  const target = (await req(uri, { cookie })).json;
+  for (const [config, message] of cases) {
+    const refused = await importJson({ config });
+    assert.equal(refused.status, 400, JSON.stringify(config));
+    assert.match(refused.json.error, message);
+    if (config.year) continue; // An update already converts the year.
+    const update = await importJson({ config, targetDeckId: deckId, baseVersion: target.version });
+    assert.equal(update.status, 400, JSON.stringify(config));
+    assert.match(update.json.error, message);
+  }
+  assert.deepEqual(await listIds(), idsBefore);
+  assert.deepEqual((await req(uri, { cookie })).json, target);
+  const accepted = await importJson({ config: second({ layout: "timeline", data: { headline: "План", progressiveSteps: true } }) });
+  assert.equal(accepted.status, 200);
+  const acceptedDeck = (await req(`/api/studio/decks/${accepted.json.deck.id}`, { cookie })).json;
+  assert.deepEqual(acceptedDeck.deck.slides[1].data.items, []);
+  // Nothing from the demo deck may appear in a file that did not ask for it.
+  assert.equal(acceptedDeck.deck.subtitle, "");
+  assert.equal(acceptedDeck.deck.curtain.title, good.title);
+  assert.deepEqual([acceptedDeck.deck.products, acceptedDeck.deck.speakers], [[], []]);
+  const editable = await req(`/api/studio/decks/${accepted.json.deck.id}/save`, { method: "POST", cookie, body: {
+    baseVersion: acceptedDeck.version, exactVersion: true, patch: [{ op: "set", path: ["title"], value: "Правка" }] } });
+  assert.equal(editable.status, 200);
+
   // 7. Test sync.mjs CLI pull & push using MCP Bearer token
   const pulledPath = path.join(tmpDir, "pulled.cuestage.zip");
   const env = { ...process.env, CUESTAGE_URL: base, CUESTAGE_TOKEN: mcpToken };

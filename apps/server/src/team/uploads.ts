@@ -69,6 +69,14 @@ export function visualUploadNames(config: Partial<Pick<PresentationConfig, "slid
   return names;
 }
 
+function attachedNames(config: PresentationConfig): Set<string> {
+  const names = visualUploadNames(config);
+  for (const name of names) if (/\.mp3$/i.test(name)) names.delete(name);
+  const music = uploadName(config.curtain?.musicUrl);
+  if (music?.endsWith(".mp3")) names.add(music);
+  return names;
+}
+
 export class TeamUploads {
   private readonly deckUploads = new Map<string, { version: number; names: Set<string> }>();
 
@@ -107,22 +115,31 @@ export class TeamUploads {
     const cached = this.deckUploads.get(id);
     if (cached?.version === version) return cached.names;
     const row = this.db.db.prepare("SELECT config_json FROM decks WHERE id = ?").get(id) as { config_json: string };
-    const config = JSON.parse(row.config_json) as PresentationConfig;
-    const names = visualUploadNames(config);
-    for (const name of names) if (/\.mp3$/i.test(name)) names.delete(name);
-    const music = uploadName(config.curtain?.musicUrl);
-    if (music?.endsWith(".mp3")) names.add(music);
+    const names = attachedNames(JSON.parse(row.config_json) as PresentationConfig);
     this.deckUploads.set(id, { version, names });
     return names;
   }
 
+  // The text search only narrows the rows: a filename typed into a note is not an attachment.
+  private inHistory(deckId: string, filename: string): boolean {
+    const rows = this.db.db.prepare(
+      "SELECT config_json FROM deck_history WHERE deck_id = ? AND instr(config_json, ?) ORDER BY version DESC"
+    ).iterate(deckId, filename);
+    for (const row of rows) {
+      if (attachedNames(JSON.parse(String(row.config_json)) as PresentationConfig).has(filename)) return true;
+    }
+    return false;
+  }
+
+  /** `undoDeckId` also allows files from earlier versions of that same deck. */
   attachmentError(
     names: Set<string>,
     login: string,
-    canAccessDeck: (id: string) => boolean
+    canAccessDeck: (id: string) => boolean,
+    undoDeckId?: string
   ): string | undefined {
     for (const name of names) {
-      if (!this.canRead(name, login, canAccessDeck)) {
+      if (!this.canRead(name, login, canAccessDeck) && !(undoDeckId && this.inHistory(undoDeckId, name))) {
         return "Медиафайл недоступен. Загрузите его в рабочее пространство заново.";
       }
     }
