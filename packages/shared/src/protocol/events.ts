@@ -19,6 +19,9 @@ export type OriginalMaster = { masks?: string[]; nodes: OriginalNode[]; slots: O
 export type OriginalCatalog = Record<string, OriginalMaster>;
 
 export type ActivityAck = (result: { ok: boolean; message?: string }) => void;
+/** Counts only: asset URLs, errors and credentials stay on the device. */
+export type PreloadProgress = { total: number; loaded: number; failed: number };
+export type ScreenProgress = { id: string; progress: PreloadProgress | null };
 export const SOUND_IDS = ["laughter", "applause", "fanfare", "drumroll", "rimshot", "crickets", "correct", "buzzer", "trombone", "boing"] as const;
 export type SoundId = typeof SOUND_IDS[number];
 export type SoundCommand =
@@ -42,6 +45,9 @@ export interface StageMirrorSlidePayload {
   slide: Slide | null;
 }
 export interface ClientToServerEvents {
+  "preload:progress": (progress: PreloadProgress) => void;
+  "preload:check": () => void;
+  "preload:retry": () => void;
   "sound:ready": (ready: boolean) => void;
   "sound:check": () => void;
   "sound:command": (command: SoundCommand) => void;
@@ -101,6 +107,8 @@ export interface ErrorNoticePayload {
 }
 
 export interface ServerToClientEvents {
+  "preload:screens": (screens: ScreenProgress[]) => void;
+  "preload:retry": () => void;
   "sound:outputs": (count: number) => void;
   "sound:command": (command: SoundCommand) => void;
   "session:access": (access: { stageCanControl: boolean; stageCanUnlock:boolean; participantId: string }) => void;

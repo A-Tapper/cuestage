@@ -17,6 +17,7 @@ function prepareArt(sample: boolean) {
   const publicDir = mkdtempSync(join(tmpdir(), "cuestage-art-"));
   process.once("exit", () => rmSync(publicDir, {recursive:true, force:true}));
   execFileSync(process.execPath, [fileURLToPath(new URL("../../scripts/sample-art.mjs", import.meta.url)), publicDir]);
+  cpSync(join(localArt, "cue-media-sw.js"), join(publicDir, "cue-media-sw.js"));
   const localKeys: string[] = [];
   if (!sample) {
     cpSync(localArt, publicDir, { recursive:true });

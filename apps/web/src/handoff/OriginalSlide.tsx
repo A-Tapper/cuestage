@@ -4,6 +4,7 @@ import { masters, iconUrl, getOriginalSlots, type OriginalNode } from "./origina
 import { setOriginalText } from "./originalText";
 import { updateFigures } from "./originalFigures";
 import { renderNeutral } from "./neutral";
+import "./neutral.css";
 import "./original.css";
 
 const SVG = "http://www.w3.org/2000/svg";

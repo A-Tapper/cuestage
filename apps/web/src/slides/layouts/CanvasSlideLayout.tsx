@@ -131,16 +131,19 @@ export function CanvasSlideLayout({
   ]);
 
   const startDrag = (e: ReactPointerEvent<HTMLElement>, el: CanvasElement, mode: "move" | "resize") => {
-    if (!interactive || !onUpdateElement || editingId === el.id) return;
+    if (!interactive || !onUpdateElement || editingId === el.id || !e.isPrimary || e.button !== 0) return;
     e.stopPropagation();
     e.preventDefault();
     onSelectElement?.(el.id);
 
     const container = rootRef.current;
     if (!container) return;
+    const { currentTarget, pointerId } = e;
+    currentTarget.setPointerCapture(pointerId);
     const rect = container.getBoundingClientRect();
-    const scaleX = rect.width > 0 ? 1280 / rect.width : 1;
-    const scaleY = rect.height > 0 ? 720 / rect.height : 1;
+    // A framed slide has padding and optional rails inside the 1280×720 stage.
+    const scaleX = rect.width > 0 ? container.offsetWidth / rect.width : 1;
+    const scaleY = rect.height > 0 ? container.offsetHeight / rect.height : 1;
 
     const startClientX = e.clientX;
     const startClientY = e.clientY;
@@ -158,6 +161,7 @@ export function CanvasSlideLayout({
     }
 
     const onMove = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
       const dx = (ev.clientX - startClientX) * scaleX;
       const dy = (ev.clientY - startClientY) * scaleY;
       if (mode === "move") {
@@ -213,14 +217,15 @@ export function CanvasSlideLayout({
       }
     };
 
-    const onUp = () => {
+    const onUp = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
       setGuides([]);
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
+      currentTarget.removeEventListener("pointermove", onMove);
+      currentTarget.removeEventListener("lostpointercapture", onUp);
     };
 
-    window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp);
+    currentTarget.addEventListener("pointermove", onMove);
+    currentTarget.addEventListener("lostpointercapture", onUp);
   };
 
   return (
@@ -344,6 +349,7 @@ export function CanvasSlideLayout({
               interactive ? "cursor-move select-none" : ""
             } ${isSelected ? "ring-2 ring-amber-400 shadow-[0_0_0_1px_rgba(0,0,0,0.6)]" : ""}`}
             style={{
+              touchAction: interactive && editingId !== el.id ? "none" : undefined,
               left: el.x,
               top: el.y,
               width: el.w,

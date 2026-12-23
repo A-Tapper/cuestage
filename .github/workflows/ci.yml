@@ -52,6 +52,8 @@ jobs:
         run: |
           node scripts/verify-room-data.mjs
           node scripts/verify-multibroadcast.mjs
+          node scripts/verify-ready.mjs
+          node --import tsx scripts/verify-manifest.mts
           node scripts/verify-multiquiz.mjs
           node scripts/verify-collab-pptx.mjs
           node --import tsx scripts/verify-editable-canvas.mts
@@ -72,5 +74,7 @@ jobs:
           export CUESTAGE_EXPORT_BROWSER="$(command -v google-chrome)"
           python scripts/verify-offline-skill.py --packed
           python scripts/verify-editor-local.py
+          python scripts/verify-video.py
+          python scripts/verify-preflight.py
           CUESTAGE_TEST_VERSIONS=1 npm run verify:browser
           npm run verify:browser

@@ -4,6 +4,7 @@ import { lazy, Suspense, useCallback, useEffect, useState, useRef } from "react"
 import { Navigate, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { api, defaults, message, TeamContext, type Session, type TeamUser, type Catalog } from "./api";
 import { demo } from "../local/project";
+import { clearMediaCache } from "../preload/cache";
 const Welcome = lazy(() => import("./Welcome").then((m) => ({ default: m.Welcome })));
 
 export function TeamGate() {
@@ -23,6 +24,7 @@ export function TeamGate() {
       const next = await api<Session>("/api/auth/session");
       if (id !== sequence.current) return;
       const owner = next.teamMode ? next.user?.login : "classic";
+      if (session?.user && session.user.login !== owner) void clearMediaCache().catch(() => {});
       const originals = owner ? await readOriginals(owner) : {};
       if (id !== sequence.current) return;
       if (next.user?.onboarding.complete) {
@@ -40,6 +42,7 @@ export function TeamGate() {
   const reloadCatalog = useCallback(async () => setCatalog(await api<Catalog>("/api/design-packs")), []);
   const logout = useCallback(async () => {
     await api("/api/auth/logout", "POST", {});
+    void clearMediaCache().catch(() => {});
     sequence.current++;
     setCatalog(defaults);
     replaceOriginals({});

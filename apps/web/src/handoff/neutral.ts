@@ -1,6 +1,5 @@
 import { originalFigureError } from "@annual/shared";
 import layouts from "./neutral-layouts.json";
-import "./neutral.css";
 
 type Field = {key: string; type: "image" | "text" | "number"; value: string; label: string; hidden?: boolean};
 
@@ -15,6 +14,20 @@ const colors = ["#fff", "#f5f6fc", "#e8e9fb", "#b5b6fa", "#6546da", "#302064", "
   "#ffdf64", "#626083", "#8bedd6", "#ff977d"];
 const samples = ["illus/hunter", "illus/prep", "3d/sim-infinity", "illus/day", "illus/skill",
   "illus/portrait", "illus/inbox", "illus/guides", "pattern", "logo-yellow", "logo-violet"];
+function pictureUrl(value: string, tone: number) {
+  return /^(data:image\/(png|jpeg|webp);base64,|\/uploads\/[a-zA-Z0-9_-]+\.[a-zA-Z0-9]+$)/i.test(value)
+    ? value : "/brand/" + samples[tone] + ".svg";
+}
+
+export function neutralPictures(id: string, keys: readonly string[], edits?: Record<string, string>) {
+  const pictures: string[] = [];
+  for (const row of recipes[id] ?? []) {
+    if (row[0] !== 2) continue;
+    const value = edits?.[keys[row[7]]];
+    if (value !== "") pictures.push(pictureUrl(value ?? "", row[5]));
+  }
+  return pictures;
+}
 const px = (v: number) => v * 8 + "px";
 const numberOf = (s: string) => {
   const n = Number(s.replace(/[−–]/g, "-").replace(",", ".").replace(/[^0-9.+-]/g, ""));
@@ -174,8 +187,7 @@ export function renderNeutral(root: HTMLElement, id: string, slots: Field[], ste
       const img = document.createElement("img");
       img.alt = "";
       img.dataset.field = field.key;
-      img.src = /^(data:image\/(png|jpeg|webp);base64,|\/uploads\/[a-zA-Z0-9_-]+\.[a-zA-Z0-9]+$)/i.test(field.value)
-        ? field.value : "/brand/" + samples[tone] + ".svg";
+      img.src = pictureUrl(field.value, tone);
       img.style.borderRadius = px(p[1]);
       if (tone===8 && !field.value) img.style.objectFit="cover";
       if (!field.value && h > w*1.65 && tone<8 && ["cover-split","phone-callouts","phones-3"].includes(id)) {
