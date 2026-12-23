@@ -75,6 +75,49 @@ def check(browser, base, entry):
     expect(page.locator('#ep-hero-badge')).to_have_value('Бейдж')
     print('PASS: inline typing across a pending save, commit and reload', flush=True)
 
+    page.set_viewport_size({'width': 1060, 'height': 850})
+    title = page.get_by_label('Название презентации', exact=True).first
+    title.fill('Начало строки и длинный текст в самом конце')
+    expect(page.locator('.le-save-btn')).to_have_text('Сохранено')
+    title.evaluate('el => el.setSelectionRange(7,7)')
+    page.route(save, lambda route: held.append(route), times=1)
+    with page.expect_request(save):
+        page.keyboard.insert_text('а')
+    saving_box = title.bounding_box()
+    held.pop().continue_()
+    expect(page.locator('.le-save-btn')).to_have_text('Сохранено')
+    assert title.bounding_box() == saving_box, (saving_box, title.bounding_box())
+    print('PASS: save status does not resize the focused title', flush=True)
+
+    # Keep one real save in flight per field. Check every insertion, including
+    # the first one after an acknowledgement and the saved value after reload.
+    text = 'быстрый ввод текста во время автосохранения ' * 2
+    expected = 'Начало ' + text + 'конец'
+    notes = page.locator('#ep-notes')
+    editors = [field, title, page.locator('#ep-hero-lead'), notes]
+    for editor in editors:
+        if editor is notes:
+            page.get_by_role('tab', name='Суфлёр').click()
+        page.route(save, lambda route: held.append(route), times=1)
+        with page.expect_request(save):
+            editor.fill('Начало конец')
+        editor.evaluate('el => el.setSelectionRange(7, 7)')
+        for i, key in enumerate(text, 1):
+            if i == 16:
+                with page.expect_response(save):
+                    held.pop().continue_()
+            page.keyboard.insert_text(key)
+            pos = editor.evaluate('el => [document.activeElement === el, el.selectionStart, el.selectionEnd, el.value]')
+            assert pos == [True, 7+i, 7+i, 'Начало '+text[:i]+'конец'], pos
+        expect(page.locator('.le-save-btn')).to_have_text('Сохранено')
+        assert editor.evaluate('el => el.selectionStart === el.selectionEnd && el.selectionStart') == 7 + len(text)
+    page.reload()
+    for editor in editors:
+        if editor is notes:
+            page.get_by_role('tab', name='Суфлёр').click()
+        expect(editor).to_have_value(expected)
+    print('PASS: continuous typing through delayed saves in four fields and reload', flush=True)
+
 
 if __name__ == '__main__':
     checks.main(check)

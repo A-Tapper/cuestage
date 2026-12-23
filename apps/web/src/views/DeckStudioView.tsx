@@ -17,7 +17,7 @@ import { StudioDashboard } from "../team/StudioDashboard";
 import { downloadFile, useTeam } from "../team/api";
 import { PackageReview } from "../components/PackageReview";
 import { VersionHistory } from "../components/VersionHistory";
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type SetStateAction } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type SetStateAction } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import {
   currentCanvas,
@@ -239,8 +239,11 @@ export function DeckStudioView() {
   }>({ past: [], future: [], lastGroupKey: "", lastAt: 0 });
   const draftRef = useRef<PublicPresentationConfig | null>(null);
   const selectedSlideIdRef = useRef<string | null>(null);
-  draftRef.current = draft;
-  selectedSlideIdRef.current = selectedSlideId;
+  // A concurrent render can be interrupted by typing. Only publish committed state.
+  useLayoutEffect(() => {
+    draftRef.current = draft;
+    selectedSlideIdRef.current = selectedSlideId;
+  }, [draft, selectedSlideId]);
 
   const applyStudioUpdate = useCallback((next: PublicPresentationConfig, meta: DeckSummary,
     ancestor?: PublicPresentationConfig, remote?: PublicPresentationConfig) => {
@@ -259,7 +262,7 @@ export function DeckStudioView() {
       setSelectedSlideId(next.slides[Math.min(Math.max(0, index), next.slides.length - 1)]?.id ?? null);
     }
     document.title = next.title + " · Studio";
-    replaceDraft(next);
+    if (next !== current) replaceDraft(next);
     setDeckMeta(meta);
   }, [replaceDraft, flashStatus]);
 
@@ -2310,7 +2313,6 @@ export function DeckStudioView() {
                 ...prev,
                 slides: prev.slides.map((s) => (s.id === selectedSlide.id ? nextSlide : s))
               };
-              draftRef.current = next;
               return next;
             });
             setShowPicker(false);
@@ -2334,7 +2336,6 @@ export function DeckStudioView() {
             const slides = [...prev.slides];
             slides.splice(Math.max(0, insertAt), 0, newSlide);
             const next = { ...prev, slides };
-            draftRef.current = next;
             return next;
           });
           setSelectedSlideId(newSlide.id);
@@ -2360,7 +2361,6 @@ export function DeckStudioView() {
                 polls: converted.poll ? { ...prev.polls, [converted.poll.id]: converted.poll } : prev.polls,
                 quizzes: converted.quiz ? { ...prev.quizzes, [converted.quiz.id]: converted.quiz } : prev.quizzes
               };
-              draftRef.current = next;
               return next;
             });
             setShowPicker(false);
