@@ -56,6 +56,8 @@ export function visualUploadNames(config: Partial<Pick<PresentationConfig, "slid
   const names = new Set<string>();
   const logo = uploadName(config.curtain?.audienceLogoUrl);
   if (logo) names.add(logo);
+  const phoneBackground = uploadName(config.curtain?.audienceBackgroundUrl);
+  if (phoneBackground) names.add(phoneBackground);
   for (const slide of Array.isArray(config.slides) ? config.slides : []) {
     const background = uploadName(slide?.backgroundImage?.url);
     if (background) names.add(background);

@@ -2036,12 +2036,20 @@ export function DeckStudioView() {
                   setDraft({ ...draft, curtain });
                 }}/>
               </label>
-              <ImageUploader authHeaders={authHeaders} label="Логотип мероприятия" uploadOnly
-                imageUrl={draft.curtain.audienceLogoUrl}
-                onChangeUrl={audienceLogoUrl => {
-                  pushHistory("audience-logo");
-                  setDraft(prev => prev && ({ ...prev, curtain: { ...prev.curtain, audienceLogoUrl: audienceLogoUrl || "" } }));
+              <label>Цвет фона телефона
+                <input type="color" value={draft.curtain.audienceBackgroundColor || "#f5f4f9"} onChange={e => {
+                  const audienceBackgroundColor = e.currentTarget.value;
+                  pushHistory("audience-background-color");
+                  setDraft(prev => prev && ({ ...prev, curtain: { ...prev.curtain, audienceBackgroundColor } }));
+                }}/>
+              </label>
+              <ImageUploader authHeaders={authHeaders} label="Фон телефона" uploadOnly
+                imageUrl={draft.curtain.audienceBackgroundUrl}
+                onChangeUrl={audienceBackgroundUrl => {
+                  pushHistory("audience-background");
+                  setDraft(prev => prev && ({ ...prev, curtain: { ...prev.curtain, audienceBackgroundUrl: audienceBackgroundUrl || "" } }));
                 }} />
+              <p className="ep-hint">Картинка заполнит экран. Края могут обрезаться. Без картинки виден выбранный цвет.</p>
             </details>
             {!participationBlocked && resetParticipation}
           </details>

@@ -19,8 +19,7 @@
 .aud-card > h2 {margin:17px 0}
 .aud-gate {display:flex; padding:30px 0; align-items:center}
 .aud-gate .aud-shell {max-width:468px; width:100%; padding:0 16px}
-.aud-gate .cue-logo {margin-left:6px}
-.aud-gate .aud-card {padding:24px; margin-top:24px; overflow:hidden}
+.aud-gate .aud-card {padding:24px; margin-top:0; overflow:hidden}
 .aud-art {position:relative; margin:-24px -24px 26px; height:clamp(124px,23vh,192px); background:#5848c3 radial-gradient(#ffffff22 1px,transparent 1px) 0 0/15px 15px}
 .aud-art img {position:absolute; height:114%; width:92%; left:4%; top:-7%; object-fit:contain; filter:drop-shadow(0 12px 9px #1f1b2e40)}
 .aud-gate h1 {font-size:30px; margin:6px 0 20px}
@@ -132,7 +131,8 @@
 .audience article,.audience textarea,.audience .aud-options button {scroll-margin:65px 0 90px}
 .audience .aud-form small {flex-shrink:0}
 
-.aud-logo {max-width:170px;height:40px;object-fit:contain;object-position:left center;margin-top:10px}
+.audience {background-position:center; background-size:cover; background-repeat:no-repeat}
+.audience[data-custom-bg] .aud-shell > header {background:#fffffff5; padding:16px; border-radius:20px}
 .audience .aud-primary:enabled {background:var(--aud-brand,var(--aud-purple));color:var(--aud-ink,white)}
 .audience .aud-wait {display:inline-flex;align-items:center;gap:10px;border-radius:20px;padding:8px 14px;background:color-mix(in srgb,var(--aud-purple) 9%,white);font-size:14px;color:var(--aud-purple)}
 .aud-wait::before {content:"";height:8px;width:8px;background:currentColor;border-radius:50%}
