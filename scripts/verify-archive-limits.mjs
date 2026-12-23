@@ -69,7 +69,7 @@ const cases = [
   ["too many entries", PPTX, "d.pptx", await pptx(picture, manyFiles), /слишком много файлов/],
   ["huge font", FONTS, "e.zip", await pack({ "a.ttf": Buffer.alloc(300 * MB) }), /лимит 50 МБ/],
   ["huge package media", PACKAGE, "f.cuestage.zip", await pack({ "deck.json": deck, "media/a.png": Buffer.alloc(300 * MB) }), /лимит 200 МБ/],
-  ["huge deck.json", PACKAGE, "g.cuestage.zip", await pack({ "deck.json": Buffer.alloc(300 * MB, " "), "media/a.png": Buffer.from("x") }), /лимит 20 МБ/]
+  ["huge deck.json", PACKAGE, "g.cuestage.zip", await pack({ "deck.json": Buffer.alloc(65 * MB + 1, " "), "media/a.png": Buffer.from("x") }), /лимит 65 МБ/]
 ];
 
 let srv;
@@ -120,6 +120,33 @@ try {
     }
   }
   console.log("PASS: oversized archives are rejected without memory growth or leftovers");
+
+  // Exceed both the former 20 MiB deck limit and the 60 MiB PPTX XML budget.
+  const imageUrl = "data:image/svg+xml;base64," + Buffer.from(
+    `<svg xmlns="http://www.w3.org/2000/svg"><!--${" ".repeat(3 * MB)}--></svg>`
+  ).toString("base64");
+  const slides = Array.from({ length: 15 }, (_, i) => ({
+    id: `page-${i}`, layout: "canvas", productId: null,
+    data: { headline: `Page ${i}`, elements: [{ id: `img-${i}`, type: "image", x: 0, y: 0, w: 200, h: 100, imageUrl }] }
+  }));
+  const published = await post("/api/studio/decks/import-json", { config: { title: "Large project", slides } });
+  assert.equal(published.status, 200);
+  const { deck: source } = await published.json();
+  const exported = await fetch(`${base}/api/studio/decks/${source.id}/package`, { headers: { cookie } });
+  assert.equal(exported.status, 200);
+  const packageBlob = await exported.blob();
+  for (const update of [false, true]) {
+    const form = new FormData();
+    form.append("file", packageBlob, "large.cuestage.zip");
+    if (update) form.append("targetDeckId", source.id);
+    const restored = await post(PACKAGE, form);
+    const result = await restored.json();
+    assert.equal(restored.status, 200, result.error);
+    assert.equal(result.deck.id === source.id, update);
+    assert.equal(result.deck.slidesCount, slides.length);
+  }
+  assert.deepEqual(fs.readdirSync(spoolDir), []);
+  console.log("PASS: large inline-image projects round-trip as a copy and an update");
 } finally {
   if (srv?.connected) {
     srv.disconnect();
