@@ -61,9 +61,9 @@ def check(browser, base, entry):
         stage.wait_for_function('on=>{const a=document.querySelector(".show-toolbar audio");return on ? !a.paused && a.currentTime>0 : a.paused}', arg=on)
 
     playing(True)
-    checks.click(director, 'Пауза')
+    checks.click(director, 'Чёрный экран')
     playing(False)
-    checks.click(director, 'Вернуть')
+    checks.click(director, 'Чёрный экран')
     playing(True)
     checks.click(director, 'Показать')
     playing(False)
