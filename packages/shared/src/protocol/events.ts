@@ -113,6 +113,7 @@ export interface ServerToClientEvents {
   "sound:command": (command: SoundCommand) => void;
   "session:access": (access: { stageCanControl: boolean; stageCanUnlock:boolean; participantId: string }) => void;
   "audience:choices": (choices: AudienceChoices) => void;
+  "participation:reset": () => void;
   "session:snapshot": (snapshot: PresentationSnapshot) => void;
   "stage:originals": (catalog: OriginalCatalog, icons: Record<string, string>) => void;
   "deck:updated": (deck: PublicPresentationConfig) => void;

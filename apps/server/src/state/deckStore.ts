@@ -1,6 +1,7 @@
 import { currentSlide, inStudioOrder, transitionTime } from "@annual/shared";
 import { stageSlide, viewerDeck } from "./audience.js";
 import { applyStudioPatch } from "./studioPatch.js";
+import { deleteParticipation } from "../interactive/participation.js";
 import { visualUploadNames, type TeamUploads } from "../team/uploads.js";
 import crypto from "node:crypto";
 import {
@@ -417,6 +418,11 @@ export class DeckStore {
     return !rec.ownerLogin || rec.ownerLogin === norm;
   }
 
+  hasNamedOwner(deckId: string, login: string): boolean {
+    const row = this.db.db.prepare("SELECT owner_login FROM decks WHERE id = ?").get(deckId) as { owner_login: string } | undefined;
+    return !!login && !!row && normalizeLogin(row.owner_login) === normalizeLogin(login);
+  }
+
   canAccessDeck(deckId: string, login: string, isDirector = false): boolean {
     // A director sends a control packet for each click. Leave the slide JSON in SQLite.
     const row = this.db.db.prepare("SELECT owner_login, is_public, shared_with_json FROM decks WHERE id = ?")
@@ -604,15 +610,8 @@ export class DeckStore {
         this.db.db.exec("ROLLBACK");
         return { ok: false, message: "Презентация не найдена" };
       }
-      const prefix = `${deckId}::`;
-      this.db.db.prepare("DELETE FROM poll_votes WHERE substr(poll_id, 1, length(?)) = ?").run(prefix, prefix);
-      this.db.db.prepare("DELETE FROM quiz_answers WHERE substr(quiz_id, 1, length(?)) = ?").run(prefix, prefix);
-      this.db.db.prepare("DELETE FROM qa_upvotes WHERE question_id IN (SELECT id FROM qa_questions WHERE deck_id = ?)").run(deckId);
-      this.db.db.prepare("DELETE FROM qa_questions WHERE deck_id = ?").run(deckId);
-      for (const key of [
-        `broadcast_meta:${deckId}`, `session_nav:${deckId}`, `poll_phases:${deckId}`,
-        `quiz_meta:${deckId}`, `reactions_enabled:${deckId}`, `reactions_enabled:${deckId}:counts`
-      ]) {
+      deleteParticipation(this.db, deckId);
+      for (const key of [`broadcast_meta:${deckId}`, `session_nav:${deckId}`, `reactions_enabled:${deckId}`]) {
         this.db.db.prepare("DELETE FROM kv_state WHERE key = ?").run(key);
       }
       this.db.db.exec("COMMIT");

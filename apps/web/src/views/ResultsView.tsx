@@ -1,8 +1,11 @@
 import { useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import { ArrowLeft, CheckCircle2, Download, RefreshCw, Trophy } from "lucide-react";
 import type { LeaderboardEntry, QaQuestion, QuizGroupLeaderboard } from "@annual/shared";
 import { Logo } from "../team/Logo";
+import { useTeam } from "../team/api";
+import { readPin } from "../interactive/useRoom";
+import { ResetParticipation } from "../components/ResetParticipation";
 import "../interactive/director.css";
 import "../interactive/results.css";
 
@@ -187,12 +190,26 @@ function Summary({data}:{data:Report}) {
 
 export default function ResultsView() {
   const {deckId=""} = useParams();
+  const { teamMode } = useTeam();
+  const [search] = useSearchParams();
+  const headers: Record<string, string> = {};
+  if (!teamMode) {
+    const key = search.get("key")?.trim();
+    const pin = readPin();
+    if (key) headers["x-director-key"] = key;
+    if (pin) headers["x-director-pin"] = pin;
+    try {
+      const login = localStorage.getItem("annual_user_login")?.trim();
+      if (login) headers["x-user-login"] = login;
+    } catch { /* Local storage may be disabled. */ }
+  }
   const id = encodeURIComponent(deckId);
   const url = "/api/decks/"+id+"/export/";
   const [report,setReport] = useState<Report>();
   const [error,setError] = useState("");
   const [attempt,setAttempt] = useState(0);
   const [busy,setBusy] = useState(true);
+  const [resetDeck,setResetDeck] = useState("");
   useEffect(()=>{
     const controller = new AbortController();
     async function get(path:string) {
@@ -220,12 +237,17 @@ export default function ResultsView() {
       <div className="dc-row">
         <div><small>Результаты</small><h1>{current?.title || "Результаты презентации"}</h1></div>
         <div className="rep-actions">
-          <button className="dc-btn" disabled={busy} onClick={()=>setAttempt(a=>a+1)}><RefreshCw/>{busy?"Загрузка…":"Обновить"}</button>
+          <button className="dc-btn" disabled={busy} onClick={()=>{setResetDeck("");setAttempt(a=>a+1);}}><RefreshCw/>{busy?"Загрузка…":"Обновить"}</button>
           {current && <><a className="dc-btn" href={url+"csv"} download><Download/>CSV</a>
             <a className="dc-btn" href={url+"json"} download><Download/>JSON</a></>}
+          {current && (teamMode || Object.keys(headers).length > 0) && <ResetParticipation key={deckId} deckId={deckId}
+            title={current.title} headers={headers} className="dc-btn" onReset={() => {
+              setResetDeck(deckId); setReport(undefined); setAttempt(a=>a+1);
+            }}/>}
         </div>
       </div>
       {error && <p role="alert">{error}</p>}
+      {resetDeck === deckId && <p role="status">Данные аудитории сброшены.</p>}
       {current && <>
         <p>Данные всех показов этой презентации. При сбросе раунда его ответы и баллы удаляются.</p>
         <Summary data={current}/>

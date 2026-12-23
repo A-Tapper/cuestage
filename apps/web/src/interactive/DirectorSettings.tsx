@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Download, Scan, Smartphone } from "lucide-react";
 import type { CurtainConfig, CurtainEffect, FloorControlMode, PresentationSnapshot, PublicPresentationConfig } from "@annual/shared";
 import { CurtainMusicEditor } from "../components/CurtainMusicEditor";
+import { ResetParticipation } from "../components/ResetParticipation";
 import { getSocket } from "../app/socketClient";
 import { ReactionsDirectorToggle } from "./modules/reactions/ReactionsDirectorToggle";
 
@@ -87,6 +88,7 @@ export function DirectorSettings({deck,snapshot,safe,toggleSafe,headers}:Props) 
       <h2>Ответы и вопросы</h2>
       <div className="dc-row"><a className="dc-btn" href={base + "/export/csv"} download><Download/>Скачать CSV</a>
         <a className="dc-btn" href={base + "/export/json"} download><Download/>JSON</a></div>
+      {deck.id && <ResetParticipation key={deck.id} deckId={deck.id} title={deck.title} headers={headers} className="dc-btn"/>}
     </section>
   </div>;
 }

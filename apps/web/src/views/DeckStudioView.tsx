@@ -5,6 +5,7 @@ import { previewActivities, previewPhases, type PreviewPhase } from "../interact
 import { slideTitle } from "../interactive/Filmstrip";
 import { ImageUploader } from "../components/ImageUploader";
 import { CurtainMusicEditor } from "../components/CurtainMusicEditor";
+import { ResetParticipation } from "../components/ResetParticipation";
 
 import { EditorDialog } from "../local/EditorDialog";
 import { Logo } from "../team/Logo";
@@ -1239,11 +1240,21 @@ export function DeckStudioView() {
     );
   };
 
+  const participationBlocked = sync.blocked && /уже есть (ответы|голоса)/i.test(sync.error);
+  const resetParticipation = <ResetParticipation key={deckId} deckId={deckId} title={draft.title} headers={authHeaders}
+    className="le-button" retrySave={participationBlocked} onReset={() => {
+      flashStatus("Данные аудитории сброшены");
+      if (participationBlocked) {
+        setLeaveTo("");
+        void saveStudioChanges();
+      }
+    }}/>;
+
   return (
     <div className="le-studio min-h-screen p-4 space-y-4">
       {/* Studio Top Header */}
       <header className="le-studio-head">
-        <div className="le-studio-name">
+        <div className="le-studio-name" style={participationBlocked ? { flexWrap: "wrap" } : undefined}>
           <Link to="/studio" title="Все презентации" aria-label="Все презентации" onClick={e=>{
             if(hasUnsavedChanges){e.preventDefault();setLeaveTo("/studio")}
           }}>
@@ -1266,6 +1277,7 @@ export function DeckStudioView() {
             {connected ? otherCollaborators.length ? "В редакторе · " + (otherCollaborators.length + 1) : "@" + userLogin : "Подключение…"}
           </span>
           {sync.error && <span role="alert" className="text-xs text-rose-300">{sync.error}</span>}
+          {participationBlocked && !leaveTo && resetParticipation}
           {sync.collision && <div className="studio-conflict" role="alert">
             <strong>Правки пересекаются. Какие сохранить?</strong>
             <button type="button" onClick={() => sync.resolve(true)}>Мои
@@ -1575,6 +1587,7 @@ export function DeckStudioView() {
         </>}>
         <p>В презентации «{draft.title}» есть несохранённые изменения.</p>
         {sync.error && <p role="alert">{sync.error}</p>}
+        {participationBlocked && resetParticipation}
       </EditorDialog>}
       <div data-outline={outline} className="le-studio-grid grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
         {/* LEFT COLUMN: slides, section settings, tools, presentation settings */}
@@ -2029,6 +2042,7 @@ export function DeckStudioView() {
                   setDraft(prev => prev && ({ ...prev, curtain: { ...prev.curtain, audienceLogoUrl: audienceLogoUrl || "" } }));
                 }} />
             </details>
+            {!participationBlocked && resetParticipation}
           </details>
         </aside>
 

@@ -60,6 +60,12 @@ export class ReactionsPlugin implements ServerInteractivePlugin<{ enabled: boole
     };
   }
 
+  resetActivity(): void {
+    this.counts = {};
+    this.rateMap.clear();
+    this.lanes.fill(0);
+  }
+
   clearSocket(socketId: string): void {
     this.rateMap.delete(socketId);
   }

@@ -63,6 +63,9 @@ export function connectPresentationSocket(opts: ConnectSocketOptions): () => voi
   socket.on("audience:choices", choices => {
     if (activeSocket === socket) usePresentationStore.setState({ choices });
   });
+  socket.on("participation:reset", () => {
+    if (activeSocket === socket) usePresentationStore.setState({ reactions: [], lastNotice: null });
+  });
 
   socket.on("connect", () => {
     usePresentationStore.getState().setConnected(true);
