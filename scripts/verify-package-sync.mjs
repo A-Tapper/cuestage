@@ -292,6 +292,19 @@ try {
   assert.equal(pullJson.ok, true);
   assert.equal(fs.existsSync(pulledPath), true);
 
+  // A second pull must not replace an archive the agent has edited.
+  const pulledBytes = fs.readFileSync(pulledPath);
+  fs.writeFileSync(pulledPath, "local edit");
+  await assert.rejects(run(process.execPath, ["scripts/cuestage-sync.mjs", "pull", deckId, pulledPath], { env }),
+    (err) => err.code === 1 && err.stderr.includes(pulledPath) && err.stderr.includes("не изменён"));
+  assert.equal(fs.readFileSync(pulledPath, "utf8"), "local edit");
+  fs.writeFileSync(pulledPath, pulledBytes);
+  // The personal key must not go out over plain HTTP. The .invalid host never resolves.
+  for (const args of [["pull", deckId, path.join(tmpDir, "http.zip")], ["push", pulledPath]]) {
+    await assert.rejects(run(process.execPath, ["scripts/cuestage-sync.mjs", ...args],
+      { env: { ...env, CUESTAGE_URL: "http://studio.invalid" } }), /CUESTAGE_URL должен использовать HTTPS/);
+  }
+
   const pushOut = await run(process.execPath, ["scripts/cuestage-sync.mjs", "push", pulledPath, deckId], { env });
   const pushJson = JSON.parse(pushOut.stdout.trim());
   assert.equal(pushJson.ok, true);
@@ -324,6 +337,12 @@ try {
   assert.equal((await req(uri + "/broadcast/start", { cookie, method: "POST" })).status, 200);
   assert.equal((await restore(baseVersion, history.version)).status, 409);
   assert.equal((await req(uri + "/broadcast/stop", { cookie, method: "POST" })).status, 200);
+  const filesBeforeCleanup = fs.readdirSync(uploadsDir);
+  for (const age of ["24h", "-1", ""]) {
+    await assert.rejects(run(process.execPath, ["scripts/cleanup-uploads.mjs", "--db", dbPath, "--uploads", uploadsDir,
+      "--min-age-hours", age, "--apply"]), /--min-age-hours must be a number/);
+  }
+  assert.deepEqual(fs.readdirSync(uploadsDir), filesBeforeCleanup);
   await run(process.execPath, ["scripts/cleanup-uploads.mjs", "--db", dbPath, "--uploads", uploadsDir,
     "--min-age-hours", "0", "--apply"]);
   await srv.close();

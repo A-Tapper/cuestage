@@ -79,7 +79,7 @@ def main():
     actions = parser.add_mutually_exclusive_group(required=True)
     actions.add_argument("--url", help="Адрес Studio при установке")
     actions.add_argument("--check", action="store_true", help="Проверить подключение")
-    actions.add_argument("--renew", action="store_true", help="Сохранить новый ключ для той же Studio")
+    actions.add_argument("--renew", action="store_true", help="Обновить программу из этого комплекта и сохранить ключ для той же Studio")
     args = parser.parse_args()
     if os.name != "posix" or sys.version_info < (3, 9):
         stop("Автоустановка требует macOS или Linux и Python 3.9+. Используйте ручную настройку в Studio.")
@@ -118,10 +118,14 @@ def main():
         url = origin(json.loads((folder / "profile.json").read_text())["url"])
     else:
         url = origin(args.url)
-        if registered or folder.exists():
-            stop("Подключение уже существует. Для проверки используйте --check, для замены ключа — --renew.")
+        if registered:
+            stop("Подключение уже существует. Для проверки используйте --check, для обновления или замены ключа — --renew.")
         if "no mcp server named" not in (found.stderr + found.stdout).lower():
             stop("Не удалось проверить настройки клиента. Установка остановлена.")
+        if folder.exists():
+            # Left for the member to delete: it holds a key, perhaps for another Studio.
+            stop("В клиенте нет сервера cuestage, но осталась папка прежней установки с ключом. Удалите "
+                 + str(folder) + " и повторите команду.")
         if (not (source / "SKILL.md").is_file() or source.is_symlink()
                 or any(p.is_symlink() for p in source.rglob("*"))):
             stop("Проверьте распакованный каталог навыка.")
@@ -135,11 +139,12 @@ def main():
         staged = Path(tmp) / "server"
         staged.mkdir()
         for file in ("launch.mjs", "server.mjs"):
-            shutil.copyfile((folder if args.renew else BUNDLE) / file, staged / file)
+            shutil.copyfile(BUNDLE / file, staged / file)
         write_profile(staged, url, key)
         verify(node, staged)
         if args.renew:
-            os.replace(staged / "profile.json", folder / "profile.json")
+            for file in ("server.mjs", "launch.mjs", "profile.json"):
+                os.replace(staged / file, folder / file)
         else:
             created_skill = False
             staged.rename(folder)

@@ -27,6 +27,17 @@ function usage() {
 
 if (!cmd || !arg1 || !baseUrl) usage();
 
+// Same rule as apps/mcp/src/apiClient.ts: a personal key never travels unencrypted.
+if (token) {
+  const url = URL.canParse(baseUrl) ? new URL(baseUrl) : undefined;
+  const local = ["localhost", "127.0.0.1", "[::1]"].includes(url?.hostname);
+  if (!url || url.username || url.password || url.search || url.hash ||
+      url.protocol !== "https:" && !(local && url.protocol === "http:")) {
+    console.error("CUESTAGE_URL должен использовать HTTPS или локальный HTTP. Запрос не отправлен.");
+    process.exit(1);
+  }
+}
+
 const authHeaders = {};
 if (token) authHeaders.Authorization = `Bearer ${token}`;
 else if (login) authHeaders["x-user-login"] = login;
@@ -43,7 +54,13 @@ if (cmd === "pull") {
     process.exit(1);
   }
   const buf = Buffer.from(await res.arrayBuffer());
-  fs.writeFileSync(outPath, buf);
+  try {
+    fs.writeFileSync(outPath, buf, { flag: "wx" });
+  } catch (err) {
+    if (err.code !== "EEXIST") throw err;
+    console.error(`Файл уже есть и не изменён: ${outPath}\nЕсли правки в нём нужны, укажите другое имя: pull ${deckId} <новый файл>. Если не нужны, удалите файл и повторите команду.`);
+    process.exit(1);
+  }
   console.log(JSON.stringify({ ok: true, action: "pull", deckId, file: outPath, bytes: buf.length }));
 } else if (cmd === "push") {
   const filePath = path.resolve(arg1);
