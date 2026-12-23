@@ -127,6 +127,25 @@ try {
   assert.deepEqual(a.interactive.quiz.getLeaderboard(), []);
   assert.equal(server.db.db.prepare("SELECT COUNT(*) AS n FROM qa_upvotes WHERE question_id=?").get(before.featuredQaId).n, 0);
   assert.deepEqual(server.deckStore.getDeckForStudio(id, "owner").payload.deck, deck);
+  // Opening a deck is not enough to erase its results: only its owner or a team admin may.
+  const share = (deck, sharedWith) => assert.ok(server.deckStore.updateDeckSharing(deck, "", { sharedWith }, true).ok);
+  share(id, ["other"]);
+  populate(a, participantId);
+  const refused = await post(route, { confirm: id }, other, [403]);
+  assert.equal(refused.data.error, "Сбросить участие может владелец презентации или администратор");
+  check(snapshot(a), 1);
+  await post(route, { confirm: id }, owner);
+  check(snapshot(a), 0);
+  const { id: own } = server.deckStore.importDeckForUser(server.deckStore.getRawConfigById(id), "other", "Own");
+  const ownRoute = `decks/${own}/reset-participation`;
+  await post(ownRoute, { confirm: own }, other);
+  await post(ownRoute, { confirm: own }, owner, [403]);
+  share(own, ["owner"]);
+  await post(ownRoute, { confirm: own }, owner);
+  const unowned = server.deckStore.listDecks().find(d => !d.ownerLogin)?.id;
+  assert.ok(unowned, "the default deck has no owner");
+  await post(`decks/${unowned}/reset-participation`, { confirm: unowned }, other, [403]);
+  await post(`decks/${unowned}/reset-participation`, { confirm: unowned }, owner);
   await save({ polls, quizzes }, 200);
   const saved = server.deckStore.getRawConfigById(id);
   assert.equal(saved.polls.poll.question, "Edited?");

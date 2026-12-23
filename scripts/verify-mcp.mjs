@@ -251,6 +251,92 @@ try {
   assert.ok(fetched.deck.quizzes[quizRes.quiz.id]);
   assert.ok(fetched.deck.slides.some((s) => s.id === resultsRes.slide.id));
 
+  // 6. An agent edit changes only what it names
+  const call = async (name, args) => parseToolJson(await mcpClient.callTool({ name, arguments: args }));
+  const http = async (method, route, body, status = 200) => {
+    const res = await fetch(baseUrl + "/api/studio/decks" + route, {
+      method, headers: { "Content-Type": "application/json", "X-User-Login": "mcp_tester" }, body: JSON.stringify(body)
+    });
+    const data = await res.json();
+    assert.equal(res.status, status, `${method} ${route}: ${JSON.stringify(data)}`);
+    return data;
+  };
+  const interactive = (id, interactiveType) => ({
+    id, layout: "interactive", productId: null, speakerNotes: "Заметка", themeOverride: "ocean-teal", bgStyle: "grid",
+    backgroundImage: { url: uploadedMedia.url, tone: -20 }, durationSec: 45,
+    data: { interactiveType, interactiveId: id, headline: "Финал", subtitle: "", style: { font: "serif", timer: "right" } }
+  });
+  const styled = {
+    title: "Оформленная",
+    products: [],
+    slides: [
+      { id: "hero", layout: "hero", productId: null, speakerNotes: "old", titleStyle: { size: 60, bold: true },
+        backgroundImage: { url: uploadedMedia.url, tone: -30 }, durationSec: 90, transitionMs: 700, accentOverride: "#F59E0B",
+        data: { badge: "", headline: "H", lead: "", highlights: [], progressiveSteps: false, mediaStyle: { radius: 12 } } },
+      { id: "photo", layout: "media", productId: null, speakerNotes: "", data: { headline: "Фото", caption: "Без файла" } },
+      interactive("quiz", "quiz"), interactive("rating", "poll"), interactive("multi", "poll"), interactive("guess", "poll")
+    ],
+    polls: {
+      rating: { id: "rating", productId: null, question: "Оценка?", options: ["1", "2", "3"], multiSelect: false,
+        pollMode: "rating", ratingMinLabel: "Плохо", ratingMaxLabel: "Отлично" },
+      multi: { id: "multi", productId: null, question: "Что взять?", options: ["A", "B"], multiSelect: true, pollMode: "choice" },
+      guess: { id: "guess", productId: null, question: "Сколько?", options: [], multiSelect: false, pollMode: "guess", targetNumber: 42 }
+    },
+    quizzes: {
+      quiz: { id: "quiz", productId: null, question: "Опечтка?", options: ["A", "B", "C"], correctIndex: 2,
+        durationSec: 60, quizGroupId: "final", quizGroupTitle: "Финал" }
+    }
+  };
+  const styledId = (await http("POST", "/import-json", { config: styled })).deck.id;
+  const read = async () => (await call("cuestage_get_deck", { deckId: styledId })).deck;
+  const slideOf = (deck, id) => deck.slides.find((s) => s.id === id);
+  let expected = await read();
+  const edited = async (change) => {
+    change(expected);
+    assert.deepEqual(await read(), expected);
+  };
+
+  await call("cuestage_update_slide", { deckId: styledId, slideId: "hero", speakerNotes: "new" });
+  await edited((deck) => { slideOf(deck, "hero").speakerNotes = "new"; });
+  await call("cuestage_update_slide", { deckId: styledId, slideId: "hero", data: { headline: "Новый" } });
+  await edited((deck) => { slideOf(deck, "hero").data.headline = "Новый"; });
+  // A full read, edit and write back is also a small edit.
+  await call("cuestage_update_slide", {
+    deckId: styledId, slideId: "hero", data: { ...slideOf(expected, "hero").data, lead: "Вывод" }
+  });
+  await edited((deck) => { slideOf(deck, "hero").data.lead = "Вывод"; });
+  await call("cuestage_update_slide", { deckId: styledId, slideId: "photo", data: { caption: "Скоро" } });
+  await edited((deck) => { slideOf(deck, "photo").data.caption = "Скоро"; });
+  const quote = (await call("cuestage_update_slide", {
+    deckId: styledId, slideId: "hero", layout: "quote", data: { quote: "Цитата", author: "Автор" }
+  })).slide;
+  assert.equal(quote.layout, "quote");
+  assert.equal(quote.durationSec, 90);
+  assert.equal(quote.backgroundImage.url, uploadedMedia.url);
+  assert.equal("highlights" in quote.data, false);
+  expected = await read();
+
+  await call("cuestage_upsert_interactive", {
+    deckId: styledId, slideId: "quiz", kind: "quiz", question: "Опечатка?", options: ["A", "B", "C"]
+  });
+  await edited((deck) => { deck.quizzes.quiz.question = "Опечатка?"; });
+  for (const id of ["rating", "multi", "guess"]) {
+    await call("cuestage_upsert_interactive", { deckId: styledId, slideId: id, kind: "poll", question: "Новый вопрос?" });
+    await edited((deck) => { deck.polls[id].question = "Новый вопрос?"; });
+  }
+
+  // 7. A stale baseVersion is refused before anything changes
+  const { version: latest } = await http("PATCH", `/${styledId}/slides/photo`, { speakerNotes: "без версии" });
+  await http("PATCH", `/${styledId}/slides/photo`, { baseVersion: latest, speakerNotes: "по версии" });
+  expected = await read();
+  const stalePatch = await http("PATCH", `/${styledId}/slides/photo`, { baseVersion: latest, speakerNotes: "поздно" }, 409);
+  assert.equal(stalePatch.version, latest + 1);
+  assert.match(stalePatch.error, /изменилась/);
+  const lateQuestion = { slideId: "quiz", kind: "quiz", question: "Поздно?" };
+  await http("POST", `/${styledId}/interactive`, { ...lateQuestion, baseVersion: latest }, 409);
+  await edited(() => {});
+  await http("POST", `/${styledId}/interactive`, { ...lateQuestion, baseVersion: latest + 1 });
+
   const started = parseToolJson(
     await mcpClient.callTool({ name: "cuestage_start_broadcast", arguments: { deckId } })
   );
