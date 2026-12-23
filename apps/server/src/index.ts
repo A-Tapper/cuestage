@@ -60,6 +60,7 @@ import {
   openZipArchive,
   type ZipArchive
 } from "./import/archive.js";
+import { MP3, isMp3 } from "./import/mp3.js";
 import { detectExactCapabilities, parseUploadedPresentation } from "./import/pptxImporter.js";
 import {
   checkFontsAvailability,
@@ -131,7 +132,8 @@ export async function startPresentationServer(options: ServerOptions = {}) {
   const teamAccess = teamMode ? new TeamAccess(db, options.bootstrapToken ?? process.env.CUESTAGE_BOOTSTRAP_TOKEN) : undefined;
   const designs = new DesignRegistry(db, teamMode);
   const uploads = teamMode ? new TeamUploads(db) : undefined;
-  const deckStore = new DeckStore(db, teamMode ? designs : undefined, uploads);
+  const deckStore = new DeckStore(db, teamMode ? designs : undefined, uploads,
+    filename => fs.statSync(path.join(uploadsDir, filename), { throwIfNoEntry: false })?.isFile() === true);
   const catalog = path.join(WEB_DIST_DIR, "brand/originals/catalog.json");
   const originals: OriginalCatalog = fs.existsSync(catalog) ? JSON.parse(fs.readFileSync(catalog, "utf8")) : {};
   const icons: Record<string, string> = {};
@@ -354,7 +356,11 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     };
   });
 
-  // Upload image or short MP4/WebM video (studio login or director PIN)
+  // Keep MP3 out of PPTX image/video detection. Only uploads and deck packages accept audio.
+  const uploadType = (mime: string, filename = "") =>
+    mime === MP3.mime || mime === "audio/mp3" || /\.mp3$/i.test(filename)
+      ? MP3 : mediaTypeOfMime(mime) ?? mediaTypeOf(filename);
+  const invalidAudio = "Не удалось прочитать файл MP3. Проверьте формат и целостность аудио.";
   app.post("/api/uploads", async (req, reply) => {
     const userLogin = getStudioLogin(req);
 
@@ -374,13 +380,13 @@ export async function startPresentationServer(options: ServerOptions = {}) {
       let invalidType = false;
 
       try {
-        for await (const part of req.parts({ limits: { fileSize: MAX_UPLOAD_BYTES, files: 1 } })) {
+        for await (const part of req.parts({ limits: { fileSize: MAX_UPLOAD_BYTES + 1, files: 1 } })) {
           if (part.type !== "file" || storedName) {
             if (part.type === "file") part.file.resume();
             continue;
           }
           const rawMime = (part.mimetype || "").toLowerCase().split(";")[0].trim();
-          const type = mediaTypeOfMime(rawMime) ?? mediaTypeOf(part.filename || "");
+          const type = uploadType(rawMime, part.filename);
           if (!type) {
             invalidType = true;
             part.file.resume();
@@ -395,6 +401,8 @@ export async function startPresentationServer(options: ServerOptions = {}) {
           await pipeline(part.file, fs.createWriteStream(targetPath));
           if (part.file.truncated || size > MAX_UPLOAD_BYTES) {
             tooLarge = true;
+          } else if (type === MP3 && !isMp3(await fs.promises.readFile(targetPath))) {
+            invalidType = true;
           }
         }
       } catch (err) {
@@ -407,7 +415,7 @@ export async function startPresentationServer(options: ServerOptions = {}) {
 
       if (invalidType) {
         if (targetPath) fs.rmSync(targetPath, { force: true });
-        return reply.code(400).send({ error: "Поддерживаются PNG, JPEG, WebP, GIF, MP4, WebM и MOV" });
+        return reply.code(400).send({ error: mime === MP3.mime ? invalidAudio : "Поддерживаются PNG, JPEG, WebP, GIF, MP4, WebM, MOV и MP3" });
       }
       if (tooLarge) {
         if (targetPath) fs.rmSync(targetPath, { force: true });
@@ -427,9 +435,10 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     }
 
     const body = (req.body ?? {}) as { filename?: string; mimeType?: string; dataBase64?: string };
-    const type = mediaTypeOfMime((body.mimeType || "").toLowerCase().trim());
+    const rawMime = typeof body.mimeType === "string" ? body.mimeType.toLowerCase().trim() : "";
+    const type = uploadType(rawMime, typeof body.filename === "string" && /\.mp3$/i.test(body.filename) ? body.filename : "");
     if (!type) {
-      return reply.code(400).send({ error: "Поддерживаются PNG, JPEG, WebP, GIF, MP4, WebM и MOV" });
+      return reply.code(400).send({ error: "Поддерживаются PNG, JPEG, WebP, GIF, MP4, WebM, MOV и MP3" });
     }
 
     const rawBase64 = (body.dataBase64 || "").replace(/^data:[^;]+;base64,/, "").trim();
@@ -442,6 +451,7 @@ export async function startPresentationServer(options: ServerOptions = {}) {
       return reply.code(400).send({ error: "Размер файла должен быть до 20 МБ" });
     }
 
+    if (type === MP3 && !isMp3(buffer)) return reply.code(400).send({ error: invalidAudio });
     const storedName = `${crypto.randomUUID()}.${type.ext}`;
     const targetPath = path.join(uploadsDir, storedName);
     await fs.promises.writeFile(targetPath, buffer);
@@ -487,7 +497,8 @@ export async function startPresentationServer(options: ServerOptions = {}) {
       return reply.code(404).send({ error: "Not found" });
     }
 
-    const mime = mediaTypeOf(safeName)?.mime ?? "application/octet-stream";
+    const mime = uploadType("", safeName)?.mime ?? "application/octet-stream";
+    if (mime === MP3.mime) reply.header("X-Content-Type-Options", "nosniff");
     const stat = fs.statSync(filePath);
     const range = req.headers.range;
     const etag = `"${safeName}-${stat.size}"`;
@@ -898,6 +909,7 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     for (const [, name] of deckJson.matchAll(UPLOAD_RE)) {
       const fullPath = path.join(uploadsDir, name);
       if (packed.has(name) || !fs.existsSync(fullPath) || !fs.statSync(fullPath).isFile()) continue;
+      if (uploads && !uploads.canRead(name, login, id => deckStore.canAccessDeck(id, login))) continue;
       // The generator opens the file only when its turn comes, so a large deck does not hold hundreds of descriptors.
       const media = Readable.from((async function* () { yield* fs.createReadStream(fullPath); })());
       packed.set(name, media);
@@ -1020,7 +1032,7 @@ export async function startPresentationServer(options: ServerOptions = {}) {
         for (const name of archive.listPaths()) {
           if (!name.startsWith("media/")) continue;
           const rel = name.slice("media/".length);
-          const type = rel.includes("/") ? undefined : mediaTypeOf(rel);
+          const type = rel.includes("/") ? undefined : uploadType("", rel);
           if (!type) {
             skippedMedia.push(name);
             continue;
@@ -1029,10 +1041,18 @@ export async function startPresentationServer(options: ServerOptions = {}) {
             cleanupWritten();
             return reply.code(400).send({ error: "В пакете есть пустое вложение." });
           }
+          if (type === MP3 && archive.sizeOf(name) > MAX_UPLOAD_BYTES) {
+            cleanupWritten();
+            return reply.code(400).send({ error: "Размер файла MP3 должен быть до 20 МБ" });
+          }
           const storedName = `${crypto.randomUUID()}.${type.ext}`;
           const targetPath = path.join(uploadsDir, storedName);
           await archive.extractToFile(name, targetPath);
           writtenFiles.push(targetPath);
+          if (type === MP3 && !isMp3(await fs.promises.readFile(targetPath))) {
+            cleanupWritten();
+            return reply.code(400).send({ error: invalidAudio });
+          }
           uploads?.register(storedName, login);
           replacements.set(name, `/uploads/${storedName}`);
         }
@@ -1366,6 +1386,8 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     const patch = (req.body ?? {}) as Partial<
       Pick<PublicPresentationConfig, "title" | "subtitle" | "year" | "bgStyle" | "zoomCleanMode" | "transitionMs" | "curtain">
     >;
+    const mediaError = deckStore.mediaAttachmentError({ curtain: patch.curtain }, login);
+    if (mediaError) return reply.code(403).send({ error: mediaError });
     const res = deckStore.patchMeta(req.params.deckId, patch);
     if (!res.ok) {
       return reply.code(404).send({ error: res.message });
@@ -1955,6 +1977,8 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     }
 
     const patch = (req.body ?? {}) as Partial<CurtainConfig>;
+    const mediaError = deckStore.mediaAttachmentError({ curtain: patch as CurtainConfig }, login ?? "");
+    if (mediaError) return reply.code(403).send({ error: mediaError });
     const updated = deckStore.updateCurtainForDeck(deckId, patch, process.env.PUBLIC_URL);
     if (!updated) {
       return reply.code(404).send({ error: "Презентация не найдена" });

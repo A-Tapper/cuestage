@@ -53,6 +53,7 @@ jobs:
           node scripts/verify-room-data.mjs
           node scripts/verify-multibroadcast.mjs
           node scripts/verify-ready.mjs
+          node scripts/verify-music.mjs
           node --import tsx scripts/verify-manifest.mts
           node scripts/verify-multiquiz.mjs
           node scripts/verify-collab-pptx.mjs
@@ -75,6 +76,9 @@ jobs:
           python scripts/verify-offline-skill.py --packed
           python scripts/verify-editor-local.py
           python scripts/verify-video.py
+          python scripts/verify-caret.py
+          python scripts/verify-curtain.py
+          python scripts/verify-curtain-music.py
           python scripts/verify-preflight.py
           CUESTAGE_TEST_VERSIONS=1 npm run verify:browser
           npm run verify:browser
