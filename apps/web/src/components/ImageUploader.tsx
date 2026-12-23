@@ -1,6 +1,7 @@
 import { useRef, useState, type DragEvent } from "react";
 import type { ImageFitMode, MediaTreatment, VideoPlaybackOptions } from "@annual/shared";
 import { ImagePlus, Link, Loader2, Trash2 } from "lucide-react";
+import { isVideoMediaUrl } from "../slides/layouts/StyledMedia";
 import { MediaStyleControls } from "./MediaStyleControls";
 import "./editor-panel.css";
 
@@ -151,7 +152,7 @@ export function ImageUploader({
     if (file) void uploadFile(file);
   };
 
-  const isVideoUrl = Boolean(imageUrl && /\.(mp4|webm)(\?.*)?$/i.test(imageUrl));
+  const isVideoUrl = isVideoMediaUrl(imageUrl);
 
   return (
     <div className="ep-stack">

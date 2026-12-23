@@ -122,17 +122,36 @@ try {
       }
     }
     const deck = shared.toStudioDeck(copy, true, false);
+    const blank = { productId: null, speakerNotes: '' };
+    const picture = canvas.toDataURL('image/png');
+    // An imported PDF page, a full-screen picture and blocks that only work in a browser.
+    // Kept away from the end: the checks below read the last slides.
+    const fullBleed = [
+      { ...blank, id: 'pdf-page', layout: 'canvas', data: { fullBleed: true, elements: [], backgroundImageUrl: picture, imageFit: 'fill' } },
+      { ...blank, id: 'full-picture', layout: 'sandbox', data: { mode: 'image', mediaUrl: picture, imageFit: 'fill', fullBleed: true } },
+      { ...blank, id: 'embed-block', layout: 'canvas', data: { elements: [
+        { id: 'site', type: 'embed', x: 100, y: 100, w: 900, h: 400, embedUrl: 'https://example.org/board' },
+        { id: 'code', type: 'html', x: 100, y: 510, w: 500, h: 90, htmlCode: '<b>PRIVATE_BLOCK_MARKER</b>' }] } },
+      { ...blank, id: 'html-page', layout: 'canvas', data: { fullBleed: true, elements: [], backgroundHtmlCode: '<b>PRIVATE_PAGE_MARKER</b>' } },
+      { ...blank, id: 'full-embed', layout: 'sandbox', data: { mode: 'embed', embedUrl: 'https://example.org/board', fullBleed: true } },
+    ];
+    deck.slides.splice(1, 0, ...fullBleed);
     deck.stageKey = 'PRIVATE_STAGE_MARKER';
     deck.directorPin = 'PRIVATE_DIRECTOR_MARKER';
     deck.publicUrl = 'https://PRIVATE_URL_MARKER.invalid';
     const progress = [];
     for (const format of ['html', 'pdf', 'pptx']) await exportPresentation(format, deck, (p) => progress.push(p));
     await exportPresentation('pptx', { ...deck, title: 'Exact' }, p => progress.push(p), true, false);
-    if (progress.filter((p) => p === 1).length !== 4) throw Error('Incomplete export progress');
+    for (const format of ['pdf', 'pptx']) {
+      await exportPresentation(format, { ...deck, title: 'Full bleed', slides: fullBleed }, (p) => progress.push(p), true, false);
+    }
+    if (progress.filter((p) => p === 1).length !== 6) throw Error('Incomplete export progress');
   })()`);
 
   const names = Object.fromEntries(["html", "pdf", "pptx"].map((ext) => [ext, join(output, `Export fixture.${ext}`)]));
   names.exact = join(output, "Exact.pptx");
+  names.bleedPdf = join(output, "Full bleed.pdf");
+  names.bleedPptx = join(output, "Full bleed.pptx");
   await poll(async () => (await Promise.all(Object.values(names).map((file) => readFile(file)))).every((file) => file.length > 0), "export files");
   const html = await readFile(names.html, "utf8");
   const expected = Array.from(html.matchAll(/<template data-slide=/g)).length;
@@ -154,6 +173,38 @@ try {
   const exactXml = execFileSync("unzip", ["-p", names.exact, ...exactSlides], { encoding: "utf8", maxBuffer: 5_000_000 });
   assert.equal((exactXml.match(/<p:pic>/g) ?? []).length, expected);
   assert.doesNotMatch(exactXml, /<a:t>[^<]+<\/a:t>|PRIVATE_.+?_MARKER/);
+
+  // Every full-screen page must hold its picture, or a message in place of a browser-only block.
+  // Colours found in the middle of the page: the fixture picture is plain red there, a message has letters.
+  const middle = (png) => run(`(async () => {
+    const image = new Image();
+    image.src = 'data:image/png;base64,${png.toString("base64")}';
+    await image.decode();
+    const canvas = Object.assign(document.createElement('canvas'), { width: 1280, height: 720 });
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(image, 0, 0, 1280, 720);
+    const { data } = ctx.getImageData(340, 340, 600, 100);
+    const colors = new Set();
+    for (let i = 0; i < data.length; i += 4) colors.add([data[i] >> 4, data[i + 1] >> 4, data[i + 2] >> 4].join());
+    return [...colors];
+  })()`);
+  const pages = { pdf: [], pptx: [] };
+  for (let page = 1; page <= 5; page++) {
+    pages.pdf.push(execFileSync("pdftoppm", ["-png", "-r", "96", "-f", String(page), "-l", String(page), names.bleedPdf], { maxBuffer: 20_000_000 }));
+    pages.pptx.push(execFileSync("unzip", ["-p", names.bleedPptx, `ppt/media/image-${page}-1.png`], { maxBuffer: 20_000_000 }));
+  }
+  for (const [format, images] of Object.entries(pages)) {
+    const colors = await Promise.all(images.map(middle));
+    assert.deepEqual(colors.slice(0, 2), [["13,4,6"], ["13,4,6"]], `${format}: full-screen picture`);
+    assert(colors.slice(2).every((found) => found.length > 2), `${format}: message in place of a block`);
+  }
+  const htmlFrames = await run(`(() => {
+    const page = new DOMParser().parseFromString(${JSON.stringify(html)}, 'text/html');
+    return Array.from(page.querySelectorAll('template'), ({ content }) => [
+      content.querySelectorAll('img[data-export-media]').length, content.textContent.split('Этот блок доступен в CoreStudio.').length - 1]);
+  })()`);
+  const from = htmlFrames.findIndex(([, blocks]) => blocks === 2) - 2;
+  assert.deepEqual(htmlFrames.slice(from, from + 5), [[1, 0], [1, 0], [0, 2], [0, 1], [0, 1]]);
 
   requests.length = 0;
   await cdp("Network.emulateNetworkConditions", { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 });

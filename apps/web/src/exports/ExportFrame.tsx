@@ -7,6 +7,7 @@ import {
 } from "@annual/shared";
 import { StageCanvas } from "../design-system/StageCanvas";
 import { SlideRenderer } from "../slides/SlideRenderer";
+import { UNAVAILABLE_BLOCK } from "./capture";
 
 export type Frame = { slideIndex: number; step: number; maxStep: number };
 
@@ -102,14 +103,15 @@ export function ExportFrame({ deck, frame, editableText }: { deck: PublicPresent
       </div>
     );
   } else if (slide.layout === "sandbox" && (slide.data.mode === "html" || slide.data.mode === "embed")) {
+    slide = { ...slide, data: { ...slide.data, fullBleed: false } };
     content = (
       <div className="flex-1 flex flex-col gap-4 py-2">
         <h2 className="text-[38px] font-black tracking-tight st-text">{slide.data.headline}</h2>
-        <div className="st-card flex-1 flex items-center justify-center text-lg st-muted">Этот блок доступен в CoreStudio.</div>
+        <div className="st-card flex-1 flex items-center justify-center text-lg st-muted">{UNAVAILABLE_BLOCK}</div>
         {slide.data.caption && <p className="text-center text-sm st-muted">{slide.data.caption}</p>}
       </div>
     );
   }
 
-  return <StageCanvas deck={deck} snapshot={snapshot} overrideSlide={slide} enableCurtain={false}>{content}</StageCanvas>;
+  return <StageCanvas deck={deck} snapshot={snapshot} overrideSlide={slide} enableCurtain={false} capture>{content}</StageCanvas>;
 }

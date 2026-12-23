@@ -112,7 +112,7 @@ export function useStudioSync({ deckId, login, draft, draftRef, paused, apply }:
         if (!alive()) return;
         if (!res.ok) {
           setError(data.error || "Не удалось получить изменения коллег");
-          if (res.status === 403 || res.status === 401 || res.status === 404) return;
+          if (res.status === 403 || res.status === 404) return;
         } else if (data.version > version && data.meta.id === deckId) {
           receive(data, base!, false);
           return;
@@ -154,7 +154,8 @@ export function useStudioSync({ deckId, login, draft, draftRef, paused, apply }:
       }
       if (!res.ok || !data.deck) {
         setError(data.error || "Не удалось сохранить изменения");
-        if (res.status >= 500 || res.status === 429) setRetryAt(Date.now() + 4000);
+        // 401: TeamGate asks to sign in over the open editor, then this retry saves the draft.
+        if (res.status >= 500 || res.status === 429 || res.status === 401) setRetryAt(Date.now() + 4000);
         else setBlocked(draft);
         return false;
       }

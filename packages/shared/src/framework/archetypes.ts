@@ -146,8 +146,8 @@ export function getSlideMaxStep(slide: Slide | undefined): number {
       if (slide.data.spotlightSteps === false) return 0;
       const hasRevealFlow =
         Boolean(slide.data.revealImagesOnFocus) &&
-        slide.data.items.some((item) => Boolean(item?.imageUrl));
-      return slide.data.items.length + (hasRevealFlow && slide.data.revealAllAtEnd !== false ? 1 : 0);
+        slide.data.items?.some((item) => Boolean(item?.imageUrl));
+      return (slide.data.items?.length ?? 0) + (hasRevealFlow && slide.data.revealAllAtEnd !== false ? 1 : 0);
     }
     case "comparison":
       return slide.data.displayMode === "toggle" ? 1 : 0;
@@ -157,20 +157,20 @@ export function getSlideMaxStep(slide: Slide | undefined): number {
       if (getOriginalLayout(slide.designLayout)) return originalSteps(slide.designLayout);
       if (typeof slide.data.quizCorrectIndex === "number") return 1;
       return slide.data.progressiveSteps
-        ? slide.data.highlights.filter((h) => h?.trim().length > 0).length
+        ? (slide.data.highlights ?? []).filter((h) => h?.trim().length > 0).length
         : 0;
     case "showcase":
       return slide.data.progressiveSteps
-        ? slide.data.features.filter((f) => f?.trim().length > 0).length
+        ? (slide.data.features ?? []).filter((f) => f?.trim().length > 0).length
         : 0;
     case "timeline":
-      return slide.data.progressiveSteps ? slide.data.items.length : 0;
+      return slide.data.progressiveSteps ? slide.data.items?.length ?? 0 : 0;
     case "gallery":
-      return slide.data.spotlightSteps ? Math.min(4, slide.data.items.length) : 0;
+      return slide.data.spotlightSteps ? Math.min(4, slide.data.items?.length ?? 0) : 0;
     case "funnel":
-      return slide.data.progressiveSteps !== false ? Math.min(7, slide.data.stages.length) : 0;
+      return slide.data.progressiveSteps !== false ? Math.min(7, slide.data.stages?.length ?? 0) : 0;
     case "columns":
-      return slide.data.spotlightSteps ? Math.min(4, slide.data.columns.length) : 0;
+      return slide.data.spotlightSteps ? Math.min(4, slide.data.columns?.length ?? 0) : 0;
     default:
       return 0;
   }
