@@ -120,7 +120,9 @@
   .ws-projects li > a > time {display:none}
 }
 @media(max-width:690px){
-  .ws-title h1 {font-size:clamp(27px,7.7vw,36px)}
+  .ws-title, .ws-projects > div:first-child {flex-wrap:wrap; row-gap:4px}
+  .ws-title > div {flex-wrap:wrap; max-width:100%}
+  .ws-title h1 {font-size:clamp(27px,7.7vw,36px); overflow-wrap:anywhere}
   .ws-title a {gap:6px; padding:0; margin:0}
   .ws-start {grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin-top:14px}
   .ws-start :is(a, button) {min-height:72px; padding:14px; overflow-wrap:anywhere}
