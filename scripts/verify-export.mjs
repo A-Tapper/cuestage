@@ -206,6 +206,9 @@ try {
   const from = htmlFrames.findIndex(([, blocks]) => blocks === 2) - 2;
   assert.deepEqual(htmlFrames.slice(from, from + 5), [[1, 0], [1, 0], [0, 2], [0, 1], [0, 1]]);
 
+  // Leave the Vite page first, so its late requests are not counted against the offline file.
+  await cdp("Page.navigate", { url: "about:blank" });
+  await poll(() => run("location.href === 'about:blank'"), "blank page");
   requests.length = 0;
   await cdp("Network.emulateNetworkConditions", { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 });
   await cdp("Page.navigate", { url: pathToFileURL(names.html).href });
@@ -254,7 +257,7 @@ try {
     })()`);
     assert.deepEqual(layouts, ["poster", "01", "02"]);
   }
-  assert(!requests.some((url) => /^https?:/.test(url)));
+  assert.deepEqual(requests.filter((url) => /^https?:/.test(url)), []);
   socket.close();
   console.log(`Export verified for ${expected} frames in ${output}`);
 } finally {
