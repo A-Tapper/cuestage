@@ -8,7 +8,7 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
-import Fastify, { type FastifyRequest } from "fastify";
+import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
 import cors from "@fastify/cors";
 import multipart from "@fastify/multipart";
 import fastifyStatic from "@fastify/static";
@@ -57,6 +57,7 @@ import {
   ArchiveError,
   MAX_DECK_JSON_BYTES,
   MAX_MANIFEST_BYTES,
+  MAX_MEDIA_BYTES,
   MAX_UPLOAD_BYTES,
   mediaTypeOf,
   mediaTypeOfMime,
@@ -928,10 +929,17 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     const UPLOAD_RE = /\/uploads\/([a-zA-Z0-9_-]+\.[a-zA-Z0-9]+)/g;
     const zip = new JSZip();
     const packed = new Map<string, Readable>();
+    let packageBytes = Buffer.byteLength(deckJson);
     for (const [, name] of deckJson.matchAll(UPLOAD_RE)) {
       const fullPath = path.join(uploadsDir, name);
-      if (packed.has(name) || !fs.existsSync(fullPath) || !fs.statSync(fullPath).isFile()) continue;
+      const stat = packed.has(name) ? undefined : fs.statSync(fullPath, { throwIfNoEntry: false });
+      if (!stat?.isFile()) continue;
       if (uploads && !uploads.canRead(name, login, id => deckStore.canAccessDeck(id, login))) continue;
+      packageBytes += stat.size;
+      // Import refuses archives over this size. Media is stored uncompressed.
+      if (packageBytes > MAX_MEDIA_BYTES) {
+        return reply.code(413).send({ error: "Пакет больше 200 МБ нельзя загрузить обратно. Удалите или сожмите видео и повторите выгрузку." });
+      }
       // The generator opens the file only when its turn comes, so a large deck does not hold hundreds of descriptors.
       const media = Readable.from((async function* () { yield* fs.createReadStream(fullPath); })());
       packed.set(name, media);
@@ -1763,13 +1771,22 @@ export async function startPresentationServer(options: ServerOptions = {}) {
   });
 
   const importPresentation = async (
+    reply: FastifyReply,
     login: string,
-    opts: Omit<Parameters<typeof parseUploadedPresentation>[0], "uploadsDir" | "fontsDir" | "onUpload" | "designCatalog">
+    opts: Omit<
+      Parameters<typeof parseUploadedPresentation>[0],
+      "uploadsDir" | "fontsDir" | "onUpload" | "designCatalog" | "signal"
+    >
   ) => {
     const stored: string[] = [];
+    const abort = new AbortController();
+    reply.raw.once("close", () => {
+      if (!reply.raw.writableEnded) abort.abort();
+    });
     try {
-      return await parseUploadedPresentation({
+      const preview = await parseUploadedPresentation({
         ...opts,
+        signal: abort.signal,
         uploadsDir,
         fontsDir,
         onUpload: name => {
@@ -1778,6 +1795,9 @@ export async function startPresentationServer(options: ServerOptions = {}) {
         },
         designCatalog: designs.catalog(login, false)
       });
+      // Nobody will receive the preview, so its files must go too.
+      abort.signal.throwIfAborted();
+      return preview;
     } catch (err) {
       for (const name of stored) {
         fs.rmSync(path.join(uploadsDir, name), { force: true });
@@ -1840,7 +1860,7 @@ export async function startPresentationServer(options: ServerOptions = {}) {
         }
 
         const ai = importAi(fields, fields.aiUseTeamDefault === "true", login);
-        const preview = await importPresentation(login, {
+        const preview = await importPresentation(reply, login, {
           filename,
           filePath: tmpFilePath,
           generateExact: fields.generateExact === "true" || fields.generateExact === "1",
@@ -1894,7 +1914,7 @@ export async function startPresentationServer(options: ServerOptions = {}) {
 
     try {
       const ai = importAi(body, body.aiUseTeamDefault === true, login);
-      const preview = await importPresentation(login, {
+      const preview = await importPresentation(reply, login, {
         filename: body.filename || "presentation.pptx",
         buffer,
         generateExact: Boolean(body.generateExact),

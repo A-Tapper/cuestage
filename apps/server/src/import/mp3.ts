@@ -26,7 +26,8 @@ export function isMp3(bytes: Buffer): boolean {
     sampleRate = rate;
     at += Math.floor((version === 3 ? 144000 : 72000) * kbps / rate) + ((header >> 1) & 1);
     if (at > bytes.length) return false;
-    frames++;
+    // Players open files with a cut last frame or unknown trailing tags.
+    if (++frames === 8) return true;
   }
   return frames >= 2 && (at === bytes.length || bytes.toString("ascii", at, at + 3) === "TAG" ||
     bytes.toString("ascii", at, at + 8) === "APETAGEX" || bytes.subarray(at).every(byte => byte === 0));

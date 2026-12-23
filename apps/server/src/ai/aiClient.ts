@@ -460,7 +460,7 @@ export async function requestAiJson(opts: {
   userPrompt: string;
   images?: AiVisionImage[];
   timeoutMs?: number;
-}): Promise<string> {
+}, signal?: AbortSignal): Promise<string> {
   const key = upstreamKey(opts.apiKey);
   if (key.length < 6) {
     throw new AiRequestError(400, "Вставьте API-ключ (минимум 6 символов)");
@@ -471,7 +471,8 @@ export async function requestAiJson(opts: {
   }
 
   const baseUrl = resolveAiBaseUrl(opts.provider, opts.baseUrl);
-  const timeoutMs = opts.timeoutMs ?? 60_000;
+  const timeout = AbortSignal.timeout(opts.timeoutMs ?? 60_000);
+  const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
   const images = (opts.images || []).filter((img) => img && img.dataUrl);
 
   if (opts.provider === "gemini") {
@@ -502,7 +503,7 @@ export async function requestAiJson(opts: {
             }
           }),
           redirect: "error",
-          signal: AbortSignal.timeout(timeoutMs)
+          signal: requestSignal
         }
       );
     } catch (err) {
@@ -552,7 +553,7 @@ export async function requestAiJson(opts: {
         ]
       }),
       redirect: "error",
-      signal: AbortSignal.timeout(timeoutMs)
+      signal: requestSignal
     });
   } catch (err) {
     throw new AiRequestError(
