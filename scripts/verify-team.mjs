@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { randomBytes, createHash } from "node:crypto";
+import { request } from "node:http";
 import { mkdtemp, readFile, rm, rmdir, writeFile } from "node:fs/promises";
 import JSZip from "jszip";
 import { tmpdir } from "node:os";
@@ -301,6 +302,35 @@ async function verifyRoom(openSocket, deckId, director, memberAuth, adminAuth) {
   stage.disconnect();
 }
 
+async function verifyBodies(memberAuth) {
+  const big = "x".repeat(2 * 1024 * 1024);
+  // The size is announced and the body never finished: an answer proves that the server did not wait for it.
+  const announce = (route) => new Promise((resolve, reject) => {
+    const req = request(base + route, {
+      method: "POST", headers: { "Content-Type": "application/json", "Content-Length": big.length },
+      signal: AbortSignal.timeout(5000)
+    }, (res) => { resolve(res.statusCode); req.destroy(); });
+    req.on("error", reject);
+    req.write("{");
+  });
+  for (const route of ["/api/auth/logout", "/api/auth/mcp-token", "/api/unknown"]) {
+    assert.equal(await announce(route), 413, route);
+  }
+  const id = (await post("/api/studio/decks", 200, { title: "Большая" }, memberAuth)).data.deck.id;
+  const route = `/api/studio/decks/${id}`;
+  const { deck, version } = (await api(route, 200, memberAuth)).data;
+  deck.slides[0].speakerNotes = big;
+  const save = { baseVersion: version, deck, dirtySlideIds: [deck.slides[0].id] };
+  assert.equal(await announce(route + "/save"), 401, "login is checked before the body");
+  await post(route + "/save", 200, save, memberAuth);
+  assert.equal((await api(route, 200, memberAuth)).data.deck.slides[0].speakerNotes.length, big.length);
+
+  await api(route + "/meta", 400, { ...memberAuth, method: "PATCH", body: { title: 5 } });
+  await api(route + "/share", 400, { ...memberAuth, method: "PUT", body: { sharedWith: [5] } });
+  await api(route + "/share", 400, { ...memberAuth, method: "PUT", body: { sharedWith: "owner" } });
+  console.log("PASS: body limits, large deck save and input types");
+}
+
 async function onboard(cookie) {
   for (const step of [1, 2, 3]) {
     const { data } = await post("/api/onboarding/progress", 200, { step }, { cookie });
@@ -577,6 +607,7 @@ try {
   const suspicious = openSocket({ role: "director", deckId, login: "maker", directorKey: "public" });
   await once(suspicious, "connect_error", { signal: AbortSignal.timeout(5000) });
 
+  await verifyBodies(memberAuth);
   const mediaCheck = await verifyMedia(memberAuth, adminAuth);
   const director = openSocket({ role: "director", deckId }, { Cookie: memberCookie });
   await once(director, "connect", { signal: AbortSignal.timeout(5000) });
@@ -609,6 +640,18 @@ try {
   assert.equal((await find({})).total, 86);
   await find({layoutId:"B40"}, true);
   await tool("cuestage_publish_local_project", { ...args, requestId: "test-disabled" }, true);
+  // A deck that already uses the disabled pack still takes its own package back, but a new copy does not.
+  const ownPackage = await fetch(`${base}/api/studio/decks/${deckId}/package`, { headers: { Cookie: memberCookie } });
+  assert.equal(ownPackage.status, 200);
+  const packageFile = await ownPackage.blob();
+  for (const [query, status] of [["", 400], [`?targetDeckId=${deckId}`, 200]]) {
+    const form = new FormData();
+    form.set("file", packageFile, "own.cuestage.zip");
+    const response = await fetch(`${base}/api/studio/decks/import-package${query}`, {
+      method: "POST", headers: { Cookie: memberCookie }, body: form
+    });
+    assert.equal(response.status, status, `package import ${query}: ${await response.text()}`);
+  }
   if (packed) {
     const kit = await tool("cuestage_sync_offline_kit");
     try {
