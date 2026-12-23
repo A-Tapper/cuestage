@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import type { DeckSummary, PublicPresentationConfig as Deck, StudioDeckPayload, StudioPatchPayload } from "@annual/shared";
-import { expandUpdate, mapSelection, mergeStudio, studioChanges } from "./studioMerge";
+import { expandUpdate, mapSelection, mergeStudio, same, studioChanges } from "./studioMerge";
 
 type TextControl = HTMLInputElement | HTMLTextAreaElement;
 type Params = {
@@ -71,18 +71,21 @@ export function useStudioSync({ deckId, login, draft, draftRef, paused, apply }:
       own = true;
     }
     uncertain.current = null;
-    const result = mergeStudio(ancestor, local, remote);
+    // An exact echo acknowledges the submitted snapshot, not the current edit.
+    // Advance the baseline without queuing a replacement or reading the caret.
+    const echo = own && !payload.mergedWithRemote && same(ancestor, remote);
+    const result = echo ? { deck: local, conflict: false, preview: undefined } : mergeStudio(ancestor, local, remote);
     if (!own && result.conflict) {
       const theirs = mergeStudio(ancestor, local, remote, true).deck;
       setCollision({ mine: result.deck, theirs, meta: payload.meta, preview: result.preview });
     }
-    const el = document.activeElement;
-    selection.current = result.deck !== local && (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) &&
+    const el = result.deck !== local ? document.activeElement : null;
+    selection.current = (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) &&
       el.selectionStart !== null && el.selectionEnd !== null
       ? { target: result.deck, el, value: el.value, start: el.selectionStart, end: el.selectionEnd, direction: el.selectionDirection }
       : null;
     apply(result.deck, payload.meta, own && !payload.mergedWithRemote ? undefined : ancestor, remote);
-    setBase(remote);
+    setBase(echo ? ancestor : remote);
     setVersion(payload.version);
     announce(payload.version);
     setBlocked(undefined);
