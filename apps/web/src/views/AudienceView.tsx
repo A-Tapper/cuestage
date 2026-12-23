@@ -72,7 +72,7 @@ export function AudienceView() {
       onChange={e => setDraft(e.target.value)} />
     <p>{draft && clean.length < 2 ? "Введите хотя бы два символа." : "Так вас увидят в вопросах и рейтинге квиза."}</p>
     <button className="aud-primary" disabled={clean.length < 2 || status !== "ready"}>
-      {joining ? "Войти и участвовать" : "Сохранить имя"}<ArrowRight size={19} />
+      {joining ? "Войти и участвовать" : "Сохранить имя"}{joining && <ArrowRight size={19} />}
     </button>
   </form>;
 
@@ -96,10 +96,9 @@ export function AudienceView() {
           <div className="aud-art"><img alt="" src={artworkUrl("illus/rehearsal")} /></div>
           {failed ? <div role="status">
             <h1>{ended ? "Эфир завершён" : status === "waiting" ? "Сейчас нет эфира" : "Соединение прервалось"}</h1>
-            <p>{ended ? "Спасибо за участие! Если ведущий продолжит показ, оставьте эту страницу открытой." : status === "waiting" ? "Проверьте ссылку или уточните время начала у ведущего." : "Проверьте подключение к интернету. Принятые ответы сохранены."} Подключимся автоматически.</p>
+            <p>{ended ? "Спасибо за участие. Если ведущий продолжит показ, оставьте эту страницу открытой." : status === "waiting" ? "Проверьте ссылку или уточните время начала у ведущего." : "Проверьте подключение к интернету. Принятые ответы сохранены."} Подключимся автоматически.</p>
             <button className="aud-primary" onClick={retry}><RefreshCw size={17}/>Подключиться снова</button>
           </div> : joining ? <>
-            <div className="aud-kicker">Участие в эфире</div>
             <h1>{deck?.id === deckId ? deck.title : "Войти в зал"}</h1>
             {nameForm}
           </> : <h1 role="status">Подключаемся к эфиру…</h1>}
@@ -140,7 +139,7 @@ export function AudienceView() {
         )}
       </nav>
       {tab === "qa" && (hasOpen || results) && <button className="aud-now" onClick={() => selectTab("interactive")}>
-        {hasOpen ? "Идёт голосование" : "Посмотреть итоги"} <ArrowRight size={17}/>
+        {hasOpen ? "К голосованию" : "Посмотреть итоги"} <ArrowRight size={17}/>
       </button>}
       {lastNotice && <div className="aud-error" role="alert">{lastNotice.message}</div>}
       {/* Keep selections and unfinished questions when switching tabs. */}

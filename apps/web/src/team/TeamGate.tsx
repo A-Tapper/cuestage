@@ -5,6 +5,7 @@ import { Navigate, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { api, defaults, message, TeamContext, type Session, type TeamUser, type Catalog } from "./api";
 import { demo } from "../local/project";
 import { clearMediaCache } from "../preload/cache";
+import { Logo } from "./Logo";
 const Welcome = lazy(() => import("./Welcome").then((m) => ({ default: m.Welcome })));
 
 export function TeamGate() {
@@ -84,18 +85,20 @@ export function TeamGate() {
   };
   if (error)
     return (
-      <main role="alert">
-        {error} <button onClick={() => void refresh()}>Повторить</button>
+      <main className="cue-gate" role="alert">
+        <Logo />
+        <p>{error}</p>
+        <button onClick={() => void refresh()}>Повторить</button>
       </main>
     );
-  if (!session) return <main role="status">Открываем CueStage…</main>;
+  if (!session) return <main className="cue-gate" role="status">Открываем CueStage…</main>;
   const { teamMode, user } = session;
   const replay = location.pathname === "/demo" && !!user?.onboarding.complete;
   const welcome = teamMode && (!user?.onboarding.complete || replay || !!invite);
   const denied = location.pathname === "/admin" && user?.role !== "admin";
   return (
     <TeamContext.Provider value={{ user, teamMode, catalog, refresh, reloadCatalog, logout }}>
-      <Suspense fallback={<main role="status">Открываем CueStage…</main>}>
+      <Suspense fallback={<main className="cue-gate" role="status">Открываем CueStage…</main>}>
         {welcome ? (
           <Welcome
             key={location.key}

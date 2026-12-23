@@ -3,10 +3,12 @@ import { useEffect, useRef, useState } from "react";
 import {
   ArrowRight,
   ArrowUpRight,
+  Bot,
   CirclePlay,
   Cloud,
   CloudUpload,
   Copy,
+  FileUp,
   Laptop,
   Plus,
   Presentation,
@@ -21,7 +23,7 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import { toStudioDeck, type DeckSummary, type LocalProject } from "@annual/shared";
 import { TeamHeader } from "./Logo";
 import { DeckCover } from "./DeckCover";
-import { api, importPackageFile, message, sendProject, useTeam } from "./api";
+import { api, count, importPackageFile, message, sendProject, useTeam } from "./api";
 import { demo, projectSchema, type Project } from "../local/project";
 import { Preview } from "../local/Preview";
 import { draft, listDrafts, removeDraft, type Summary } from "../local/storage";
@@ -33,11 +35,6 @@ const designDescriptions = {
   bets: "Контрастные акценты",
 };
 const date = new Intl.DateTimeFormat("ru", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
-const plural = new Intl.PluralRules("ru");
-function slideCount(value: number) {
-  const rule = plural.select(value);
-  return value + (rule === "one" ? " слайд" : rule === "few" ? " слайда" : " слайдов");
-}
 
 function RecentPreview({ login, item }: { login: string; item: Summary }) {
   const [project, setProject] = useState<Project>();
@@ -252,34 +249,32 @@ export default function Workspace() {
     <main>
       <div className="ws-title">
         <h1>Презентации</h1>
-        <Link to="/demo"><CirclePlay size={19} />Как всё работает (Гид)</Link>
+        <Link to="/demo"><CirclePlay size={19} />Гид по CueStage</Link>
       </div>
       {unavailable && <div role="status" className="ws-unavailable">
         Выбранный стиль больше недоступен. Начните с другого примера или с пустого слайда.
         <button onClick={() => setUnavailable(false)} aria-label="Закрыть"><X size={19} /></button>
       </div>}
-      {actionError && <p role="alert" style={{ marginBottom: 12, color: "#b91c1c" }}>{actionError}</p>}
+      {actionError && <p role="alert" style={{ marginBottom: 12, color: "var(--ui-danger)" }}>{actionError}</p>}
       <nav className="ws-start" aria-label="Новая презентация">
         <button
           type="button"
           disabled={busy}
           onClick={() => void createStudioDeck()}
-          style={{ textAlign: "left", cursor: busy ? "wait" : "pointer" }}
         >
-          <span><strong>Создать презентацию</strong>Все макеты, холсты, видео и эфир</span>
+          <span><strong>Создать презентацию</strong>Макеты, видео и эфир</span>
           <Plus />
         </button>
-        <Link to="/studio?import=pptx"><span><strong>Импорт в Studio</strong>PowerPoint и PDF</span><Upload /></Link>
+        <Link to="/studio?import=pptx"><span><strong>PowerPoint и PDF</strong>Импорт слайдов из файла</span><FileUp /></Link>
         <button
           type="button"
           disabled={busy}
           onClick={() => fileRef.current?.click()}
-          style={{ textAlign: "left", cursor: busy ? "wait" : "pointer" }}
         >
-          <span><strong>Открыть пакет</strong>Файл .cuestage.zip или .cue.json</span>
-          <Presentation />
+          <span><strong>Открыть пакет</strong>Файл из CueStage</span>
+          <Upload />
         </button>
-        <Link to="/agent"><span><strong>Локальный агент</strong>Приватные файлы и офлайн-работа</span><img src={artworkUrl("illus/skill")} alt="" /></Link>
+        <Link to="/agent"><span><strong>Подключить агента</strong>Codex или Claude Code</span><Bot /></Link>
       </nav>
       {ready && !items.length && templates}
       <section className="ws-projects">
@@ -346,9 +341,9 @@ export default function Workspace() {
                   )}
                 </div>
                 <div className="ws-meta">
-                  <span>{item.local ? <><Laptop size={15} />В браузере</> : <><Cloud size={15} />Studio</>}</span>
+                  {hasLocalDrafts && <span>{item.local ? <><Laptop size={15} />В браузере</> : <><Cloud size={15} />Studio</>}</span>}
                   {!item.local && item.ownerLogin && item.ownerLogin !== login && <span>@{item.ownerLogin}</span>}
-                  <span>{slideCount(item.slidesCount)}</span>
+                  <span>{count(item.slidesCount, "слайд", "слайда", "слайдов")}</span>
                 </div>
               </div>
               <time dateTime={new Date(item.updatedAt).toISOString()}>{date.format(item.updatedAt)}</time>

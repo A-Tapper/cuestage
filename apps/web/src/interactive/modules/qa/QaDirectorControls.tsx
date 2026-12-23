@@ -59,7 +59,7 @@ export function QaDirectorControls({ questions, products, screen, ticker }: {
               <Check/>
             </button>
           </>}
-          <button className="dc-btn" title={q.hidden?"Вернуть вопрос":"Скрыть вопрос"}
+          <button className={q.hidden?"dc-btn":"dc-btn dc-icon"} title={q.hidden?"Вернуть вопрос":"Скрыть вопрос"}
             onClick={()=>getSocket()?.connected && getSocket()?.emit("qa:hide",{questionId:q.id,hidden:!q.hidden})}>
             {q.hidden ? <><Eye/>Вернуть вопрос</> : <EyeOff/>}
           </button>

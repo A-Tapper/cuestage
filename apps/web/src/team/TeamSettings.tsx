@@ -20,6 +20,7 @@ function Modal({title, busy, close, children}: {
   useEffect(() => {
     const node = dialog.current!;
     node.showModal();
+    node.querySelector<HTMLElement>("input,select,textarea,.ts-primary")?.focus();
     return () => node.close();
   }, []);
   return <dialog ref={dialog} className="ts-modal" aria-labelledby="ts-modal-title"
@@ -32,7 +33,7 @@ function Modal({title, busy, close, children}: {
   </dialog>;
 }
 
-function Secret({label,value,mask=false}:{label:string; value:string; mask?:boolean}) {
+function Secret({label,value,mask=false,close}:{label:string; value:string; mask?:boolean; close():void}) {
   const [hidden,setHidden] = useState(mask);
   const [status,setStatus] = useState("");
   const input = useRef<HTMLInputElement>(null);
@@ -56,10 +57,13 @@ function Secret({label,value,mask=false}:{label:string; value:string; mask?:bool
         {hidden ? <Eye size={19}/> : <EyeOff size={19}/>}
       </button>}
     </div>
-    <button className="ts-btn ts-primary" onClick={() => void copy()}>
-      {status === "Скопировано" ? <Check size={18}/> : <Copy size={18}/>}Скопировать
-    </button>
     <p role="status">{status}</p>
+    <footer className="ts-footer">
+      <button className="ts-btn" onClick={close}>Готово</button>
+      <button className="ts-btn ts-primary" onClick={() => void copy()}>
+        {status === "Скопировано" ? <Check size={16}/> : <Copy size={16}/>}Скопировать
+      </button>
+    </footer>
   </div>;
 }
 
@@ -94,7 +98,7 @@ function Members({s}:{s:Settings}) {
     </div>
     {s.loading && <p role="status">Обновляем список…</p>}
     <div className="ts-people">
-      <div aria-hidden="true"><span>Участник</span><span>Роль</span><span>Доступ и демо</span><span>Ключ MCP</span></div>
+      <div aria-hidden="true"><span>Участник</span><span>Роль</span><span>Доступ</span><span>Ключ MCP</span></div>
       {users.map(u => {
         const expired = u.pending && u.active && !!u.inviteExpiresAt && u.inviteExpiresAt <= Date.now();
         const needLink = u.pending && u.active && !u.inviteExpiresAt;
@@ -106,7 +110,7 @@ function Members({s}:{s:Settings}) {
         <span className="ts-status" data-state={!u.active || expired || needLink ? "off" : u.pending || !u.onboarding.complete ? "pending" : "on"}>
           {!u.active ? "Доступ закрыт" : expired ? "Ссылка истекла" : needLink ? "Нужна ссылка" :
             u.pending ? "Ссылка до " + new Date(u.inviteExpiresAt!).toLocaleDateString("ru", {day:"numeric",month:"short"}) :
-            u.onboarding.complete ? "Активен" : "Проходит демо"}
+            u.onboarding.complete ? "Активен" : "Проходит гид"}
         </span>
         <span className="ts-mcp">{u.hasMcpToken ? "Действует" : "Нет ключа"}</span>
         <div className="ts-user-actions">
@@ -134,18 +138,17 @@ function Members({s}:{s:Settings}) {
       <button className="ts-text" onClick={() => {setScope("all");setFilter("");}}>Сбросить фильтры</button>
     </div>}
     {(adding || s.invite) && <Modal busy={s.busy} title={s.invite ? "Приглашение готово" : "Пригласить в команду"} close={close}>
-      {local && <p className="ts-local">Ссылка работает только на этом компьютере. Для приглашения на другое устройство создайте ссылку в онлайн-версии Studio.</p>}
+      {local && !s.invite && <p className="ts-local">Ссылка работает только на этом компьютере. Для приглашения на другое устройство создайте ссылку в онлайн-версии Studio.</p>}
       {s.invite ? <>
         <p>{local ? "Откройте ссылку в приватном окне на этом компьютере." : "Передайте ссылку коллеге лично."} Логин <strong>@{s.invite.login}</strong>. Ссылка действует 7 дней или до первого входа. После закрытия окна её можно только заменить.</p>
-        <Secret label="Ссылка для входа" value={s.invite.url}/>
-        <button className="ts-text" onClick={close}>Готово</button>
+        <Secret label="Ссылка для входа" value={s.invite.url} close={close}/>
       </> : <form onSubmit={e => {
         e.preventDefault();
         const data = new FormData(e.currentTarget);
         void s.issue(String(data.get("login")).toLowerCase().trim(),String(data.get("displayName")).trim(),
           data.get("role") === "admin" ? "admin" : "member");
       }}>
-        <p>Создайте персональную ссылку для коллеги. Пароль он задаст сам.</p>
+        <p>Коллега откроет ссылку и задаст пароль сам.</p>
         <label>Имя<input autoComplete="off" name="displayName" placeholder="Алексей Петров" required maxLength={80}/></label>
         <label>Логин<input autoCapitalize="none" autoComplete="off" name="login" placeholder="alex" required minLength={2} maxLength={32}
           pattern="[a-zA-Z0-9][a-zA-Z0-9._\-]{1,31}" aria-describedby="ts-login-hint"/></label>
@@ -153,7 +156,7 @@ function Members({s}:{s:Settings}) {
         <label>Роль<select name="role"><option value="member">Участник</option><option value="admin">Администратор</option></select></label>
         <p>Участники создают и показывают презентации. Администраторы также управляют доступом и оформлением команды.</p>
         {s.error && <p role="alert">{s.error}</p>}
-        <button className="ts-btn ts-primary" disabled={s.busy}>Создать ссылку</button>
+        <footer className="ts-footer"><button className="ts-btn ts-primary" disabled={s.busy}>Создать ссылку</button></footer>
       </form>}
     </Modal>}
   </>;
@@ -215,9 +218,9 @@ function Designs({s}:{s:Settings}) {
     {review.length > 0 && <Modal busy={s.busy} title="Проверка макетов" close={() => {setReview([]);s.clearError();}}>
       <CheckPresets items={review} catalog={s.catalog}/>
       {s.error && <p role="alert">{s.error}</p>}
-      <button className="ts-btn ts-primary" disabled={s.busy} onClick={async () => {
+      <footer className="ts-footer"><button className="ts-btn ts-primary" disabled={s.busy} onClick={async () => {
         if (await s.importPresets(review)) setReview([]);
-      }}>Импортировать ({review.length})</button>
+      }}>Импортировать ({review.length})</button></footer>
     </Modal>}
     {!enabledPackIds.length && <p>Чтобы добавить макет, включите хотя бы один стиль.</p>}
     {!shared.length && <p>Сохраните стиль и расположение элементов как макет. Можно загрузить до 50 макетов одним файлом до 64 КБ.</p>}
@@ -268,7 +271,7 @@ function Designs({s}:{s:Settings}) {
           <p>{layouts?.find(l => l.id === layout)?.description}</p>
           {!enabledPackIds.includes(style) && <p>Выберите доступный стиль или вернитесь в каталог и включите этот стиль.</p>}
           {s.error && <p role="alert">{s.error}</p>}
-          <button className="ts-btn ts-primary" disabled={s.busy || !enabledPackIds.includes(style)}>Сохранить для команды</button>
+          <footer className="ts-footer"><button className="ts-btn ts-primary" disabled={s.busy || !enabledPackIds.includes(style)}>Сохранить для команды</button></footer>
         </div>
       </form>
     </Modal>}
@@ -302,8 +305,7 @@ export default function TeamSettings() {
       {admin ? design ? <Designs s={s}/> : <Members s={s}/> : <AgentSetup s={s}/>}
       {s.token && <Modal busy={s.busy} title="Сохраните ключ" close={s.clearToken}>
         <p>Скопируйте его в хранилище секретов. После закрытия окна получить значение ещё раз не получится.</p>
-        <Secret label="CUESTAGE_TOKEN" value={s.token} mask/>
-        <button className="ts-text" onClick={s.clearToken}>Готово</button>
+        <Secret label="CUESTAGE_TOKEN" value={s.token} mask close={s.clearToken}/>
       </Modal>}
     </main>
   </div>;

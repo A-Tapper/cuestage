@@ -58,6 +58,11 @@ export async function api<T>(url: string, method = "GET", data?: unknown): Promi
   }
   return payload;
 }
+const plural = new Intl.PluralRules("ru");
+export function count(value: number, one: string, few: string, many: string) {
+  const rule = plural.select(value);
+  return value + " " + (rule === "one" ? one : rule === "few" ? few : many);
+}
 export function message(error: unknown) {
   return error instanceof Error ? error.message : "Не удалось выполнить действие";
 }

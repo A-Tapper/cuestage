@@ -45,11 +45,12 @@ export function AgentFileCheck() {
     <div className="ts-row">
       <button className="ts-btn" disabled={busy} onClick={() => input.current?.click()}><FileUp size={17}/>{busy ? "Проверяем…" : "Проверить .cue.json"}</button>
       <button className="ts-text" onClick={() => downloadFile(new Blob([JSON.stringify(demo)], {type:"application/json"}),"example.cue.json")}>Скачать пример</button>
+      {!result && !busy && !error && <Link to="/local?import=1" className="ts-btn"><ExternalLink size={17}/>Открыть в редакторе</Link>}
     </div>
     {result && <p role="status">Формат верный. «{result.title}» · слайдов {result.slides.length}. В редакторе откроется отдельная копия.</p>}
     {error && <p role="alert">{error}</p>}
-    {result ? <button className="ts-btn ts-primary" disabled={busy} onClick={() => void openCopy()}>
+    {result && <button className="ts-btn" disabled={busy} onClick={() => void openCopy()}>
       <ExternalLink size={17}/>Открыть в редакторе
-    </button> : !busy && !error && <Link to="/local?import=1" className="ts-btn"><ExternalLink size={17}/>Открыть .cue.json</Link>}
+    </button>}
   </>;
 }

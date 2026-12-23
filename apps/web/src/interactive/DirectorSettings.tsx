@@ -87,7 +87,7 @@ export function DirectorSettings({deck,snapshot,safe,toggleSafe,headers}:Props) 
     <section>
       <h2>Ответы и вопросы</h2>
       <div className="dc-row"><a className="dc-btn" href={base + "/export/csv"} download><Download/>Скачать CSV</a>
-        <a className="dc-btn" href={base + "/export/json"} download><Download/>JSON</a></div>
+        <a className="dc-btn" href={base + "/export/json"} download><Download/>Скачать JSON</a></div>
       {deck.id && <ResetParticipation key={deck.id} deckId={deck.id} title={deck.title} headers={headers} className="dc-btn"/>}
     </section>
   </div>;

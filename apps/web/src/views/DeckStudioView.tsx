@@ -582,11 +582,17 @@ export function DeckStudioView() {
   useEffect(() => {
     // Move only the list: scrollIntoView would also move the page.
     const list = outlineRef.current;
-    const row = list?.querySelector('.le-slide-jump[aria-current="true"]')?.parentElement;
-    if (!list || !row) return;
-    const box = row.getBoundingClientRect(), view = list.getBoundingClientRect();
-    if (box.top < view.top) list.scrollTop += box.top - view.top;
-    else if (box.bottom > view.bottom) list.scrollTop += box.bottom - view.bottom;
+    if (!list) return;
+    // Again when the list shrinks because a settings row below it has opened.
+    const watch = new ResizeObserver(() => {
+      const row = list.querySelector('.le-slide-jump[aria-current="true"]')?.parentElement;
+      if (!row) return;
+      const box = row.getBoundingClientRect(), view = list.getBoundingClientRect();
+      if (box.top < view.top) list.scrollTop += box.top - view.top;
+      else if (box.bottom > view.bottom) list.scrollTop += box.bottom - view.bottom;
+    });
+    watch.observe(list);
+    return () => watch.disconnect();
   }, [selectedSlide?.id, deckLoading]);
 
   const thumbnailSnapshot: PresentationSnapshot | null = useMemo(() => {
@@ -1145,12 +1151,12 @@ export function DeckStudioView() {
         <button type="button" className="le-slide-jump" aria-current={active} onClick={() => selectFromOutline(s)}>
           <span className="le-slide-title">
             <span>{globalIdx + 1}. {slideTitle(s, draft)}</span>
-            {viewers.map((v) => (
-              <i key={v.socketId} title={`Сейчас на этом слайде: @${v.login}`} style={{ backgroundColor: v.color }} />
-            ))}
           </span>
           <span className="le-slide-kind">
-            {slideLabel(s)}{hasAppearanceOverride(s) && " • стиль"}
+            <span>{slideLabel(s)}{hasAppearanceOverride(s) && " · стиль"}</span>
+            {viewers.slice(0, 3).map((v) => (
+              <i key={v.socketId} title={"Сейчас на этом слайде: " + viewers.map((p) => "@" + p.login).join(", ")} style={{ backgroundColor: v.color }} />
+            ))}
           </span>
           {/* Last in the DOM, so the row's text starts with its number and title. */}
           <SlideMini deck={draft} index={globalIdx} snapshot={thumbnailSnapshot} />
@@ -1431,20 +1437,6 @@ export function DeckStudioView() {
                     <small>HTML, PDF, PowerPoint или .cuestage.zip</small>
                   </span>
                 </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setShowMoreMenu(false);
-                    packageInputRef.current?.click();
-                  }}
-                >
-                  <Upload className="w-4 h-4" />
-                  <span>
-                    <strong>Обновить из .cuestage.zip</strong>
-                    <small>Загрузить правки от локального агента</small>
-                  </span>
-                </button>
                 {(deckMeta?.role === "owner" || !deckMeta?.ownerLogin) && (
                   <button type="button" role="menuitem" onClick={() => {
                     setShowMoreMenu(false);
@@ -1497,7 +1489,7 @@ export function DeckStudioView() {
                   >
                     <HelpCircle className="w-4 h-4" />
                     <span>
-                      <strong>Гид по возможностям</strong>
+                      <strong>Гид по CueStage</strong>
                       <small>Интерактивный обзор с живыми примерами</small>
                     </span>
                   </button>
@@ -1590,6 +1582,40 @@ export function DeckStudioView() {
         {sync.error && <p role="alert">{sync.error}</p>}
         {participationBlocked && resetParticipation}
       </EditorDialog>}
+      {draft.slides.length <= 2 && !quickStartDismissed && draft.title === "Новая презентация" && (
+        <div className="le-quickstart-strip">
+          <div className="le-quickstart-text">
+            <strong>Быстрый старт</strong>
+            <span>Начните с готового макета, импортируйте файл или попросите ИИ собрать слайды.</span>
+          </div>
+          <div className="le-quickstart-actions">
+            <button type="button" onClick={() => { setPickerMode("add"); setPickerInitialCategory(undefined); openPickerFor(undefined); }}>
+              <LayoutTemplate size={14} /> Из шаблона
+            </button>
+            {serverTemplates.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setPickerMode("add");
+                  setPickerInitialCategory("Коллекция сервера");
+                  openPickerFor(undefined);
+                }}
+              >
+                <Palette size={14} /> Шаблоны сервера ({serverTemplates.length})
+              </button>
+            )}
+            <button type="button" onClick={() => { setPptxTargetSection("__new__"); setShowPptxModal(true); }}>
+              <FileUp size={14} /> PowerPoint / PDF
+            </button>
+            <button type="button" onClick={() => setShowAiModal(true)}>
+              <Sparkles size={14} /> Собрать с ИИ
+            </button>
+            <button type="button" aria-label="Скрыть подсказку" className="le-qs-close" onClick={() => setQuickStartDismissed(true)}>
+              <X size={14} />
+            </button>
+          </div>
+        </div>
+      )}
       <div data-outline={outline} className="le-studio-grid grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
         {/* LEFT COLUMN: slides, section settings, tools, presentation settings */}
         <aside className="lg:col-span-4">
@@ -1705,23 +1731,19 @@ export function DeckStudioView() {
             ref={sectionSettingsRef}
             open={sectionSettingsOpen}
             onToggle={(e) => setSectionSettingsOpen((e.currentTarget as HTMLDetailsElement).open)}
+            name="studio-settings"
             className="le-section-details"
           >
             <summary className="le-section-summary" title="Настройки раздела">
-              <Settings2 size={14} />
-              <span>
-                {selectedProduct
-                  ? `${selectedProduct.code} · ${selectedProduct.name}`
-                  : "Настройки раздела"}
-              </span>
+              <Folder size={16} />
+              <span>Настройки раздела</span>
+              {selectedProduct && <small>{selectedProduct.code} · {selectedProduct.name}</small>}
             </summary>
-            <div className="le-section-body space-y-2.5">
+            <div className="le-section-body">
 
             {selectedSlide && (
-              <div className="flex items-center gap-2">
-                <span className="text-xs shrink-0">Раздел слайда</span>
+              <label className="le-field">Раздел слайда
                 <select
-                  aria-label="Раздел слайда"
                   value={selectedSlide.productId || ""}
                   onChange={(e) => {
                     const val = e.target.value || null;
@@ -1733,7 +1755,6 @@ export function DeckStudioView() {
                       productId: val
                     });
                   }}
-                  className="flex-1 rounded-lg border px-2.5 py-1.5 text-xs"
                 >
                   <option value="">Общие слайды</option>
                   {draft.products.map((p) => (
@@ -1742,12 +1763,13 @@ export function DeckStudioView() {
                     </option>
                   ))}
                 </select>
-              </div>
+              </label>
             )}
 
             {selectedProduct && (
-              <div className="space-y-2.5">
-                <div className="grid grid-cols-[minmax(0,1fr)_88px] gap-2">
+              <>
+                <div className="grid grid-cols-[minmax(0,1fr)_72px] gap-2">
+                  <label className="le-field">Название
                   <textarea rows={1}
                     aria-label="Название раздела"
                     value={selectedProduct.name}
@@ -1760,9 +1782,9 @@ export function DeckStudioView() {
                       });
                     }}
                     placeholder="Название продукта"
-                    className="rounded-lg border px-2.5 py-1 text-xs font-semibold"
                   />
-                  <div className="flex items-center gap-1">
+                  </label>
+                  <label className="le-field">Минут
                     <input
                       type="number"
                       min={1}
@@ -1780,13 +1802,11 @@ export function DeckStudioView() {
                         });
                       }}
                       title="Лимит слота (мин)"
-                      className="flex-1 rounded-lg border px-1 py-1 text-xs text-center"
                     />
-                    <span className="text-xs">мин</span>
-                  </div>
+                  </label>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2">
+                <label className="le-field">Тема
                   <select
                     title="Тема раздела"
                     value={selectedProduct.themeId || "aurora-gold"}
@@ -1810,7 +1830,6 @@ export function DeckStudioView() {
                         products: draft.products.map((p) => (p.id === updated.id ? updated : p))
                       });
                     }}
-                    className="rounded-lg border px-2 py-1 text-xs"
                   >
                     {MOOD_THEME_LIST.map((t) => (
                       <option key={t.id} value={t.id}>
@@ -1818,7 +1837,8 @@ export function DeckStudioView() {
                       </option>
                     ))}
                   </select>
-
+                </label>
+                <label className="le-field">Фон
                   <select
                     title="Фон раздела"
                     value={selectedProduct.bgStyle || ""}
@@ -1830,19 +1850,18 @@ export function DeckStudioView() {
                         products: draft.products.map((p) => (p.id === updated.id ? updated : p))
                       });
                     }}
-                    className="rounded-lg border px-2 py-1 text-xs"
                   >
-                    <option value="">Фон: по деке</option>
+                    <option value="">Как в презентации</option>
                     {BG_STYLE_OPTIONS.map((b) => (
                       <option key={b.id} value={b.id}>
-                        Фон: {b.label}
+                        {b.label}
                       </option>
                     ))}
                   </select>
-                </div>
+                </label>
 
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-xs">Акцент:</span>
+                <div className="le-field">Акцент
+                <div className="flex flex-wrap items-center gap-1">
                   {QUICK_ACCENT_COLORS.slice(0, 7).map((hex) => (
                     <button
                       key={hex}
@@ -1899,6 +1918,7 @@ export function DeckStudioView() {
                     </button>
                   )}
                 </div>
+                </div>
 
                 <button
                   type="button"
@@ -1920,8 +1940,72 @@ export function DeckStudioView() {
                 >
                   <FolderInput className="w-3.5 h-3.5" /> Импорт презентации в раздел
                 </button>
-              </div>
+              </>
             )}
+            </div>
+          </details>
+          <details name="studio-settings" className="le-studio-opts">
+            <summary><Settings2 size={16} /><span>Настройки презентации</span></summary>
+            <div className="le-section-body">
+            <TransitionEditor scope="deck" value={draft.transitionMs} change={transitionMs => {
+              pushHistory("meta:transition");
+              setDraft({ ...draft, transitionMs });
+            }}/>
+            <label className="le-field">Фон слайдов
+              <select
+                title="Фон презентации по умолчанию"
+                value={draft.bgStyle || "glow"}
+                onChange={(e) => {
+                  const bgStyle = e.target.value as BgStyle;
+                  pushHistory("meta:bg");
+                  setDraft({ ...draft, bgStyle });
+                }}
+              >
+                {BG_STYLE_OPTIONS.map((b) => <option key={b.id} value={b.id}>{b.label}</option>)}
+              </select>
+            </label>
+
+            <label className="le-check">
+              <input
+                type="checkbox"
+                checked={Boolean(draft.zoomCleanMode)}
+                onChange={(e) => {
+                  const zoomCleanMode = e.target.checked;
+                  pushHistory("meta:zoom");
+                  setDraft({ ...draft, zoomCleanMode });
+                }}
+              />
+              <span>Упростить фон для Zoom</span>
+            </label>
+            <CurtainMusicEditor key={deckId} curtain={draft.curtain} headers={authHeaders} change={patch => {
+              pushHistory(patch.musicUrl !== undefined ? undefined : "curtain-volume");
+              setDraft(prev => prev && prev.id === deckId ? { ...prev, curtain: { ...prev.curtain, ...patch } } : prev);
+            }}/>
+            <details className="cs-fields">
+              <summary>Оформление на телефоне</summary>
+              <label>Цвет мероприятия
+                <input type="color" value={draft.curtain.audienceColor || "#583bd2"} onChange={e => {
+                  pushHistory("audience-color");
+                  const curtain = { ...draft.curtain, audienceColor: e.currentTarget.value };
+                  setDraft({ ...draft, curtain });
+                }}/>
+              </label>
+              <label>Цвет фона телефона
+                <input type="color" value={draft.curtain.audienceBackgroundColor || "#f5f4f9"} onChange={e => {
+                  const audienceBackgroundColor = e.currentTarget.value;
+                  pushHistory("audience-background-color");
+                  setDraft(prev => prev && ({ ...prev, curtain: { ...prev.curtain, audienceBackgroundColor } }));
+                }}/>
+              </label>
+              <ImageUploader authHeaders={authHeaders} label="Фон телефона" uploadOnly
+                imageUrl={draft.curtain.audienceBackgroundUrl}
+                onChangeUrl={audienceBackgroundUrl => {
+                  pushHistory("audience-background");
+                  setDraft(prev => prev && ({ ...prev, curtain: { ...prev.curtain, audienceBackgroundUrl: audienceBackgroundUrl || "" } }));
+                }} />
+              <p className="ep-hint">Картинка заполнит экран. Края могут обрезаться. Без картинки виден выбранный цвет.</p>
+            </details>
+            {!participationBlocked && resetParticipation}
             </div>
           </details>
             <div className="le-studio-menu-wrap" ref={importMenuRef}>
@@ -1988,71 +2072,6 @@ export function DeckStudioView() {
               )}
             </div>
           </div>
-          <details className="le-studio-opts aurora-card">
-            <summary>Настройки презентации</summary>
-            <TransitionEditor scope="deck" value={draft.transitionMs} change={transitionMs => {
-              pushHistory("meta:transition");
-              setDraft({ ...draft, transitionMs });
-            }}/>
-            <select
-              title="Фон презентации по умолчанию"
-              value={draft.bgStyle || "glow"}
-              onChange={(e) => {
-                const bgStyle = e.target.value as BgStyle;
-                pushHistory("meta:bg");
-                setDraft({ ...draft, bgStyle });
-              }}
-              className="rounded-lg bg-white/5 border border-white/15 px-2.5 py-1 text-xs text-white"
-            >
-              {BG_STYLE_OPTIONS.map((b) => (
-                <option key={b.id} value={b.id} className="bg-[#0B1121]">
-                  Фон: {b.label}
-                </option>
-              ))}
-            </select>
-
-            <label className="inline-flex items-center gap-1.5 text-xs text-slate-300 cursor-pointer px-2.5 py-1 rounded-lg bg-white/5 border border-white/10">
-              <input
-                type="checkbox"
-                checked={Boolean(draft.zoomCleanMode)}
-                onChange={(e) => {
-                  const zoomCleanMode = e.target.checked;
-                  pushHistory("meta:zoom");
-                  setDraft({ ...draft, zoomCleanMode });
-                }}
-              />
-              <span>Упростить фон для Zoom</span>
-            </label>
-            <CurtainMusicEditor key={deckId} curtain={draft.curtain} headers={authHeaders} change={patch => {
-              pushHistory(patch.musicUrl !== undefined ? undefined : "curtain-volume");
-              setDraft(prev => prev && prev.id === deckId ? { ...prev, curtain: { ...prev.curtain, ...patch } } : prev);
-            }}/>
-            <details className="cs-fields">
-              <summary>Оформление на телефоне</summary>
-              <label>Цвет мероприятия
-                <input type="color" value={draft.curtain.audienceColor || "#583bd2"} onChange={e => {
-                  pushHistory("audience-color");
-                  const curtain = { ...draft.curtain, audienceColor: e.currentTarget.value };
-                  setDraft({ ...draft, curtain });
-                }}/>
-              </label>
-              <label>Цвет фона телефона
-                <input type="color" value={draft.curtain.audienceBackgroundColor || "#f5f4f9"} onChange={e => {
-                  const audienceBackgroundColor = e.currentTarget.value;
-                  pushHistory("audience-background-color");
-                  setDraft(prev => prev && ({ ...prev, curtain: { ...prev.curtain, audienceBackgroundColor } }));
-                }}/>
-              </label>
-              <ImageUploader authHeaders={authHeaders} label="Фон телефона" uploadOnly
-                imageUrl={draft.curtain.audienceBackgroundUrl}
-                onChangeUrl={audienceBackgroundUrl => {
-                  pushHistory("audience-background");
-                  setDraft(prev => prev && ({ ...prev, curtain: { ...prev.curtain, audienceBackgroundUrl: audienceBackgroundUrl || "" } }));
-                }} />
-              <p className="ep-hint">Картинка заполнит экран. Края могут обрезаться. Без картинки виден выбранный цвет.</p>
-            </details>
-            {!participationBlocked && resetParticipation}
-          </details>
         </aside>
 
         {/* CENTER + RIGHT: Live 16:9 Stage Preview + Step Scrubber + Editor */}
@@ -2064,52 +2083,7 @@ export function DeckStudioView() {
             </select>
             <button type="button" onClick={()=>openPickerFor(undefined)}><Plus size={16}/>Слайд</button>
           </div>
-          {draft.slides.length <= 2 && !quickStartDismissed && draft.title === "Новая презентация" && (
-            <div className="le-quickstart-strip">
-              <div className="le-quickstart-text">
-                <strong>Быстрый старт</strong>
-                <span>Начните с готового макета, импортируйте файл или попросите ИИ собрать слайды.</span>
-              </div>
-              <div className="le-quickstart-actions">
-                <button type="button" onClick={() => { setPickerMode("add"); setPickerInitialCategory(undefined); openPickerFor(undefined); }}>
-                  <LayoutTemplate size={14} /> Из шаблона
-                </button>
-                {serverTemplates.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPickerMode("add");
-                      setPickerInitialCategory("Коллекция сервера");
-                      openPickerFor(undefined);
-                    }}
-                  >
-                    <Palette size={14} /> Шаблоны сервера ({serverTemplates.length})
-                  </button>
-                )}
-                <button type="button" onClick={() => { setPptxTargetSection("__new__"); setShowPptxModal(true); }}>
-                  <FileUp size={14} /> PPTX / PDF
-                </button>
-                <button type="button" onClick={() => setShowAiModal(true)}>
-                  <Sparkles size={14} /> Собрать с ИИ
-                </button>
-                <button type="button" aria-label="Скрыть подсказку" className="le-qs-close" onClick={() => setQuickStartDismissed(true)}>
-                  <X size={14} />
-                </button>
-              </div>
-            </div>
-          )}
-
           <div className="le-preview-stage" data-pinned={pinnedPreview}>
-            {selectedSlide?.layout === "interactive" && (
-              <div className="cs-preview-head">
-                <span>Предпросмотр{previewPhase !== "idle" || selectedSlide.data.interactiveType === "quiz-results" ? " · Пример ответов" : ""}</span>
-                {selectedSlide.data.interactiveType !== "quiz-results" && <div className="cs-segments" role="group" aria-label="Состояние интерактива">
-                  {(Object.keys(previewPhases) as PreviewPhase[]).map(phase => (
-                    <button key={phase} aria-pressed={phase === previewPhase} onClick={() => setPreviewPhase(phase)}>{previewPhases[phase]}</button>
-                  ))}
-                </div>}
-              </div>
-            )}
             <div className="le-studio-preview aurora-card overflow-hidden" {...inline.handlers}>
               <StageCanvas
                 key={inline.round}
@@ -2234,6 +2208,17 @@ export function DeckStudioView() {
                 </button>
               </div>
             </div>
+            {/* Below the bar, so the preview stays put from slide to slide. */}
+            {selectedSlide?.layout === "interactive" && (
+              <div className="cs-preview-head">
+                <span>Предпросмотр{previewPhase !== "idle" || selectedSlide.data.interactiveType === "quiz-results" ? " · Пример ответов" : ""}</span>
+                {selectedSlide.data.interactiveType !== "quiz-results" && <div className="cs-segments" role="group" aria-label="Состояние интерактива">
+                  {(Object.keys(previewPhases) as PreviewPhase[]).map(phase => (
+                    <button key={phase} aria-pressed={phase === previewPhase} onClick={() => setPreviewPhase(phase)}>{previewPhases[phase]}</button>
+                  ))}
+                </div>}
+              </div>
+            )}
           </div>
 
           {selectedSlide && (

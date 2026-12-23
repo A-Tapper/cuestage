@@ -64,9 +64,9 @@ function Stage({
     const el = viewportRef.current;
     if (!el) return;
     const update = () => {
-      if (el.clientWidth > 0) {
-        setScale(el.clientWidth / 1280);
-      }
+      // clientWidth is rounded; a frame 820.47px wide would leave a dark hairline beside the slide.
+      const width = parseFloat(getComputedStyle(el).width);
+      if (width > 0) setScale(width / 1280);
     };
     update();
     const ro = new ResizeObserver(update);

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { BarChart3, CircleStop, Play, RotateCcw, Timer } from "lucide-react";
+import { BarChart3, CircleStop, Play, Timer, Trash2 } from "lucide-react";
 import type { InteractivePhase, PollState, QuizState } from "@annual/shared";
 import { usePresentationStore } from "../store/presentationStore";
 import { getSocket } from "../app/socketClient";
@@ -28,18 +28,18 @@ export function RoundControls({state,seconds,metaLabel}: {state: PollState | Qui
         {phase === "revealed" ? " · Итоги" : phase === "locked" ? " · Приём закрыт" : expired ? " · Время вышло"
           : quiz ? " · " + seconds + " с" : phase === "open" ? " · Открыт" : ""}</strong>
       <span>{quiz ? "Ответов: " + state.totalAnswers : "Голосов: " + state.totalVotes}</span>
+      {phase !== "idle" && phase !== "revealed" &&
+        <button className="dc-btn dc-icon dc-quiet" title="Сбросить ответы" aria-label="Сбросить ответы" onClick={()=>setConfirm(true)}><Trash2/></button>}
     </div>
     <div>
-      {phase === "idle" ? <button className="dc-btn dc-primary" onClick={()=>change("open")}>
+      {phase === "idle" ? <button className="dc-btn" onClick={()=>change("open")}>
         <Play/>{quiz ? "Запустить раунд" : "Открыть опрос"}
-      </button> : phase === "open" && !expired ? <button className="dc-btn dc-primary" onClick={()=>change("locked")}>
+      </button> : phase === "open" && !expired ? <button className="dc-btn" onClick={()=>change("locked")}>
         <CircleStop/>Закрыть приём
-      </button> : phase !== "revealed" ? <button className="dc-btn dc-primary" onClick={()=>change("revealed")}>
+      </button> : phase !== "revealed" ? <button className="dc-btn" onClick={()=>change("revealed")}>
         <BarChart3/>Показать итоги
-      </button> : <button className="dc-btn" onClick={()=>setConfirm(true)}><RotateCcw/>Новый раунд</button>}
+      </button> : <button className="dc-btn" onClick={()=>setConfirm(true)}>Новый раунд</button>}
       {phase === "locked" && !quiz && <button className="dc-btn" onClick={()=>change("open")}>Продолжить</button>}
-      {phase !== "idle" && phase !== "revealed" &&
-        <button className="dc-btn dc-icon" title="Сбросить ответы" aria-label="Сбросить ответы" onClick={()=>setConfirm(true)}><RotateCcw/></button>}
     </div>
     {confirm && <DirectorDialog title="Сбросить ответы?" close={()=>setConfirm(false)}>
       <p>Ответы на этот вопрос удалятся{quiz ? " вместе с баллами за раунд" : ""}. После сброса можно запустить новый раунд.</p>

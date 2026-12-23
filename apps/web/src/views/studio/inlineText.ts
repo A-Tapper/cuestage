@@ -62,7 +62,26 @@ export function findText(target: Element, stage: Element, slide: Slide, sources:
     hit ??= { el, value: leaf.value, plain: el.childElementCount > 0 || leaf.key !== text,
       save: value => leaf.source.set(leaf.path, value) };
   }
-  return hit;
+  if (!hit) return null;
+  // A click beside the text lands on a box that merely wraps it (a slide whose only text
+  // is its title). Typing into that box would wipe the slide, so the text itself is edited,
+  // and only when the click is on its own line: a picture next to a title is not the title.
+  const box = hit.el, text = norm(box.textContent);
+  const inner = (node: Element) => [...node.children].find(child => norm(child.textContent) === text);
+  let el = box;
+  if (inner(box)) {
+    let holder: Element = box;
+    for (let child = inner(holder); child; child = inner(holder)) holder = child;
+    let line = holder;
+    while (line !== box && line.parentElement && getComputedStyle(line).display.startsWith("inline")) line = line.parentElement;
+    if (!(holder instanceof HTMLElement) || !line.contains(target)) return null;
+    el = holder;
+  }
+  // Word spans and drawn quotes give way to the stored text; a picture or an icon inside stays.
+  const media = [...el.querySelectorAll("*")].some(node => !norm(node.textContent));
+  const drawn = norm(hit.value) !== text;
+  if (media && drawn) return null;
+  return { ...hit, el, plain: !media && (el.childElementCount > 0 || drawn) };
 }
 
 export function useInlineText<V extends { slide?: Slide }>(view: V, sources: TextSource[]) {

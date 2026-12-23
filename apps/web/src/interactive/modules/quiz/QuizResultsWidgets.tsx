@@ -8,7 +8,7 @@ import {
   type PublicPresentationConfig,
   type QuizGroupLeaderboard
 } from "@annual/shared";
-import { Award, CheckCircle2, RotateCcw, Trophy } from "lucide-react";
+import { Award, CheckCircle2, Trash2, Trophy } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { getSocket } from "../../../app/socketClient";
 import { usePresentationStore } from "../../../store/presentationStore";
@@ -256,26 +256,26 @@ export function QuizResultsDirectorControls({
           Вопросов: {stats.totalQuestions} · Раскрыто: {stats.revealedCount}
           {stats.pendingRevealIds.length > 0 ? ` · Ждут итогов: ${stats.pendingRevealIds.length}` : ""}
         </span>
+        {stats.totalQuestions > 0 && (
+          <button
+            className="dc-btn dc-icon dc-quiet"
+            title="Сбросить все вопросы этого квиза"
+            aria-label="Сбросить все вопросы этого квиза"
+            onClick={() => setConfirmReset(true)}
+          >
+            <Trash2 />
+          </button>
+        )}
       </div>
       <div>
         <button
-          className="dc-btn dc-primary"
+          className="dc-btn"
           disabled={stats.pendingRevealIds.length === 0}
           onClick={revealAll}
         >
           <CheckCircle2 />
           {stats.pendingRevealIds.length > 0 ? "Подвести итоги квиза" : "Итоги показаны"}
         </button>
-        {stats.totalQuestions > 0 && (
-          <button
-            className="dc-btn dc-icon"
-            title="Сбросить все вопросы этого квиза"
-            aria-label="Сбросить все вопросы этого квиза"
-            onClick={() => setConfirmReset(true)}
-          >
-            <RotateCcw />
-          </button>
-        )}
       </div>
 
       {confirmReset && (

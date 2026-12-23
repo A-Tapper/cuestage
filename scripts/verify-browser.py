@@ -70,7 +70,7 @@ def onboard(page):
     for _ in range(4):
         click(page, "Вперёд")
     click(page, "На 5 процентных пунктов")
-    page.locator(".cw-quiz [role=status]").get_by_text("Верно!").wait_for()
+    page.locator(".cw-quiz [role=status]").get_by_text("Верно.").wait_for()
     click(page, "Вперёд")
     assert page.get_by_role("button", name="Вперёд", exact=True).is_disabled()
     click(page, "На главную")
@@ -89,7 +89,10 @@ def capture(page, name):
     # Only test accounts and synthetic projects. Never capture the token or invitation dialogs.
     directory = os.getenv("CUESTAGE_QA_DIR")
     page.locator("body").wait_for()
-    assert page.locator("html").evaluate("(el) => el.scrollWidth <= innerWidth"), name
+    assert page.locator("html").evaluate("(el) => el.scrollWidth <= innerWidth"), (name, page.evaluate('''() =>
+        [innerWidth, document.documentElement.scrollWidth, ...Array.from(document.querySelectorAll('body *'))
+          .filter(e => e.getBoundingClientRect().right > innerWidth && !e.closest('.ws-design > div, .stage-surface-root'))
+          .slice(0, 10).map(e => [e.tagName, e.getAttribute('class'), e.getBoundingClientRect().right])]'''))
     if directory:
         target = Path(directory)
         target.mkdir(parents=True, exist_ok=True)
@@ -191,7 +194,7 @@ def check_starters(page, base):
 
 def check_agent(page, base):
     page.goto(base + "/", wait_until="networkidle")
-    first = page.get_by_role("link", name="Локальный агент")
+    first = page.locator(".ws-start").get_by_role("link", name="Подключить агента")
     first.wait_for()
     capture(page, "01-home")
     assert first.bounding_box()["y"] < page.viewport_size["height"]
@@ -343,7 +346,7 @@ def check_import(page, base):
         page.set_viewport_size({"width": 354, "height": 740})
         for filename in ["Summary.pptx", "Report.pdf"]:
             page.goto(base + "/", wait_until="networkidle")
-            start = page.get_by_role("link", name="Импорт в Studio")
+            start = page.get_by_role("link", name="PowerPoint и PDF")
             before = page.request.get(base + "/api/studio/decks").json()["decks"]
             start.click()
             picker = page.locator(".le-dialog input[type=file]").first
@@ -626,7 +629,7 @@ def check_activity_studio(browser, owner, base):
     page.locator(".dc-expanded .live-slide").wait_for()
     page.keyboard.press("Escape")
     click(page, "Настройки")
-    click(page, "Высокая контрастность")
+    page.get_by_role("switch", name="Высокая контрастность").click()
     click(page, "Горячие клавиши")
     page.get_by_label("Перейти к слайду", exact=True).select_option("J")
     click(page, "Понятно")
@@ -789,6 +792,10 @@ def check_slide_text(browser, owner, base):
     chapter.fill("Новая")
     chapter.press("Enter")
     chapter.press_sequentially("глава")
+    assert preview.locator(".ho-heading h2").text_content() == "Новая\nглава"
+    # A click beside the only text of a slide edits nothing and leaves the slide intact.
+    preview.locator(".ho-slide").click(position={"x": 8, "y": 8})
+    assert not preview.locator("[data-le-edit=on]").count()
     assert preview.locator(".ho-heading h2").text_content() == "Новая\nглава"
     outline.nth(1).click()
     first = preview.locator(".ho-item").first
@@ -1544,7 +1551,7 @@ def check_versions(browser, base, entry):
     dialog = page.get_by_role("dialog")
 
     def open_package():
-        click(page, "Ещё действия")
+        click(page, "Импорт")
         with page.expect_file_chooser() as picker:
             page.get_by_role("menuitem", name=re.compile("Обновить из")).click()
         picker.value.set_files(package)

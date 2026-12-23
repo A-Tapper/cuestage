@@ -336,7 +336,6 @@ export function ArchetypePickerModal({
             <button
               key={c}
               type="button"
-              className="min-h-9!"
               aria-pressed={!q && category === c}
               onClick={() => {
                 setQuery("");

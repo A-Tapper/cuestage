@@ -557,7 +557,7 @@ export function PptxImportModal({
           type="button"
           aria-pressed={aiDesign === p.id}
           onClick={() => setAiDesign(p.id)}
-          className="min-h-9 px-3 rounded-lg border border-white/10 bg-white/5 text-xs"
+          className="min-h-8 px-3 rounded-lg border border-white/10 bg-white/5 text-xs"
         >
           {p.name}
         </button>
@@ -756,7 +756,7 @@ export function PptxImportModal({
                     setFontUploadError(null);
                     setFontUploadSuccess(null);
                   }}
-                  className="px-4 py-2 rounded-xl text-xs font-semibold bg-white/8 text-slate-200 hover:bg-white/15"
+                  className="le-button"
                 >
                   Отмена
                 </button>
@@ -767,7 +767,7 @@ export function PptxImportModal({
                         type="button"
                         disabled={loading || uploadingFonts}
                         onClick={() => void handleFile(pendingFontCheck.file, { skipFontCheck: true })}
-                        className="px-4 py-2 rounded-xl text-xs font-semibold bg-white/8 text-slate-300 hover:bg-white/15 disabled:opacity-40"
+                        className="le-button"
                       >
                         Продолжить без этих шрифтов
                       </button>
@@ -775,7 +775,7 @@ export function PptxImportModal({
                         type="button"
                         disabled={uploadingFonts}
                         onClick={() => fontInputRef.current?.click()}
-                        className="px-4 py-2 rounded-xl text-xs font-bold aurora-accent-gradient text-slate-950 inline-flex items-center gap-1.5"
+                        className="le-button le-play"
                       >
                         <Upload className="w-3.5 h-3.5" />
                         <span>Выбрать файлы шрифтов</span>
@@ -786,7 +786,7 @@ export function PptxImportModal({
                       type="button"
                       disabled={loading || uploadingFonts}
                       onClick={() => void handleFile(pendingFontCheck.file, { skipFontCheck: true })}
-                      className="px-5 py-2 rounded-xl text-xs font-bold aurora-accent-gradient text-slate-950"
+                      className="le-button le-play"
                     >
                       Приступить к импорту
                     </button>
@@ -1005,7 +1005,7 @@ export function PptxImportModal({
                 <button
                   type="button"
                   onClick={() => setSelectedIds(Object.fromEntries(previewSlides.map((p) => [p.index, true])))}
-                  className="le-link min-h-9"
+                  className="le-link min-h-8"
                 >
                   Выбрать все
                 </button>
@@ -1055,7 +1055,7 @@ export function PptxImportModal({
                       Object.fromEntries(previewSlides.map((p) => [p.index, canUse(p, card.id) ? card.id : modeOf(p)]))
                     )
                   }
-                  className="min-h-9 px-3 rounded-lg border border-white/10 bg-white/5 text-xs"
+                  className="min-h-8 px-3 rounded-lg border border-white/10 bg-white/5 text-xs"
                 >
                   {card.title}
                 </button>
@@ -1073,7 +1073,7 @@ export function PptxImportModal({
                     <>
                       <button
                         type="button"
-                        className="le-link min-h-9"
+                        className="le-link min-h-8"
                         disabled={!canReflowAll}
                         onClick={() => void handleFile(sourceFile, { skipFontCheck: true, withAi: true })}
                       >

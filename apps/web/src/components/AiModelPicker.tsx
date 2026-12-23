@@ -155,7 +155,7 @@ export function AiConnection({ ai, authHeaders }: { ai: AiSource; authHeaders: R
         {team && !ai.useTeam && (
           <button
             type="button"
-            className="le-link min-h-9"
+            className="le-link min-h-8"
             onClick={() => {
               setExpanded(false);
               ai.setOwn(false);
@@ -166,7 +166,7 @@ export function AiConnection({ ai, authHeaders }: { ai: AiSource; authHeaders: R
         )}
         <button
           type="button"
-          className="le-link min-h-9"
+          className="le-link min-h-8"
           aria-expanded={showForm}
           onClick={() => {
             if (ai.useTeam) ai.setOwn(true);

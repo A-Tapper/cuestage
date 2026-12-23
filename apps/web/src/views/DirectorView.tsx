@@ -5,9 +5,9 @@ import { Link, Navigate, useParams, useSearchParams } from "react-router-dom";
 import { QRCodeSVG } from "qrcode.react";
 import { checkPresentation, getSlideMaxStep } from "@annual/shared";
 import {
-  BarChart3, ChevronLeft, ChevronRight, Clock as ClockIcon, Copy, ExternalLink, EyeOff, MessageCircle,
-  Monitor, MonitorOff, MousePointer2, Pause, Pencil, Play, QrCode, AudioLines,
-  Radio, RefreshCw, RotateCcw, Settings2, Square, StickyNote, Type, Users, X
+  AArrowUp, AudioLines, BarChart3, ChevronLeft, ChevronRight, Copy, ExternalLink, Image, MessageCircle,
+  Monitor, MonitorOff, MousePointer2, Pause, Pencil, Play, QrCode,
+  Radio, RefreshCw, RotateCcw, Settings2, Square, StickyNote, Users, X
 } from "lucide-react";
 import { getSocket } from "../app/socketClient";
 import { DirectorDialog } from "../interactive/DirectorDialog";
@@ -196,6 +196,7 @@ export function DirectorView() {
   const url = audienceLink(deck);
   const urlLocal = needsLocalViewer(url);
   const {interactive} = snapshot;
+  const alert = (!ready || failure || notice) && !modal;
   const waiting = interactive.qa.filter(q=>!q.hidden && !q.answered).length;
   const round = renderDirectorInteractiveControls(current,deck,interactive);
   // Changing slides does not close a running poll or quiz.
@@ -205,6 +206,7 @@ export function DirectorView() {
     if (interactiveType === "quiz-results") return false;
     return (interactiveType==="quiz" ? interactive.quizzes : interactive.polls)[interactiveId]?.phase === "open";
   });
+  const openElsewhere = openSlide >= 0 && openSlide !== index;
   const jump = (slideIndex:number)=>{
     const socket = getSocket();
     if (!ready || !socket?.connected) return;
@@ -230,7 +232,7 @@ export function DirectorView() {
       </div>
       <DirectorPreflight key={deckId} deck={deck} index={index} ready={ready}/>
       <button className="dc-btn dc-invite" aria-label={"Пригласить зрителей. В зале " + snapshot.audienceCount} onClick={()=>{setCopy(""); setModal("invite");}}>
-        <Users/>{snapshot.audienceCount}<span>{urlLocal?"Зрители":"Пригласить"}</span>{!urlLocal && <QrCode/>}
+        <Users/>{snapshot.audienceCount}<span>Пригласить</span>{!urlLocal && <QrCode/>}
       </button>
       <Link className="dc-btn dc-report" aria-label="Результаты" title="Результаты" to={resultsPath} target="_blank" rel="noreferrer"><BarChart3/><span>Результаты</span></Link>
       <StageLauncher deckId={deckId} mode="console"/>
@@ -239,21 +241,33 @@ export function DirectorView() {
         {live?<Square/>:<Radio/>}{busy?"Подождите…":live?"Остановить вещание":"Начать вещание"}
       </button>
     </header>
-    {(!ready || failure || notice) && !modal && <div className="dc-alert" role="alert">
-      {!ready ? "Нет связи. Переключение слайдов приостановлено." : failure || notice?.message}
-      {(!ready || failure) && <button className="dc-btn" onClick={()=>{setFailure(""); retry();}}>Подключиться снова</button>}
-    </div>}
-    {stopped && !live && <div role="status" className="dc-ended">
-      Вещание завершено <Link to={resultsPath}>Посмотреть результаты</Link>
-      <button className="dc-btn dc-icon" aria-label="Закрыть уведомление" onClick={()=>setStopped(false)}><X/></button>
-    </div>}
+    <div className="dc-toasts">
+      {alert && <div className="dc-alert" role="alert">
+        {!ready ? "Нет связи. Переключение слайдов приостановлено." : failure || notice?.message}
+        {(!ready || failure) && <button className="dc-btn" onClick={()=>{setFailure(""); retry();}}>Подключиться снова</button>}
+      </div>}
+      {/* One message at a time: two would cover «Назад». */}
+      {stopped && !live && !alert && <div role="status" className="dc-ended">
+        Вещание завершено <Link to={resultsPath}>Посмотреть результаты</Link>
+        <button className="dc-btn dc-icon dc-quiet" aria-label="Закрыть уведомление" title="Закрыть" onClick={()=>setStopped(false)}><X/></button>
+      </div>}
+    </div>
     <fieldset className="dc-work" disabled={!ready}>
       <section className="dc-main">
         <div className="dc-monitor">
           <div className="dc-row dc-caption">
-            <strong>{blackout ? "Экран на паузе" : intro?"На экране заставка":interactive.qaScreenOpen?"Вопросы из зала":live?"На экране":"Предпросмотр"}</strong>
+            <strong>{blackout ? "Чёрный экран" : intro?"Заставка":interactive.qaScreenOpen?"Вопросы из зала":live?"На экране":"Предпросмотр"}</strong>
+            {/* Occasional actions grow to the left; the tools at the right edge never move. */}
+            {intro ? <button className="dc-btn" aria-label="Настроить заставку" title="Настроить заставку" onClick={()=>setTab("settings")}><Settings2/>Настроить</button>
+              : interactive.featuredQaId && <button className="dc-btn" title="Убрать вопрос"
+                onClick={()=>getSocket()?.emit("qa:feature",{questionId:null})}><X/>Убрать вопрос</button>}
+            {slideHasVideo && <div className="dc-stage-tools" role="toolbar" aria-label="Видео на слайде">
+              <span aria-hidden="true">Видео</span>
+              {([["play","Пуск видео",Play],["pause","Пауза видео",Pause],["restart","Видео с начала",RotateCcw]] as const).map(([action,label,Icon])=>
+                <button key={action} className="dc-btn dc-icon" aria-label={label} title={label}
+                  onClick={()=>getSocket()?.emit("stage:videoCommand",{slideId:current.id,action})}><Icon/></button>)}
+            </div>}
             <div className="dc-stage-tools" role="toolbar" aria-label="Инструменты экрана">
-              {interactive.featuredQaId && <button className="dc-btn" onClick={()=>getSocket()?.emit("qa:feature",{questionId:null})}><X/>Убрать вопрос</button>}
               <button
                 className="dc-btn"
                 aria-pressed={laserMode}
@@ -267,9 +281,10 @@ export function DirectorView() {
               >
                 <MousePointer2/>Указка
               </button>
-              {!urlLocal && !intro && (
+              {!urlLocal && (
                 <button
                   className="dc-btn"
+                  disabled={intro}
                   aria-pressed={qrOverlayOpen}
                   title={`Показать QR-код поверх слайда (${keys.qr})`}
                   onClick={() => getSocket()?.emit("stage:setQrOverlay", { open: !qrOverlayOpen })}
@@ -280,14 +295,12 @@ export function DirectorView() {
               <button
                 className="dc-btn"
                 aria-pressed={blackout}
-                title={`Чёрный экран / пауза (${keys.pause})`}
+                title={`Чёрный экран (${keys.pause})`}
                 onClick={() => getSocket()?.emit("stage:setBlackout", { enabled: !blackout })}
               >
-                <MonitorOff/>{blackout ? "Вернуть" : "Пауза"}
+                <MonitorOff/>Чёрный экран
               </button>
-              {intro
-                ? <button className="dc-btn" onClick={()=>setTab("settings")}><Settings2/>Настроить заставку</button>
-                : <button className="dc-btn" onClick={toggleIntro}><EyeOff/>Заставка</button>}
+              <button className="dc-btn" aria-pressed={intro} title="Заставка" onClick={toggleIntro}><Image/>Заставка</button>
             </div>
           </div>
           <div
@@ -311,24 +324,11 @@ export function DirectorView() {
           >
             <ShowScreen deck={deck} snapshot={snapshot} safe={safe}/>
           </div>
-          {slideHasVideo && (
-            <div className="dc-row" style={{ paddingTop: 6, gap: 6, justifyContent: "center" }}>
-              <button className="dc-btn" onClick={() => getSocket()?.emit("stage:videoCommand", { slideId: current.id, action: "play" })}>
-                <Play size={15}/>Пуск видео
-              </button>
-              <button className="dc-btn" onClick={() => getSocket()?.emit("stage:videoCommand", { slideId: current.id, action: "pause" })}>
-                <Pause size={15}/>Пауза видео
-              </button>
-              <button className="dc-btn" onClick={() => getSocket()?.emit("stage:videoCommand", { slideId: current.id, action: "restart" })}>
-                <RotateCcw size={15}/>С начала
-              </button>
-            </div>
-          )}
           <div className="dc-controls">
             <button className="dc-btn" disabled={first} onClick={()=>getSocket()?.emit("step:prev")}><ChevronLeft/>Назад</button>
-            <div aria-live="polite"><button className="dc-number" title={"Перейти к слайду ("+keys.jump+")"} onClick={()=>setModal("jump")}><strong>Слайд {index+1} из {deck.slides.length}</strong></button>
-              {max>0 && <span>Шаг {step+1} из {max+1}</span>}
-            </div>
+            <div aria-live="polite"><button className="dc-btn dc-quiet dc-number" title={"Перейти к слайду ("+keys.jump+")"} onClick={()=>setModal("jump")}>
+              <strong>Слайд {index+1} из {deck.slides.length}</strong>{max>0 && <span>Шаг {step+1} из {max+1}</span>}
+            </button></div>
             <button className="dc-btn dc-primary" disabled={!intro && last} onClick={()=>intro ? toggleIntro() : getSocket()?.emit("step:next")}>
               {intro?"Показать":questionsOpen?"К слайду":step<max?"Далее":last?"Конец":"Вперёд"}<ChevronRight/>
             </button>
@@ -337,11 +337,6 @@ export function DirectorView() {
         <Filmstrip deck={deck} snapshot={snapshot} jump={jump}/>
       </section>
       <aside className="dc-aside">
-        {openSlide >= 0 && openSlide !== index && <section className="dc-round">
-          <div><strong>Идёт голосование</strong><span>Слайд {openSlide+1}</span></div>
-          <div><button className="dc-btn" onClick={()=>jump(openSlide)}>Вернуться к голосованию</button></div>
-        </section>}
-        {round}
         <nav aria-label="Панель ведущего">
           <button aria-pressed={tab==="notes"} onClick={()=>setTab("notes")}><StickyNote/>Заметки</button>
           <button aria-pressed={tab==="qa"} onClick={()=>setTab("qa")}><MessageCircle/>Вопросы{waiting>0 && <b>{waiting}</b>}</button>
@@ -350,33 +345,19 @@ export function DirectorView() {
         </nav>
         <section key={current.id} className="dc-pane dc-notes" hidden={tab!=="notes"}>
           <div className="dc-row">
-            <span>{product?.name || "Текущий слайд"}</span>
-            <div style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-              <span
-                title="Таймер слота продукта"
-                style={{
-                  fontVariantNumeric: "tabular-nums",
-                  fontWeight: 700,
-                  fontSize: 12,
-                  color: slotRemaining < 0 ? "#dc2626" : slotRemaining < 60 ? "#d97706" : undefined,
-                  padding: "2px 6px",
-                  borderRadius: 6,
-                  background: "rgba(91,54,223,0.08)"
-                }}
-              >
-                <ClockIcon size={12} style={{ display: "inline", marginRight: 3 }} />
-                {slotRemaining < 0 ? "−" : ""}
-                {String(Math.floor(Math.abs(slotRemaining) / 60)).padStart(2, "0")}:
-                {String(Math.abs(slotRemaining) % 60).padStart(2, "0")}
-              </span>
-              <button className="dc-btn dc-icon" title={slotRunning ? "Пауза таймера" : "Запустить таймер"} onClick={() => setSlotRunning(v => !v)}>
-                {slotRunning ? <Pause size={13}/> : <Play size={13}/>}
-              </button>
-              <button className="dc-btn dc-icon" title="Сбросить таймер" onClick={() => { setSlotRunning(false); setSlotRemaining(productDuration); }}>
-                <RotateCcw size={13}/>
-              </button>
-              <button className="dc-btn dc-icon" title="Увеличить заметки" aria-pressed={large} onClick={()=>setLarge(!large)}><Type/></button>
-            </div>
+            <span>{product?.name}</span>
+            <span className="dc-timer" data-low={slotRemaining < 60} data-late={slotRemaining < 0}>
+              Таймер <b>{slotRemaining < 0 ? "−" : ""}
+              {String(Math.floor(Math.abs(slotRemaining) / 60)).padStart(2, "0")}:
+              {String(Math.abs(slotRemaining) % 60).padStart(2, "0")}</b>
+            </span>
+            <button className="dc-btn dc-icon dc-quiet" title={slotRunning ? "Пауза таймера" : "Запустить таймер"} onClick={() => setSlotRunning(v => !v)}>
+              {slotRunning ? <Pause/> : <Play/>}
+            </button>
+            <button className="dc-btn dc-icon dc-quiet" title="Сбросить таймер" onClick={() => { setSlotRunning(false); setSlotRemaining(productDuration); }}>
+              <RotateCcw/>
+            </button>
+            <button className="dc-btn dc-icon dc-quiet dc-text-size" title="Увеличить заметки" aria-pressed={large} onClick={()=>setLarge(!large)}><AArrowUp/></button>
           </div>
           <div key={current.id}>
             <h2>{slideTitle(current,deck)}</h2>
@@ -406,7 +387,7 @@ export function DirectorView() {
                 </div>
                 <div className="dc-next-meta">
                   <h3>{slideTitle(next,deck)}</h3>
-                  {next.layout !== "sandbox" && <button className="dc-enlarge" onClick={()=>setModal("next")}>Увеличить превью</button>}
+                  {next.layout !== "sandbox" && <button className="dc-btn dc-quiet dc-enlarge" onClick={()=>setModal("next")}>Увеличить превью</button>}
                   {next.speakerNotes?.trim() && <p data-large={large}>{next.speakerNotes}</p>}
                 </div>
               </div>
@@ -421,19 +402,25 @@ export function DirectorView() {
             </> : <p>Начните вещание, чтобы открыть зал в отдельной вкладке и проверить голосование.</p>}
           </div>}
           <button type="button" className="dc-tips dc-tips-btn" onClick={() => setModal("shortcuts")}>
-            Клавиши <kbd>?</kbd> · Указка <kbd>{keys.laser}</kbd> · QR <kbd>{keys.qr}</kbd> · Пауза <kbd>{keys.pause}</kbd>
+            Клавиши <kbd>?</kbd> · Указка <kbd>{keys.laser}</kbd> · QR <kbd>{keys.qr}</kbd> · Чёрный экран <kbd>{keys.pause}</kbd>
           </button>
         </section>
         <section className="dc-pane" hidden={tab!=="qa"}><QaDirectorControls questions={interactive.qa}
           screen={!!interactive.qaScreenOpen} ticker={interactive.qaTickerEnabled !== false} products={deck.products}/></section>
-        <Soundboard key={deckId} active={tab==="sounds"} connected={ready} live={live}/>
+        <Soundboard key={deckId} active={tab==="sounds"} connected={ready} live={live} stagePath={`/stage/${encodeURIComponent(deckId)}`}/>
         <section className="dc-pane" hidden={tab!=="settings"}>
-          <div className="dc-prefs">{toggle}<button className="dc-btn" onClick={()=>setModal("shortcuts")}>Горячие клавиши</button></div>
+          <div className="dc-prefs"><button className="dc-btn" onClick={()=>setModal("shortcuts")}>Горячие клавиши</button>{toggle}</div>
           <DirectorSettings deck={deck} snapshot={snapshot} headers={headers} safe={safe} toggleSafe={()=>setSafe(!safe)}/>
         </section>
+        {(openElsewhere || round) && <div className="dc-rounds">
+          {openElsewhere && <section className="dc-round" aria-label="Идёт голосование">
+            <div><strong>Слайд {openSlide+1}</strong><button className="dc-btn" onClick={()=>jump(openSlide)}>Вернуться к голосованию</button></div>
+          </section>}
+          {round}
+        </div>}
       </aside>
     </fieldset>
-    {modal==="invite" && <DirectorDialog title="Ссылка для зрителей" close={()=>setModal(null)}>
+    {modal==="invite" && <DirectorDialog title="Пригласить зрителей" close={()=>setModal(null)}>
       <p>{urlLocal ? "Проверьте, как выглядит эфир со стороны участника." : live ? "Покажите QR-код или отправьте ссылку в чат встречи." : "Можно разослать приглашения сейчас. Зал откроется, когда вы начнёте вещание."}</p>
       {!urlLocal && <QRCodeSVG value={url} size={200} level="M" fgColor="#211d31" title="Войти в зал"/>}
       {urlLocal && live && <a className="dc-btn dc-primary" href={url} target="_blank" rel="noreferrer">Открыть как зритель<ExternalLink/></a>}
