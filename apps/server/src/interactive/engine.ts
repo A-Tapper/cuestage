@@ -1,5 +1,6 @@
 import type { InteractiveSnapshot, PresentationConfig, Slide } from "@annual/shared";
 import type { AppDatabase } from "../db/database.js";
+import { deleteParticipation } from "./participation.js";
 import { PollPlugin } from "./plugins/poll.plugin.js";
 import { QaPlugin } from "./plugins/qa.plugin.js";
 import { QuizPlugin } from "./plugins/quiz.plugin.js";
@@ -36,7 +37,7 @@ export class InteractiveEngine {
   constructor(
     private readonly db: AppDatabase,
     config: PresentationConfig,
-    scopeKey = ""
+    private readonly scopeKey = ""
   ) {
     this.orderedQuizIds = InteractiveEngine.extractOrderedQuizIds(config);
     this.poll = new PollPlugin(db, config.polls, scopeKey);
@@ -48,6 +49,27 @@ export class InteractiveEngine {
     this.qa.hydrate();
     this.quiz.hydrate();
     this.reactions.hydrate();
+  }
+
+  /** Clear all participation, including rounds no longer present in the deck. */
+  resetParticipation(): void {
+    const db = this.db.db;
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      deleteParticipation(this.db, this.scopeKey);
+      db.exec("COMMIT");
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
+
+    // Only change live state after every write succeeds. Keep the director's settings.
+    this.poll.resetPhases();
+    this.quiz.resetRounds();
+    this.reactions.resetActivity();
+    this.qa.screenOpen = false;
+    this.activePollId = null;
+    this.activeQuizId = null;
   }
 
   syncConfig(config: PresentationConfig): void {

@@ -40,6 +40,11 @@ export class PollPlugin implements ServerInteractivePlugin<PollExportItem[]> {
     }
   }
 
+  resetPhases(): void {
+    this.phases = {};
+    this.syncConfigs(this.configs);
+  }
+
   hydrate(): void {
     const saved = this.db.getKv<Record<string, InteractivePhase>>(this.kvKey(), {});
     for (const pollId of Object.keys(this.configs)) {

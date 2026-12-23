@@ -51,6 +51,7 @@ jobs:
       - name: Check live room isolation, cleanup and collaborative imports
         run: |
           node scripts/verify-room-data.mjs
+          node scripts/verify-reset.mjs
           node scripts/verify-multibroadcast.mjs
           node scripts/verify-ready.mjs
           node scripts/verify-music.mjs
@@ -77,6 +78,7 @@ jobs:
           python scripts/verify-editor-local.py
           python scripts/verify-video.py
           python scripts/verify-caret.py
+          python scripts/verify-reset-ui.py
           python scripts/verify-curtain.py
           python scripts/verify-curtain-music.py
           python scripts/verify-preflight.py

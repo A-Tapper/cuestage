@@ -179,7 +179,7 @@ export async function startPresentationServer(options: ServerOptions = {}) {
   });
 
   const {
-    dispose: disposeGateway, broadcastDeckAndSnapshot, disconnectUser, disconnectSession, disconnectViewers, revokeDeckSockets
+    dispose: disposeGateway, broadcastDeckAndSnapshot, broadcastParticipationReset, disconnectUser, disconnectSession, disconnectViewers, revokeDeckSockets
   } = attachSocketGateway(io, deckStore, directorPin, broadcastManager, teamAccess);
   registerTeamAccess(app, teamAccess, disconnectUser, disconnectSession, (deckId, asset) => {
     const room = broadcastManager.getRoomIfLoaded(deckId);
@@ -1963,16 +1963,32 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     };
   });
 
+  const canManageBroadcast = (req: FastifyRequest, deckId: string, destructive = false) => {
+    if (teamMode) return teamCanAccessDeck(req, deckId);
+    const pin = typeof req.headers["x-director-pin"] === "string" ? req.headers["x-director-pin"] : undefined;
+    const directorKey = typeof req.headers["x-director-key"] === "string" ? req.headers["x-director-key"] : undefined;
+    // Classic public access alone must not grant a destructive reset.
+    const login = getStudioLogin(req);
+    if (destructive && login && deckStore.hasNamedOwner(deckId, login)) return true;
+    return broadcastManager.isValidDirectorAuth(deckId, { pin, directorKey, login: destructive ? undefined : login }, directorPin);
+  };
+
+  app.post<{ Params: { deckId: string }; Body: { confirm?: string } }>("/api/decks/:deckId/reset-participation", async (req, reply) => {
+    const { deckId } = req.params;
+    if (!canManageBroadcast(req, deckId, true)) return reply.code(403).send({ error: "Нужны права владельца или режиссёра" });
+    if (req.body?.confirm !== deckId) return reply.code(400).send({ error: "Подтвердите сброс данных этой презентации" });
+    const room = broadcastManager.getOrCreateRoom(deckId);
+    if (!room) return reply.code(404).send({ error: "Презентация не найдена" });
+    room.interactive.resetParticipation();
+    broadcastParticipationReset(deckId);
+    return { ok: true };
+  });
+
   // Per-deck broadcast curtain update
   app.put<{ Params: { deckId: string } }>("/api/decks/:deckId/curtain", async (req, reply) => {
     const { deckId } = req.params;
-    const pin = typeof req.headers["x-director-pin"] === "string" ? req.headers["x-director-pin"] : undefined;
-    const directorKey = typeof req.headers["x-director-key"] === "string" ? req.headers["x-director-key"] : undefined;
     const login = getStudioLogin(req) || undefined;
-
-    if (!(teamMode
-      ? teamCanAccessDeck(req, deckId)
-      : broadcastManager.isValidDirectorAuth(deckId, { pin, directorKey, login }, directorPin))) {
+    if (!canManageBroadcast(req, deckId)) {
       return reply.code(401).send({ error: "Нет доступа к управлению эфиром" });
     }
 
