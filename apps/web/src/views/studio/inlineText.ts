@@ -1,11 +1,13 @@
-import { useEffect, useRef, useState, type MouseEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
 import type { Slide } from "@annual/shared";
 import { getOriginalSlots } from "../../handoff/originals";
+import { mapSelection, mergeText } from "../studioMerge";
 
 // Prefer explicit bindings. Unmarked layouts can only edit unambiguous text.
 type Path = (string | number)[];
 export type TextSource = { root: unknown; set: (path: Path, value: string) => void };
-type Hit = { el: HTMLElement; value: string; plain: boolean; save: (value: string) => void };
+// `source` indexes the list of sources, `fallback` is the value a layout draws for an unset field.
+type Hit = { el: HTMLElement; value: string; plain: boolean; source: number; path: Path; fallback?: string; max?: number };
 
 const norm = (text: string | null) => (text ?? "").replace(/\s+/g, "");
 // Quotes a layout draws around a value are not part of the value.
@@ -20,6 +22,11 @@ function leaves(node: unknown, path: Path = [], out: { path: Path; value: string
     }
   }
   return out;
+}
+
+function getIn(root: unknown, path: Path) {
+  const value = path.reduce<unknown>((node, key) => (node as Record<string | number, unknown> | undefined)?.[key], root);
+  return typeof value === "string" ? value : undefined;
 }
 
 export function setIn<T>(root: T, path: Path, value: string): T {
@@ -37,8 +44,11 @@ export function findText(target: Element, stage: Element, slide: Slide, sources:
     const key = field.dataset.field!;
     const slot = getOriginalSlots(slide.designLayout ?? "").find(s => s.key === key);
     if (slot?.type !== "text" || !(field instanceof HTMLElement) || !sources[0]) return null;
-    return { el: field, value: field.textContent ?? "", plain: field.childElementCount > 0, save: value =>
-      sources[0].set(key === "title" ? ["headline"] : ["templateValues", key], slot.max ? value.slice(0, slot.max) : value) };
+    // The page may repeat the stored text (a ribbon) or draw it in pieces.
+    const path = key === "title" ? ["headline"] : ["templateValues", key];
+    const value = getIn(sources[0].root, path) ?? slot.value;
+    return { el: field, value, plain: field.childElementCount > 0 || field.textContent !== value,
+      source: 0, path, fallback: slot.value, max: slot.max };
   }
   if (slide.layout === "kpi") {
     const el = target.closest<HTMLElement>("[data-kpi]");
@@ -47,9 +57,9 @@ export function findText(target: Element, stage: Element, slide: Slide, sources:
     const leaf = leaves(slide.data).find(({ path }) => path.join(".") === el.dataset.kpi);
     if (!leaf) return null;
     return { el, value: leaf.value, plain: el.childElementCount > 0 || el.textContent !== leaf.value,
-      save: value => sources[0].set(leaf.path, value) };
+      source: 0, path: leaf.path };
   }
-  const all = sources.flatMap(source => leaves(source.root).map(leaf => ({ ...leaf, source, key: norm(leaf.value) })));
+  const all = sources.flatMap((source, index) => leaves(source.root).map(leaf => ({ ...leaf, source: index, key: norm(leaf.value) })));
   let hit: Hit | null = null;
   for (let el: Element | null = target; el && el !== stage; el = el.parentElement) {
     const text = norm(el.textContent);
@@ -60,7 +70,7 @@ export function findText(target: Element, stage: Element, slide: Slide, sources:
     if (matched.length > 1 || (hit && hit.value !== matched[0].value)) return null;
     const leaf = matched[0];
     hit ??= { el, value: leaf.value, plain: el.childElementCount > 0 || leaf.key !== text,
-      save: value => leaf.source.set(leaf.path, value) };
+      source: leaf.source, path: leaf.path };
   }
   if (!hit) return null;
   // A click beside the text lands on a box that merely wraps it (a slide whose only text
@@ -84,6 +94,21 @@ export function findText(target: Element, stage: Element, slide: Slide, sources:
   return { ...hit, el, plain: !media && (el.childElementCount > 0 || drawn) };
 }
 
+// Replace the text being edited and keep the caret on its letter.
+function show(el: HTMLElement, text: string) {
+  const selection = getSelection();
+  const before = el.textContent ?? "";
+  let caret = text.length;
+  if (selection?.focusNode && el.contains(selection.focusNode)) {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    range.setEnd(selection.focusNode, selection.focusOffset);
+    caret = mapSelection(before, text, range.toString().length);
+  }
+  el.textContent = text;
+  selection?.collapse(el.firstChild ?? el, el.firstChild ? caret : 0);
+}
+
 export function useInlineText<V extends { slide?: Slide }>(view: V, sources: TextSource[]) {
   const { slide } = view;
   // While a text is edited the browser owns that part of the page: the slide is
@@ -91,6 +116,8 @@ export function useInlineText<V extends { slide?: Slide }>(view: V, sources: Tex
   const [frozen, setFrozen] = useState<V | null>(null);
   const [round, setRound] = useState(0);
   const hover = useRef<HTMLElement | null>(null);
+  // `text` is what the draft holds for this edit, `start` is what Escape returns to.
+  const editing = useRef<{ hit: Hit; slideId: string; text: string; start: string; finish: (save: boolean) => void } | null>(null);
   const enabled = Boolean(slide) && slide!.layout !== "canvas" && slide!.layout !== "sandbox";
 
   const mark = (el: HTMLElement | null) => {
@@ -111,18 +138,31 @@ export function useInlineText<V extends { slide?: Slide }>(view: V, sources: Tex
     const range = document.caretRangeFromPoint?.(x, y);
     if (range && el.contains(range.startContainer)) { getSelection()?.removeAllRanges(); getSelection()?.addRange(range); }
     const lines = /pre/.test(getComputedStyle(el).whiteSpace);
-    let done = false;
-    const finish = (save: boolean) => {
-      if (done) return;
-      done = true;
-      for (const br of el.querySelectorAll("br")) br.replaceWith("\n");
+    const edit = { hit, slideId: slide!.id, text: hit.value, start: hit.value, finish };
+    editing.current = edit;
+    // Every letter goes to the draft, so saving, undo and the exit warning see it like any other field.
+    function save(value: string) {
+      if (value === edit.text) return;
+      edit.text = value;
+      sources[hit!.source].set(hit!.path, value);
+    }
+    function input() {
+      const copy = el.cloneNode(true) as HTMLElement;
+      for (const br of copy.querySelectorAll("br")) br.replaceWith("\n");
       // textContent, not innerText: an uppercase badge keeps the letters as typed.
-      let value = (el.textContent ?? "").replace(/\n+$/, "");
-      if (!hit.value.includes("\u00a0")) value = value.replace(/\u00a0/g, " ");
-      if (save && value !== hit.value) hit.save(value);
+      let value = (copy.textContent ?? "").replace(/\n+$/, "");
+      if (!edit.start.includes("\u00a0")) value = value.replace(/\u00a0/g, " ");
+      if (hit!.max && value.length > hit!.max) show(el, value = value.slice(0, hit!.max));
+      save(value);
+    }
+    function finish(keep: boolean) {
+      if (editing.current !== edit) return;
+      if (!keep) save(edit.start);
+      editing.current = null;
       setFrozen(null);
       setRound(n => n + 1);
-    };
+    }
+    el.addEventListener("input", input);
     el.addEventListener("blur", () => finish(true));
     el.addEventListener("keydown", event => {
       if (event.key === "Escape") finish(false);
@@ -137,6 +177,19 @@ export function useInlineText<V extends { slide?: Slide }>(view: V, sources: Tex
     setFrozen(view);
     return true;
   };
+
+  // A colleague's change reaches the text under the caret, or ends the edit when the text is gone.
+  useLayoutEffect(() => {
+    const edit = editing.current;
+    if (!edit) return;
+    const { source, path, fallback, el } = edit.hit;
+    const stored = slide?.id === edit.slideId ? getIn(sources[source]?.root, path) ?? fallback : undefined;
+    if (stored === edit.text) return;
+    if (stored === undefined) return edit.finish(true);
+    edit.start = mergeText(edit.text, edit.start, stored) ?? stored;
+    edit.text = stored;
+    show(el, stored);
+  });
 
   // A click on another text ends the current edit; the next one starts on the redrawn slide.
   const next = useRef<{ stage: HTMLElement; x: number; y: number } | null>(null);

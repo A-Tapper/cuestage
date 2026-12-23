@@ -40,7 +40,7 @@ export function mapSelection(before: string, after: string, offset: number) {
   return offset >= end ? offset + after.length - before.length : start + Math.min(offset - start, text.length);
 }
 
-function mergeText(base: string, local: string, remote: string) {
+export function mergeText(base: string, local: string, remote: string) {
   const left = change(base, remote), right = change(base, local);
   // Concurrent insertions at the same offset follow server order.
   if (left.end <= right.start) return remote.slice(0, left.start + left.text.length) +

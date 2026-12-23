@@ -35,7 +35,7 @@ import {
   type ThemeId
 } from "@annual/shared";
 import { AlertTriangle, Copy, Maximize2, Plus, Trash2 } from "lucide-react";
-import { ImageUploader } from "./ImageUploader";
+import { ImageUploader, uploadMediaMultipart } from "./ImageUploader";
 import "./editor-panel.css";
 
 // Shared archetype names that need a plainer title in this panel.
@@ -203,22 +203,6 @@ export function SlideEditorPanel({
   const hasSpeakerNotes = Boolean(slide.speakerNotes.trim());
   const warnings = getSlideGuardrailWarnings(slide);
   const original = activeOriginal(slide);
-  const uploadOriginalSlotImage = async (file: File): Promise<string> => {
-    const formData = new FormData();
-    formData.append("file", file, file.name);
-    const headers: Record<string, string> = {};
-    for (const [k, v] of Object.entries(authHeaders)) {
-      if (k.toLowerCase() !== "content-type") headers[k] = v;
-    }
-    const res = await fetch("/api/uploads", {
-      method: "POST",
-      headers,
-      body: formData
-    });
-    const json = (await res.json()) as { url?: string; error?: string };
-    if (!res.ok || !json.url) throw new Error(json.error || "Ошибка загрузки файла");
-    return json.url;
-  };
 
   return (
     <div className="cs-properties aurora-card p-5 space-y-4">
@@ -1258,7 +1242,7 @@ export function SlideEditorPanel({
           {slide.layout === "hero" && original && (
             <OriginalFields key={slide.id + ":" + original.id} item={original}
               title={slide.data.headline} values={slide.data.templateValues}
-              uploadImage={uploadOriginalSlotImage}
+              uploadImage={async file => (await uploadMediaMultipart(file, authHeaders, () => {})).url!}
               change={(key, value) => onChangeSlide(s => {
                 if (s.layout !== "hero" || s.designLayout !== original.id || s.id !== slide.id) return s;
                 const data = { ...s.data };
