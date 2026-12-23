@@ -781,6 +781,10 @@ def check_slide_text(browser, owner, base):
     chapter.press("Enter")
     chapter.press_sequentially("глава")
     assert preview.locator(".ho-heading h2").text_content() == "Новая\nглава"
+    # A click beside the only text of a slide edits nothing and leaves the slide intact.
+    preview.locator(".ho-slide").click(position={"x": 8, "y": 8})
+    assert not preview.locator("[data-le-edit=on]").count()
+    assert preview.locator(".ho-heading h2").text_content() == "Новая\nглава"
     outline.nth(1).click()
     first = preview.locator(".ho-item").first
     heading = first.locator("h3")
