@@ -1298,7 +1298,7 @@ button.le-outline-empty {min-height:var(--ui-h-sm); color:#5435c6}
 .le-preview-steps, .le-editor-tabs {padding:3px; border-radius:var(--ui-r); border:1px solid var(--ui-line); background:#f4f2fb}
 .le-preview-bar .le-preview-steps button, .le-editor-tabs button {min-width:0; min-height:var(--ui-h-sm); border-radius:var(--ui-r-sm); font-size:13px; font-weight:600}
 /* "Saved" is a state, not an offer: it loses the button look until there is something to save. */
-.le-studio-actions > .le-save-btn:not(.reflect-btn-primary) {border-color:transparent; background:none; color:var(--ui-muted); padding-inline:4px}
+.le-studio-actions > .le-save-btn:not(.reflect-btn-primary) {border-color:transparent; background:none; color:var(--ui-muted)}
 .le-studio-name > .studio-presence {margin-left:auto}
 
 /* The settings under the slide list are one card of equal rows. A row opens in place
