@@ -59,15 +59,42 @@ export function getTeamAiDefault(teamMode: boolean): Required<AiCredentials> | u
   return teamMode && baseUrl && apiKey && model ? { provider: "llm-router", apiKey, baseUrl, model } : undefined;
 }
 
+/** Outside this module the team key is this prefix plus the member's login, so every upstream call has an owner. */
+const TEAM_KEY_PREFIX = `team:${crypto.randomUUID()}:`;
+const HOUR_MS = 3_600_000;
+// shortcut: per-process counter, resets on restart; move to SQLite if the server ever runs more than one process
+const teamCalls = new Map<string, number[]>();
+
+/** The real key for one upstream call. A call with the team key counts against its member's hourly limit. */
+function upstreamKey(apiKey: string): string {
+  const key = (apiKey || "").trim();
+  if (!key.startsWith(TEAM_KEY_PREFIX)) return key;
+  const login = key.slice(TEAM_KEY_PREFIX.length);
+  const configured = Number(process.env.AI_TEAM_HOURLY_LIMIT);
+  const limit = configured >= 1 ? Math.floor(configured) : 120;
+  const now = Date.now();
+  const calls = (teamCalls.get(login) ?? []).filter((at) => at > now - HOUR_MS);
+  if (calls.length >= limit) {
+    const minutes = Math.ceil((calls[calls.length - limit] + HOUR_MS - now) / 60_000);
+    throw new AiRequestError(
+      429,
+      `Вы исчерпали лимит ИИ команды (запросов в час: ${limit}). Повторите через ${minutes} мин. или подключите свой ключ.`
+    );
+  }
+  teamCalls.set(login, [...calls, now]);
+  return (process.env.AI_DEFAULT_API_KEY || "").trim();
+}
+
 /** Team values replace the request ones as a whole, so the team key is never sent to an address the client chose. */
 export function resolveAiCredentials(
   own: AiCredentials,
   teamMode: boolean,
+  login: string,
   useTeamDefault = !own.apiKey?.trim() && !own.baseUrl?.trim() && !own.model?.trim()
 ): AiCredentials {
   if (!useTeamDefault) return own;
   const team = getTeamAiDefault(teamMode);
-  if (team) return team;
+  if (team) return { ...team, apiKey: TEAM_KEY_PREFIX + login };
   throw new AiRequestError(
     400,
     teamMode
@@ -287,7 +314,7 @@ export async function listAvailableModels(opts: {
   apiKey: string;
   baseUrl?: string;
 }): Promise<{ baseUrl: string; models: AiModelInfo[] }> {
-  const key = (opts.apiKey || "").trim();
+  const key = upstreamKey(opts.apiKey);
   if (key.length < 6) {
     throw new AiRequestError(400, "Вставьте API-ключ (минимум 6 символов)");
   }
@@ -434,7 +461,7 @@ export async function requestAiJson(opts: {
   images?: AiVisionImage[];
   timeoutMs?: number;
 }): Promise<string> {
-  const key = (opts.apiKey || "").trim();
+  const key = upstreamKey(opts.apiKey);
   if (key.length < 6) {
     throw new AiRequestError(400, "Вставьте API-ключ (минимум 6 символов)");
   }
@@ -1253,19 +1280,32 @@ function sanitizeNativeSlide(
   return { id, productId, layout: "hero", speakerNotes, data: heroData };
 }
 
-/** HTML, embeds and script flags always come from the current element, matched by id. */
-function mergeCanvasElements(prev: unknown[], next: unknown[]): Record<string, unknown>[] {
-  const originals = new Map(prev.filter(isRecord).map((el) => [el.id, el]));
-  return next.filter(isRecord).flatMap((el) => {
-    const orig = originals.get(el.id);
-    if (isActiveMode(el.type) && orig?.type !== el.type) return [];
-    const merged = { ...el };
-    for (const key of ACTIVE_CONTENT_KEYS) {
-      if (orig && key in orig) merged[key] = orig[key];
-      else delete merged[key];
-    }
-    return [merged];
-  });
+/** A model may only rewrite these fields of layouts that have no strict sanitizer. */
+const REWRITABLE_FIELDS: Partial<Record<Slide["layout"], string[]>> = {
+  canvas: ["headline"],
+  sandbox: ["headline", "caption"],
+  interactive: ["headline", "subtitle", "question", "options"]
+};
+
+/** New strings in place of existing ones; lists keep their length, everything else stays as it was. */
+function takeTexts(before: unknown, after: unknown): unknown {
+  if (Array.isArray(before)) {
+    return Array.isArray(after) && after.length === before.length
+      ? before.map((item, i) => takeTexts(item, after[i]))
+      : before;
+  }
+  return typeof before === "string" &&
+    typeof after === "string" &&
+    after.trim() &&
+    after.length <= Math.max(4000, before.length)
+    ? after
+    : before;
+}
+
+function rewriteFields(prev: Record<string, unknown>, next: Record<string, unknown>, fields: string[]) {
+  const out = { ...prev };
+  for (const k of fields) if (k in prev) out[k] = takeTexts(prev[k], next[k]);
+  return out;
 }
 
 /**
@@ -1312,21 +1352,24 @@ function keepCurrentFields(
 
 function mergeImprovedSlideData(currentSlide: Slide, nextData: Record<string, unknown>): Slide["data"] {
   const prev = currentSlide.data as unknown as Record<string, unknown>;
+  const rewritable = REWRITABLE_FIELDS[currentSlide.layout];
+  if (rewritable) {
+    const out = rewriteFields(prev, nextData, rewritable);
+    if (currentSlide.layout === "canvas" && Array.isArray(prev.elements) && Array.isArray(nextData.elements)) {
+      const byId = new Map(nextData.elements.filter(isRecord).map((el) => [el.id, el]));
+      out.elements = prev.elements.map((el) => {
+        const next = isRecord(el) ? byId.get(el.id) : undefined;
+        return next ? rewriteFields(el, next, ["content", "rows"]) : el;
+      });
+    }
+    return out as unknown as Slide["data"];
+  }
   const merged: Record<string, unknown> = { ...prev };
 
   for (const [k, v] of Object.entries(nextData)) {
     if (v === undefined || v === null) continue;
     if (ACTIVE_CONTENT_KEYS.includes(k) || k === "mode" || k === "backgroundMode") continue;
-    // Preserve media URLs from original slide if AI omitted or emptied them
-    if ((k === "imageUrl" || k === "backgroundImageUrl" || k === "avatarUrl" || k === "mediaUrl") && !v) {
-      continue;
-    }
     const before = prev[k];
-    if (k === "elements") {
-      const elements = Array.isArray(before) && Array.isArray(v) ? mergeCanvasElements(before, v) : [];
-      if (elements.length > 0) merged[k] = elements;
-      continue;
-    }
     if (before !== undefined && before !== null) {
       if (typeof before !== typeof v || Array.isArray(before) !== Array.isArray(v)) continue;
     }
@@ -1348,30 +1391,6 @@ function mergeImprovedSlideData(currentSlide: Slide, nextData: Record<string, un
         tag: typeof updatedItem?.tag === "string" ? updatedItem.tag : origItem.tag
       };
     });
-  }
-
-  // Ensure existing bento card images & fits are preserved when AI improves card copy
-  if (currentSlide.layout === "bento" && Array.isArray(prev.items) && Array.isArray(merged.items)) {
-    merged.items = (merged.items as any[]).map((updatedItem: any, idx: number) => {
-      const origItem = (prev.items as any[])[idx];
-      if (!origItem || typeof origItem !== "object") return updatedItem;
-      const itemImg =
-        typeof updatedItem?.imageUrl === "string" && updatedItem.imageUrl.trim()
-          ? updatedItem.imageUrl
-          : origItem.imageUrl;
-      const itemFit = updatedItem?.imageFit || origItem.imageFit;
-      return {
-        ...(updatedItem && typeof updatedItem === "object" ? updatedItem : origItem),
-        ...(itemImg ? { imageUrl: itemImg, imageFit: itemFit || "contain" } : {})
-      };
-    });
-  }
-
-  // Restore any original top-level media URL if accidentally dropped
-  for (const urlKey of ["imageUrl", "backgroundImageUrl", "avatarUrl", "mediaUrl"]) {
-    if (typeof prev[urlKey] === "string" && prev[urlKey] && !merged[urlKey]) {
-      merged[urlKey] = prev[urlKey];
-    }
   }
 
   // Preserve & validate templateValues if present on hero slide with original layout
@@ -1402,9 +1421,6 @@ function mergeImprovedSlideData(currentSlide: Slide, nextData: Record<string, un
     }
   }
 
-  if (["canvas", "sandbox", "interactive"].includes(currentSlide.layout)) {
-    return merged as unknown as Slide["data"];
-  }
   const clean = sanitizeCueStageSlide({ ...currentSlide, data: merged }, 0);
   // An unfinished slide (no picture yet, empty list) sanitizes into a hero: then accept only new texts.
   const cleanData = clean.layout === currentSlide.layout ? (clean.data as unknown as Record<string, unknown>) : {};
@@ -1412,6 +1428,19 @@ function mergeImprovedSlideData(currentSlide: Slide, nextData: Record<string, un
   // Gallery items above are the current ones with new captions, already safe and never reordered.
   if (currentSlide.layout === "gallery" && Array.isArray(prev.items)) result.items = merged.items;
   return result as unknown as Slide["data"];
+}
+
+const MAX_PROMPT_CHARS = 100_000;
+
+/** Files embedded in a slide as data: URLs are megabytes of base64 that a text model cannot use. */
+function hideInlineFiles(text: string): string {
+  return text.replace(/data:[\w.+-]{1,60}\/[\w.+-]{1,60}[^,"'\s<>()]{0,100},[^"'\s<>()\\]*/gi, "[встроенный файл]");
+}
+
+function requirePromptSize(...parts: string[]): void {
+  if (parts.join("").length > MAX_PROMPT_CHARS) {
+    throw new AiRequestError(400, "Запрос к ИИ длиннее 100 000 символов. Сократите текст слайда или материалы.");
+  }
 }
 
 export async function assistSlidesWithAi(opts: {
@@ -1456,15 +1485,16 @@ export async function assistSlidesWithAi(opts: {
     const userPrompt = `Презентация: ${opts.deckTitle || "Презентация"}
 Раздел: ${opts.productName || "Общий"}
 Текущий слайд:
-${JSON.stringify({
+${hideInlineFiles(JSON.stringify({
   layout: opts.currentSlide.layout,
   design: opts.currentSlide.design,
   designLayout: opts.currentSlide.designLayout,
   speakerNotes: opts.currentSlide.speakerNotes,
   data: opts.currentSlide.data
-})}
+}))}
 
 Задача от пользователя: ${userInstruction}`;
+    requirePromptSize(systemPrompt, userPrompt);
 
     const rawJson = await requestAiJson({
       provider: opts.provider,
@@ -1477,7 +1507,8 @@ ${JSON.stringify({
 
     let parsed: { data?: Record<string, unknown>; speakerNotes?: string; summary?: string };
     try {
-      parsed = JSON.parse(rawJson) as {
+      // Pictures and their fit always stay as they are, also when the model returns the placeholder of a hidden file.
+      parsed = JSON.parse(rawJson, (k, v) => (/url$|^(imageFit|fit)$/i.test(k) ? undefined : v)) as {
         data?: Record<string, unknown>;
         speakerNotes?: string;
         summary?: string;
@@ -1537,7 +1568,8 @@ ${JSON.stringify({
   const userPrompt = `Презентация: ${opts.deckTitle || "Презентация"}
 Раздел: ${opts.productName || "Общий"}
 Запрос и материалы пользователя:
-${userInstruction}`;
+${hideInlineFiles(userInstruction)}`;
+  requirePromptSize(systemPrompt, userPrompt);
 
   const rawJson = await requestAiJson({
     provider: opts.provider,
