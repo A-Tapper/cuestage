@@ -230,6 +230,99 @@ def check_agent(page, base):
     page.set_viewport_size({"width": 1440, "height": 900})
 
 
+def check_import_consent(owner, base):
+    """No renderer or external model needed: hold the checks and mock the preview endpoint."""
+    page = owner.context.browser.new_page(storage_state=owner.context.storage_state())
+    page.set_default_timeout(8000)
+    page.goto(base + "/studio", wait_until="networkidle")
+    pending, uploads = [], []
+    caps = {"exactAvailable": False, "aiTeamDefault": {"available": True, "model": "Test AI"}}
+    deck = io.BytesIO()
+    with zipfile.ZipFile(deck, "w") as z:
+        z.writestr("ppt/slides/slide1.xml", '<a:latin typeface="Calibri"/>')
+    file = {"name": "review.pptx", "mimeType": "application/zip", "buffer": deck.getvalue()}
+
+    def preview(route):
+        uploads.append(route.request.post_data_buffer)
+        slides = [{"index": i, "sourceTitle": f"Slide {i}", "canvasSlide": {"data": {"elements": []}},
+                   "exactSlide": {"layout": "media"}, "transformSlide": {"layout": "hero"}} for i in range(2)]
+        route.fulfill(json={"ok": True, "slides": slides, "aiApplied": len(uploads) == 2})
+
+    page.route("**/api/studio/capabilities", lambda route: pending.append(route))
+    page.route("**/api/studio/import-pptx/preview", preview)
+    page.route("**/api/studio/fonts/check", lambda route: pending.append(route))
+    dialog = page.get_by_role("dialog")
+    picker = dialog.locator("input[type=file]").first
+    with page.expect_request("**/api/studio/capabilities"):
+        click(page, "PowerPoint и PDF")
+    expect(picker).to_be_disabled()
+    expect(dialog.get_by_role("button", name=re.compile("Оставить как есть"))).to_be_disabled()
+    picker.evaluate("""el => {
+      const dataTransfer = new DataTransfer();
+      dataTransfer.items.add(new File(['test'], 'early.pptx'));
+      el.parentElement.dispatchEvent(new DragEvent('drop', { bubbles: true, dataTransfer }));
+    }""")
+    pending.pop().fulfill(json={**caps, "exactAvailable": True})
+    expect(picker).to_be_enabled()
+    assert not uploads
+    consent = dialog.get_by_role("checkbox", name=re.compile("Подобрать макеты с ИИ"))
+    consent.click()
+    expect(consent).to_be_checked()
+    with page.expect_request("**/api/studio/fonts/check"):
+        picker.set_input_files(file)
+    page.keyboard.press("Escape")
+    dialog.wait_for(state="hidden")
+    pending.pop().fulfill(json={"ok": True, "missing": []})
+
+    with page.expect_request("**/api/studio/capabilities"):
+        click(page, "PowerPoint и PDF")
+    expect(picker).to_be_disabled()
+    pending.pop().fulfill(json=caps)
+    expect(picker).to_be_enabled()
+    expect(consent).not_to_be_checked()
+    picker.set_input_files(file)
+    retry = dialog.get_by_role("button", name="Переверстать с ИИ", exact=True)
+    expect(retry).to_be_enabled()
+    assert len(uploads) == 1 and b'aiUseTeamDefault' not in uploads[0]
+    title = dialog.get_by_label(re.compile("Название презентации в Studio"))
+    title.fill("Авторское название")
+    second = dialog.get_by_role("button", name=re.compile("Slide 1"))
+    second.click()
+    expect(retry).to_be_disabled()
+    second.click()
+    mode = dialog.get_by_label("Формат слайда 2")
+    mode.select_option("exact")
+    expect(retry).to_be_disabled()
+    mode.select_option("transform")
+    retry.click()
+    dialog.get_by_text("ИИ переверстал презентацию.").wait_for()
+    assert len(uploads) == 2 and b'aiUseTeamDefault' in uploads[1]
+    expect(title).to_have_value("Авторское название")
+    page.close()
+    print("PASS: delayed capabilities, cancelled font check, explicit AI choice and whole-file retry")
+
+
+def check_video_cover(owner, base):
+    api = base + "/api/studio/decks"
+    slide = {"id": "video-cover", "productId": None, "layout": "media", "speakerNotes": "",
+             "data": {"imageUrl": "/cover-preview.mp4", "headline": "Cover"}}
+    result = owner.request.post(api + "/import-json", data={"config": {
+        "title": "Video cover", "slides": [slide], "products": [], "speakers": [], "polls": {}, "quizzes": {}}})
+    assert result.ok
+    deck_id = result.json()["deck"]["id"]
+    page = owner.context.browser.new_page(storage_state=owner.context.storage_state())
+    try:
+        page.goto(base + "/studio", wait_until="networkidle")
+        card = page.locator(f'a[href="/studio/{deck_id}"][title]')
+        card.scroll_into_view_if_needed()
+        expect(card.locator("i").first).to_be_visible(timeout=5000)
+        assert card.locator("video").count() == 0
+    finally:
+        page.close()
+        assert owner.request.delete(api + "/" + deck_id).ok
+    print("PASS: Studio deck list does not mount video players")
+
+
 def check_import(page, base):
     """Use generated decks only. PDF import requires a server PDF renderer."""
     with tempfile.TemporaryDirectory() as tmp:
@@ -259,6 +352,7 @@ def check_import(page, base):
             picker.wait_for(state="detached")
             assert len(page.request.get(base + "/api/studio/decks").json()["decks"]) == len(before)
             click(page, "PowerPoint и PDF")
+            expect(picker).to_be_enabled()
             picker.set_input_files(Path(tmp) / filename)
             button = page.get_by_role("button", name="Импортировать (2)", exact=True)
             button.wait_for(timeout=35000)
@@ -1101,6 +1195,8 @@ def check_team(browser, base, entry):
     only_collaboration = os.getenv("CUESTAGE_TEST_COLLAB") == "1"
     if not only_collaboration:
         check_agent(owner, base)
+        check_import_consent(owner, base)
+        check_video_cover(owner, base)
         check_slide_text(browser, owner, base)
         check_transitions(browser, owner, base)
         check_picture_background(browser, owner, base)

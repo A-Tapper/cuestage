@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import type { AiModelInfo, AiProviderType } from "@annual/shared";
 import { Loader2, Trash2 } from "lucide-react";
 
@@ -89,21 +89,21 @@ export function useAiSource(open: boolean) {
   const [config, setConfig] = useState(loadStoredAiConfig);
   const [own, setOwnState] = useState(() => !teamPreferred && hasOwnAi(config));
   const [caps, setCaps] = useState<StudioCapabilities>();
-  const loading = useRef<Promise<StudioCapabilities>>(undefined);
 
   useEffect(() => {
+    setCaps(undefined);
     if (!open) return;
     const stored = loadStoredAiConfig();
     setConfig(stored);
     setOwnState(!teamPreferred && hasOwnAi(stored));
     let cancelled = false;
-    loading.current = fetch("/api/studio/capabilities")
+    void fetch("/api/studio/capabilities")
       .then((r) => (r.ok ? r.json() : {}))
       .then((d: Partial<StudioCapabilities>) => ({ ...FALLBACK_CAPABILITIES, ...d }))
-      .catch(() => FALLBACK_CAPABILITIES);
-    void loading.current.then((next) => {
-      if (!cancelled) setCaps(next);
-    });
+      .catch(() => FALLBACK_CAPABILITIES)
+      .then((next) => {
+        if (!cancelled) setCaps(next);
+      });
     return () => {
       cancelled = true;
     };
@@ -123,11 +123,6 @@ export function useAiSource(open: boolean) {
     config,
     setConfig,
     caps,
-    /** Same answer once the server has replied, for actions started before that. */
-    resolve: async () => {
-      const known = (await loading.current) ?? FALLBACK_CAPABILITIES;
-      return { caps: known, ...state(known) };
-    },
     setOwn: (next: boolean) => {
       teamPreferred = !next;
       setOwnState(next);

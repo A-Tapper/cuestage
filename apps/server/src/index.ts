@@ -53,6 +53,7 @@ import { createDatabase } from "./db/database.js";
 import {
   ArchiveError,
   MAX_DECK_JSON_BYTES,
+  MAX_MANIFEST_BYTES,
   MAX_UPLOAD_BYTES,
   mediaTypeOf,
   mediaTypeOfMime,
@@ -144,7 +145,7 @@ export async function startPresentationServer(options: ServerOptions = {}) {
   const app = Fastify({
     // Method and path only: bodies, headers and query strings carry API keys, sessions and director keys.
     logger: { level: "warn", serializers: { req: (req) => ({ method: req.method, url: req.url.split("?")[0] }) } },
-    bodyLimit: 65 * 1024 * 1024,
+    bodyLimit: MAX_DECK_JSON_BYTES,
     trustProxy: "loopback"
   });
   // Fastify logs thrown errors itself; this also covers routes that answer 5xx on their own.
@@ -887,7 +888,10 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     const source = deckStore.getDeckForStudio(req.params.deckId, login, isDirector);
     if (!source.ok) return reply.code(source.status).send({ error: source.message });
     const { deck: exported, version: sourceVersion } = source.payload;
-    const deckJson = JSON.stringify(exported, null, 2);
+    const deckJson = JSON.stringify(exported);
+    if (Buffer.byteLength(deckJson) > MAX_DECK_JSON_BYTES) {
+      return reply.code(413).send({ error: "Проект превышает лимит пакета 65 МБ. Уменьшите встроенные изображения или выгрузите JSON." });
+    }
     const UPLOAD_RE = /\/uploads\/([a-zA-Z0-9_-]+\.[a-zA-Z0-9]+)/g;
     const zip = new JSZip();
     const packed = new Map<string, Readable>();
@@ -965,7 +969,8 @@ export async function startPresentationServer(options: ServerOptions = {}) {
       }
 
       try {
-        archive = await openZipArchive(zipSource);
+        // Package metadata is independent of the smaller cumulative PPTX XML budget.
+        archive = await openZipArchive(zipSource, MAX_DECK_JSON_BYTES + MAX_MANIFEST_BYTES);
       } catch (err) {
         return reply.code(400).send({
           error: err instanceof ArchiveError ? err.message : "Не удалось прочитать архив .cuestage.zip"
@@ -986,7 +991,7 @@ export async function startPresentationServer(options: ServerOptions = {}) {
         }
         let manifest: CuestagePackageManifest | undefined;
         try {
-          const manifestText = await archive.readText("manifest.json");
+          const manifestText = await archive.readText("manifest.json", MAX_MANIFEST_BYTES);
           if (manifestText) manifest = JSON.parse(manifestText);
         } catch {
           return reply.code(400).send({ error: "Не удалось прочитать manifest.json" });

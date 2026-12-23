@@ -4,6 +4,7 @@ import type { PresentationSnapshot, PublicPresentationConfig, Slide } from "@ann
 import { StageCanvas } from "../design-system/StageCanvas";
 import { SlideRenderer } from "../slides/SlideRenderer";
 import { SlideBoundary } from "../slides/SlideBoundary";
+import { isVideoMediaUrl } from "../slides/layouts/StyledMedia";
 import "./deck-cover.css";
 
 const snapshot: PresentationSnapshot = {
@@ -16,6 +17,8 @@ const snapshot: PresentationSnapshot = {
 
 // A still 16:9 picture of the deck's first slide, drawn only once it scrolls into view.
 export function DeckCover({ slide, title, fallback }: { slide?: Slide; title: string; fallback: ReactNode }) {
+  // Never mount an autoplay player in the deck list, even for cached summaries.
+  const showSlide = slide && !(slide.layout === "media" && isVideoMediaUrl(slide.data.imageUrl));
   const ref = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
   useEffect(() => {
@@ -27,8 +30,8 @@ export function DeckCover({ slide, title, fallback }: { slide?: Slide; title: st
     }, { rootMargin: "200px" });
     observer.observe(ref.current);
     return () => observer.disconnect();
-  }, [Boolean(slide)]);
-  if (!slide) return <>{fallback}</>;
+  }, [showSlide]);
+  if (!showSlide) return <>{fallback}</>;
   const deck: PublicPresentationConfig = {
     title, subtitle: "", year: new Date().getFullYear(), stageKey: "",
     curtain: { badge: "", title: "", subtitle: "", effect: "prism" },
