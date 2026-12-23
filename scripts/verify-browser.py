@@ -600,7 +600,7 @@ def check_activity_studio(browser, owner, base):
     page.get_by_label("Цвет мероприятия").fill("#bc1244")
     pixel = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")
     with page.expect_response("**/api/uploads") as upload:
-        page.locator(".le-studio-opts input[type=file]").set_input_files(
+        page.locator('.le-studio-opts input[type=file][accept*="image"]').set_input_files(
             {"name": "mark.png", "mimeType": "image/png", "buffer": pixel})
     assert upload.value.ok
     page.locator(".le-studio-opts img").wait_for()
