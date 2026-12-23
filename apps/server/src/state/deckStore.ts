@@ -785,7 +785,9 @@ export class DeckStore {
     }
     if (patch.transitionMs !== undefined) rec.config.transitionMs = transitionTime(patch.transitionMs);
     if (patch.curtain) {
-      rec.config.curtain = { ...rec.config.curtain, ...patch.curtain, audienceLogoUrl: rec.config.curtain.audienceLogoUrl };
+      rec.config.curtain = { ...rec.config.curtain, ...patch.curtain,
+        audienceLogoUrl: rec.config.curtain.audienceLogoUrl,
+        audienceBackgroundUrl: rec.config.curtain.audienceBackgroundUrl };
     }
 
     const version = this.persistDeckRecord(deckId, rec.config);
@@ -1052,6 +1054,8 @@ export class DeckStore {
           musicUrl: incoming.curtain.musicUrl === undefined ? next.curtain.musicUrl : incoming.curtain.musicUrl,
           musicVolume: incoming.curtain.musicVolume === undefined ? next.curtain.musicVolume : incoming.curtain.musicVolume,
           audienceLogoUrl: incoming.curtain.audienceLogoUrl ?? next.curtain.audienceLogoUrl,
+          audienceBackgroundUrl: incoming.curtain.audienceBackgroundUrl ?? next.curtain.audienceBackgroundUrl,
+          audienceBackgroundColor: incoming.curtain.audienceBackgroundColor ?? next.curtain.audienceBackgroundColor,
           audienceColor: incoming.curtain.audienceColor ?? next.curtain.audienceColor,
           badge: String(incoming.curtain.badge ?? next.curtain.badge).slice(0, 80),
           title: String(incoming.curtain.title ?? next.curtain.title).slice(0, 120),

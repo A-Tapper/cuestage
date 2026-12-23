@@ -11,7 +11,6 @@ import { QaAudienceWidget } from "../interactive/modules/qa/QaAudienceWidget";
 import { ReactionsAudienceBar } from "../interactive/modules/reactions/ReactionsAudienceBar";
 import { renderActiveAudienceInteractive } from "../interactive/registry";
 import { usePresentationStore } from "../store/presentationStore";
-import { Logo } from "../team/Logo";
 import "../interactive/audience.css";
 
 export function AudienceView() {
@@ -78,17 +77,21 @@ export function AudienceView() {
   </form>;
 
   const brand = deck?.id === deckId ? deck?.curtain : undefined;
-  const logo = uploadedMedia(brand?.audienceLogoUrl);
+  const picture = uploadedMedia(brand?.audienceBackgroundUrl);
+  const color = backgroundHex(brand?.audienceBackgroundColor);
   const accent = backgroundHex(brand?.audienceColor);
-  const brandStyle = accent ? {
-    "--aud-brand": accent,
-    "--aud-ink": inkOn(accent),
-    "--aud-purple": inkOn(accent) === "#ffffff" ? accent : "color-mix(in srgb,"+accent+" 45%,black)"
-  } as CSSProperties : undefined;
+  const brandStyle = {
+    backgroundColor: color || undefined,
+    backgroundImage: picture ? `url("${picture}")` : undefined,
+    ...(accent && {
+      "--aud-brand": accent,
+      "--aud-ink": inkOn(accent),
+      "--aud-purple": inkOn(accent) === "#ffffff" ? accent : "color-mix(in srgb,"+accent+" 45%,black)"
+    })
+  } as CSSProperties;
   if (joining || !ready || !deck || !snapshot) {
     return <main className="audience aud-gate" style={brandStyle}>
       <div className="aud-shell">
-        {logo ? <img className="aud-logo" src={logo} alt={deck?.title}/> : <Logo />}
         <section className="aud-card">
           <div className="aud-art"><img alt="" src={artworkUrl("illus/rehearsal")} /></div>
           {failed ? <div role="status">
@@ -109,7 +112,7 @@ export function AudienceView() {
   const product = deck.products.find(p => p.id === current?.productId);
   const live = snapshot.interactive;
   const widget = renderActiveAudienceInteractive(deck, live, current);
-  return <main className="audience" style={brandStyle}>
+  return <main className="audience" data-custom-bg={picture || color ? true : undefined} style={brandStyle}>
     <div className="aud-shell">
       <header>
         <div className="aud-flex">
@@ -120,7 +123,6 @@ export function AudienceView() {
           }}><span>{audienceName}</span><Pencil size={15} /></button>
         </div>
         {editingName && nameForm}
-        {logo && <img className="aud-logo" src={logo} alt=""/>}
         <h1 title={deck.title}>{deck.title}</h1>
         <p>{product?.name && product.name + " · "}Слайд {snapshot.currentSlideIndex + 1} из {deck.slides.length}</p>
       </header>

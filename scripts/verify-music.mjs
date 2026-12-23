@@ -66,6 +66,7 @@ for (const teamMode of [false, true]) {
       await api(studio + "/meta", "PATCH", { curtain: { musicUrl: value } }, owner, 403);
     }
     await patch([{ op: "set", path: ["curtain", "audienceLogoUrl"], value: musicUrl }], 403);
+    await patch([{ op: "set", path: ["curtain", "audienceBackgroundUrl"], value: musicUrl }], 403);
     await patch([{ op: "set", path: ["curtain", "musicUrl"], value: musicUrl }]);
     await api(studio + "/meta", "PATCH", { curtain: { musicVolume: 100 } });
     assert.equal((await get()).deck.curtain.musicVolume, 100);
