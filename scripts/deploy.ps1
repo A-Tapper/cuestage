@@ -36,7 +36,7 @@ if (-not $directorPin -or $directorPin -eq "2026") {
   throw "Set a private DIRECTOR_PIN before deploying"
 }
 # The value goes into a root crontab line, where spaces, quotes and % have a meaning of their own.
-if ($backupTarget -and $backupTarget -notmatch '^[A-Za-z0-9_./~][A-Za-z0-9_.@:/~-]*$') {
+if ($backupTarget -and $backupTarget -notmatch '^(/|[A-Za-z0-9_.][A-Za-z0-9_.@-]*:)[A-Za-z0-9_./~-]*$') {
   throw "DEPLOY_BACKUP_TARGET must look like user@host:/path"
 }
 

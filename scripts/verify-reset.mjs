@@ -132,7 +132,7 @@ try {
   share(id, ["other"]);
   populate(a, participantId);
   const refused = await post(route, { confirm: id }, other, [403]);
-  assert.equal(refused.data.error, "Сбросить участие может владелец презентации или администратор");
+  assert.equal(refused.data.error, "Сбросить участие может владелец презентации или администратор с доступом к ней");
   check(snapshot(a), 1);
   await post(route, { confirm: id }, owner);
   check(snapshot(a), 0);

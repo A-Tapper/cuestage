@@ -55,12 +55,6 @@ function errResult(err: unknown) {
 const baseVersion = z.number().int().optional()
   .describe("Поле version из ответа cuestage_get_deck. Не даёт перезаписать более новую правку в Студии");
 
-function writeError(err: unknown) {
-  return (err as { status?: number }).status === 409
-    ? errResult("Презентация изменилась после чтения, правка не сохранена. Прочитайте её снова через cuestage_get_deck и повторите правку с новой version.")
-    : errResult(err);
-}
-
 // ---------------- RESOURCES ----------------
 
 server.registerResource(
@@ -409,7 +403,7 @@ server.registerTool(
       );
       return okJson(res);
     } catch (err) {
-      return writeError(err);
+      return errResult(err);
     }
   }
 );
@@ -601,7 +595,7 @@ server.registerTool(
       );
       return okJson(res);
     } catch (err) {
-      return writeError(err);
+      return errResult(err);
     }
   }
 );

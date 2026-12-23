@@ -1,6 +1,6 @@
 import { currentSlide, inStudioOrder, transitionTime, gameConfigError } from "@annual/shared";
 import { stageSlide, viewerDeck } from "./audience.js";
-import { applyStudioPatch, deckContentError, importedDeckError } from "./studioPatch.js";
+import { applyStudioPatch, deckContentError, importedDeckError, slideListError } from "./studioPatch.js";
 import { deleteParticipation } from "../interactive/participation.js";
 import { visualUploadNames, type TeamUploads } from "../team/uploads.js";
 import crypto from "node:crypto";
@@ -1371,6 +1371,8 @@ export class DeckStore {
       return cloned;
     });
 
+    const listError = stampedSlides.map((s, i) => slideListError(s, i + 1)).find(Boolean);
+    if (listError) return { ok: false, status: 400, message: listError };
     cfg.slides.push(...stampedSlides);
 
     const mediaError = this.mediaAttachmentError(cfg, login);

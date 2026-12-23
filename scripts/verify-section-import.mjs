@@ -208,6 +208,10 @@ try {
     body: { productId: null, slides: [{ id: "x", layout: "interactive" }] } });
   assert.equal(broken.status, 400);
   assert.match(broken.json.error, /Слайд 1: нет данных/);
+  const listless = await req(`/api/studio/decks/${sideDeckId}/import-section`, { method: "POST", cookie: bobCookie,
+    body: { productId: null, slides: [{ id: "tl", layout: "timeline", data: { headline: "План" } }] } });
+  assert.equal(listless.status, 200);
+  assert.deepEqual(listless.json.deck.slides.find(s => s.data.headline === "План")?.data.items, []);
 
   // 5. Security: Charlie cannot import into Alice's deck; Bob cannot import from Charlie's private deck
   const charlieDeckRes = await req("/api/studio/decks", {

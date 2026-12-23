@@ -314,6 +314,15 @@ try {
   await edited((deck) => { slideOf(deck, "hero").data.lead = "Вывод"; });
   await call("cuestage_update_slide", { deckId: styledId, slideId: "photo", data: { caption: "Скоро" } });
   await edited((deck) => { slideOf(deck, "photo").data.caption = "Скоро"; });
+  // Clearing a field must not bring back a sample text.
+  const cleared = { badge: "", headline: "", highlights: [], progressiveSteps: false };
+  await http("PATCH", `/${styledId}/slides/hero`, { data: { badge: "Б", highlights: ["1"], progressiveSteps: true } });
+  await http("PATCH", `/${styledId}/slides/hero`, { data: cleared });
+  expected = await read();
+  for (const [key, value] of Object.entries(cleared)) assert.deepEqual(slideOf(expected, "hero").data[key], value, key);
+  await http("PATCH", `/${styledId}/slides/hero`, { data: { highlights: null } }, 400);
+  await http("PATCH", `/${styledId}/slides/hero`, { speakerNotes: null });
+  await edited((deck) => { slideOf(deck, "hero").speakerNotes = ""; });
   const quote = (await call("cuestage_update_slide", {
     deckId: styledId, slideId: "hero", layout: "quote", data: { quote: "Цитата", author: "Автор" }
   })).slide;
@@ -327,6 +336,11 @@ try {
     deckId: styledId, slideId: "quiz", kind: "quiz", question: "Опечатка?", options: ["A", "B", "C"]
   });
   await edited((deck) => { deck.quizzes.quiz.question = "Опечатка?"; });
+  // The correct answer follows its text; when it is gone the caller must name the new one.
+  await http("POST", `/${styledId}/interactive`, { slideId: "quiz", kind: "quiz", options: ["C", "A"] });
+  await edited((deck) => { Object.assign(deck.quizzes.quiz, { options: ["C", "A"], correctIndex: 0 }); });
+  await http("POST", `/${styledId}/interactive`, { slideId: "quiz", kind: "quiz", options: ["A", "B", "D"] }, 400);
+  await edited(() => {});
   for (const id of ["rating", "multi", "guess"]) {
     await call("cuestage_upsert_interactive", { deckId: styledId, slideId: id, kind: "poll", question: "Новый вопрос?" });
     await edited((deck) => { deck.polls[id].question = "Новый вопрос?"; });
@@ -379,7 +393,7 @@ try {
     ]) {
       const res = await stubClient.callTool({ name, arguments: { deckId, baseVersion: 7, ...args } });
       assert.equal(res.isError, true);
-      assert.match(res.content[0].text, /cuestage_get_deck/);
+      assert.match(res.content[0].text, /409: conflict/, name);
     }
     assert.deepEqual(received, [7, 7]);
   } finally {
@@ -387,7 +401,7 @@ try {
     stub.close();
   }
 
-  // NEEDS THE SERVER CONTRACT: baseVersion on PATCH slide and on interactive (added by the routes change).
+  // The same through the real server.
   const before = parseToolJson(await mcpClient.callTool({ name: "cuestage_get_deck", arguments: { deckId } }));
   assert.equal(typeof before.version, "number");
   const editSlide = (baseVersion, headline) => mcpClient.callTool({
@@ -400,7 +414,7 @@ try {
   });
   for (const stale of [await editSlide(before.version, "Правка со старой версией"), await editPoll(before.version)]) {
     assert.equal(stale.isError, true, "The server must reject a stale baseVersion");
-    assert.match(stale.content[0].text, /cuestage_get_deck/);
+    assert.match(stale.content[0].text, /Прочитайте её заново/);
   }
   const kept = parseToolJson(await mcpClient.callTool({ name: "cuestage_get_deck", arguments: { deckId } }));
   assert.equal(kept.deck.slides.find((s) => s.id === kpiSlideId).data.headline, "Правка со свежей версией");

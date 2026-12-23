@@ -57,10 +57,18 @@ export function deckContentError(deck: PresentationConfig): string | undefined {
 }
 
 // Slide renderers and the director's step counter read these lists without a check.
-const slideLists: Partial<Record<SlideLayout, string>> = {
+export const slideLists: Partial<Record<SlideLayout, string>> = {
   bento: "items", hero: "highlights", kpi: "metrics", timeline: "items", showcase: "features", comparison: "rows",
   summary: "goals", gallery: "items", funnel: "stages", chart: "points", columns: "columns", canvas: "elements"
 };
+
+export function slideListError(slide: PresentationConfig["slides"][number], number: number): string | undefined {
+  const list = Object.hasOwn(slideLists, slide.layout) ? slideLists[slide.layout] : undefined;
+  if (!list) return;
+  const data = slide.data as unknown as Record<string, unknown>;
+  data[list] ??= [];
+  if (!Array.isArray(data[list])) return `Слайд ${number}: поле ${list} должно быть списком. ${FIX}`;
+}
 
 /** Checks a deck from a file. A missing list becomes empty; anything else broken is reported. */
 export function importedDeckError(deck: PresentationConfig): string | undefined {
@@ -72,11 +80,8 @@ export function importedDeckError(deck: PresentationConfig): string | undefined 
     const same = ids.get(slide.id);
     if (same) return `Слайды ${same} и ${i + 1}: одинаковый идентификатор «${slide.id}». ${FIX}`;
     ids.set(slide.id, i + 1);
-    const list = Object.hasOwn(slideLists, slide.layout) ? slideLists[slide.layout] : undefined;
-    if (!list) continue;
-    const data = slide.data as unknown as Record<string, unknown>;
-    data[list] ??= [];
-    if (!Array.isArray(data[list])) return `Слайд ${i + 1}: поле ${list} должно быть списком. ${FIX}`;
+    const listError = slideListError(slide, i + 1);
+    if (listError) return listError;
   }
 }
 

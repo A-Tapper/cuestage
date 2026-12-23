@@ -76,6 +76,7 @@ import { InteractiveEngine } from "./interactive/engine.js";
 import { attachSocketGateway } from "./realtime/socketGateway.js";
 import { BroadcastManager } from "./state/broadcastManager.js";
 import { DeckImportError, DeckStore, normalizeLogin } from "./state/deckStore.js";
+import { slideLists } from "./state/studioPatch.js";
 import { TeamAccess, digest, readSessionCookie } from "./team/access.js";
 import { TeamUploads } from "./team/uploads.js";
 import { DesignRegistry } from "./team/designs.js";
@@ -1340,7 +1341,7 @@ export async function startPresentationServer(options: ServerOptions = {}) {
       const candidate = {
         ...current,
         productId: body.productId !== undefined ? body.productId : current.productId,
-        speakerNotes: body.speakerNotes !== undefined ? String(body.speakerNotes) : current.speakerNotes
+        speakerNotes: body.speakerNotes !== undefined ? String(body.speakerNotes ?? "") : current.speakerNotes
       } as Slide;
 
       if (targetLayout !== current.layout || !["canvas", "sandbox", "interactive"].includes(targetLayout)) {
@@ -1359,9 +1360,15 @@ export async function startPresentationServer(options: ServerOptions = {}) {
           data = { ...currentData };
           for (const [key, value] of Object.entries(sentData)) {
             if (isDeepStrictEqual(value, currentData[key])) continue;
-            if (clean.layout === current.layout) {
-              if (Object.hasOwn(cleanData, key) || value === null || value === "") data[key] = cleanData[key];
-            } else if (value === null || typeof value === "string") {
+            const known = Object.hasOwn(cleanData, key) || Object.hasOwn(currentData, key);
+            const emptied = value === "" || typeof value === "boolean" || (Array.isArray(value) && !value.length);
+            const requiredList = value === null && slideLists[current.layout] === key;
+            if (clean.layout === current.layout && !requiredList) {
+              // A cleared field or a switch stays as sent: the sanitizer would answer with its sample.
+              if (known && (emptied || (key === "imageFit" && value === "fill"))) data[key] = value;
+              else if (value === null && typeof cleanData[key] === "string") data[key] = "";
+              else if (known || value === null) data[key] = cleanData[key];
+            } else if (!requiredList && (value === null || typeof value === "string")) {
               // An unfinished slide, such as a picture without a file, does not pass the sanitizer but keeps its layout.
               data[key] = value ?? undefined;
             } else {
@@ -1559,7 +1566,17 @@ export async function startPresentationServer(options: ServerOptions = {}) {
       if (!question || options.length < 2 || options.length > 6) {
         return reply.code(400).send({ error: "Для квиза нужен вопрос и от 2 до 6 непустых вариантов" });
       }
-      const rawCorrect = Number(body.correctIndex ?? old?.correctIndex ?? 0);
+      let keptCorrect = old?.correctIndex ?? 0;
+      const correctText = old?.options[keptCorrect]?.trim();
+      if (body.correctIndex === undefined && old && options[keptCorrect] !== correctText) {
+        const moved = options.indexOf(correctText ?? "");
+        // The same number of options means the text was edited in place.
+        if (moved >= 0) keptCorrect = moved;
+        else if (options.length !== old.options.length) {
+          return reply.code(400).send({ error: "Правильного ответа нет среди новых вариантов. Укажите correctIndex." });
+        }
+      }
+      const rawCorrect = Number(body.correctIndex ?? keptCorrect);
       const correctIndex = Number.isFinite(rawCorrect)
         ? Math.max(0, Math.min(options.length - 1, Math.trunc(rawCorrect)))
         : 0;
@@ -2061,7 +2078,7 @@ export async function startPresentationServer(options: ServerOptions = {}) {
       // Admins still need access to the deck: the role alone never opens a private one.
       const canReset = teamCanAccessDeck(req, deckId) &&
         (req.teamUser!.role === "admin" || deckStore.hasNamedOwner(deckId, req.teamUser!.login));
-      if (!canReset) return reply.code(403).send({ error: "Сбросить участие может владелец презентации или администратор" });
+      if (!canReset) return reply.code(403).send({ error: "Сбросить участие может владелец презентации или администратор с доступом к ней" });
     } else if (!canManageBroadcast(req, deckId, true)) {
       return reply.code(403).send({ error: "Нужны права владельца или режиссёра" });
     }
