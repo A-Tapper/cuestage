@@ -327,7 +327,7 @@ export function DirectorView() {
               if (laserMode) getSocket()?.emit("stage:laser", { x: 0, y: 0, active: false });
             }}
           >
-            <ShowScreen deck={deck} snapshot={snapshot} safe={safe}/>
+            <ShowScreen deck={deck} snapshot={snapshot} safe={safe} videoAudio={false}/>
           </div>
           <div className="dc-controls">
             <button className="dc-btn" disabled={first} onClick={()=>getSocket()?.emit("step:prev")}><ChevronLeft/>Назад</button>
@@ -412,7 +412,7 @@ export function DirectorView() {
         </section>
         <section className="dc-pane" hidden={tab!=="qa"}><QaDirectorControls questions={interactive.qa}
           screen={!!interactive.qaScreenOpen} ticker={interactive.qaTickerEnabled !== false} products={deck.products}/></section>
-        <Soundboard key={deckId} active={tab==="sounds"} connected={ready} live={live} stagePath={`/stage/${encodeURIComponent(deckId)}`}/>
+        <Soundboard key={deckId} deckId={deckId} active={tab==="sounds"} connected={ready} live={live}/>
         <section className="dc-pane" hidden={tab!=="settings"}>
           <div className="dc-prefs"><button className="dc-btn" onClick={()=>setModal("shortcuts")}>Горячие клавиши</button>{toggle}</div>
           <DirectorSettings deck={deck} snapshot={snapshot} headers={headers} safe={safe} toggleSafe={()=>setSafe(!safe)}/>

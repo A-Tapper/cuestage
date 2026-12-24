@@ -44,7 +44,8 @@ def check(browser, base, public, token):
               dict(slide('picture', 'hero', headline='Photo', badge='', lead='', highlights=[]),
                    backgroundImage=dict(url=url, fit='cover', tone=0)),
               slide('media', 'media', headline='Media', imageUrl=url)]
-    config = dict(title='Curtain', products=[], speakers=[], quizzes={}, polls={}, slides=slides)
+    config = dict(title='Curtain', products=[], speakers=[], quizzes={}, polls={}, slides=slides,
+                  curtain=dict(title='Зимний вечер', badge='Встреча команды', subtitle='Мы начнём через несколько минут', effect='aurora'))
     deck = post('studio/decks/import-json', data={'config': config})['deck']['id']
     post(f'studio/decks/{deck}/broadcast/start', data={})
     owner.context.add_cookies([dict(name=c['name'], value=c['value'], url=public) for c in owner.context.cookies()])
@@ -98,6 +99,49 @@ def check(browser, base, public, token):
         expect(blackout).to_have_attribute('aria-pressed', 'false')
         expect(stage.locator('.show-blackout')).to_have_count(0)
         print('PASS:', current['id'], 'welcome, floating QR and blackout on stage and director')
+
+    click('Заставка')
+    welcome = stage.locator('.show-welcome')
+    expect(welcome.locator('.velvet')).to_have_count(2)
+    expect(welcome.locator('h1')).to_have_text('Зимний вечер')
+    expect(welcome.locator('canvas')).to_be_visible()
+    if os.getenv('CURTAIN_PREVIEW'):
+        stage.add_style_tag(content='.show-toolbar {display:none!important}')
+        welcome.screenshot(path=os.environ['CURTAIN_PREVIEW'])
+    stage.emulate_media(reduced_motion='no-preference')
+    def depth():
+        return welcome.locator('canvas').evaluate('''c => {
+          const a = c.getContext('2d').getImageData(0,600,1280,120).data;
+          let n=0; for(let i=3;i<a.length;i+=4) if(a[i]===255)n++; return n;
+        }''')
+    initial = depth()
+    def reveal(axis):
+        click('Показать')
+        stage.wait_for_function('''axis => {
+          const e=document.querySelector('.show-welcome .velvet');
+          if(!e) return false;
+          const m=new DOMMatrix(getComputedStyle(e).transform);
+          return Math.abs(m[axis])>10;
+        }''', arg=axis, timeout=4000)
+        expect(welcome).to_have_count(0)
+    stage.wait_for_function('''initial => {
+      const a=document.querySelector('.show-welcome canvas').getContext('2d').getImageData(0,600,1280,120).data;
+      let n=0; for(let i=3;i<a.length;i+=4) if(a[i]===255)n++;
+      return n>initial+2000;
+    }''', arg=initial, polling=250, timeout=15000)
+    assert depth() > initial
+    reveal('m41')
+    click('Заставка')
+    click('Настройки')
+    owner.get_by_label('Открытие штор').select_option('lift')
+    owner.get_by_role('switch', name='Снег и сугробы').click()
+    click('Сохранить заставку')
+    expect(welcome).to_have_attribute('data-lift','true')
+    stage.reload()
+    expect(welcome.locator('.velvet')).to_have_count(1)
+    expect(welcome.locator('canvas')).to_have_count(0)
+    reveal('m42')
+    print('PASS: growing drifts, split, lift, snow switch, persistence')
 
 
 def main():

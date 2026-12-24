@@ -11,6 +11,23 @@ import { usePresentationStore } from "../store/presentationStore";
 import { Logo } from "../team/Logo";
 import { usePresentationWindow } from "../components/StageLauncher";
 
+// Across presentation tabs on the same machine, keep the first output until it closes.
+function useVideoOutput(deckId: string | undefined, ready: boolean) {
+  const [owner, setOwner] = useState<string>();
+  useEffect(() => {
+    if (!deckId || !ready || !navigator.locks) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    void navigator.locks.request(`cuestage-video:${deckId}`, { signal }, () => {
+      if (signal.aborted) return;
+      setOwner(deckId);
+      return new Promise<void>(resolve => signal.addEventListener("abort", () => resolve(), { once: true }));
+    }).catch(error => { if (!signal.aborted) console.warn("Video output unavailable", error); });
+    return () => { controller.abort(); setOwner(undefined); };
+  }, [deckId, ready]);
+  return ready && (!navigator.locks || owner === deckId);
+}
+
 export function StageView() {
   const { deckId } = useParams<{ deckId?: string }>();
   const clean = new URLSearchParams(location.search).get("display") === "zoom";
@@ -19,6 +36,7 @@ export function StageView() {
   const hidden = clean && !panel;
   const [pin, setPin] = useState("");
   const {deck, snapshot, ready, phase, error, notice, retry} = useRoom({deckId, role:"stage", pin});
+  const videoAudio = useVideoOutput(deckId, ready);
   const permitted = usePresentationStore(s => s.stageCanControl);
   const canUnlock = usePresentationStore(s => s.stageCanUnlock);
   const [safe, setSafe] = useState(false);
@@ -116,9 +134,10 @@ export function StageView() {
   }
   const time = Math.abs(remaining);
   const message = !ready ? "Связь прервалась. Восстанавливаем показ…" : alert || notice?.message;
-  return <div ref={container} className="show-page" data-idle={hidden || (idle && !message)}>
+  return <div ref={container} className="show-page" data-idle={hidden || (idle && !message)}
+    onPointerMove={clean && hidden ? e => { if (e.clientY >= window.innerHeight - 12) setPanel(true); } : undefined}>
     <div className="show-window">
-      <ShowScreen deck={deck} snapshot={snapshot} safe={safe}/>
+      <ShowScreen deck={deck} snapshot={snapshot} safe={safe} videoAudio={videoAudio}/>
     </div>
     <StagePreflight key={deckId} deck={deck} index={snapshot.currentSlideIndex} ready={ready} live={clean || !!snapshot.broadcastLive}/>
     {!hidden && message && <div className="show-alert" role="alert">{message}
@@ -133,8 +152,8 @@ export function StageView() {
       {clean && <button onClick={()=>setPanel(false)}>Скрыть панель <kbd>H</kbd></button>}
       <button aria-pressed={safe} title="Зона Zoom (Z)" onClick={()=>setSafe(v=>!v)}><Scan/>Зона Zoom <kbd>Z</kbd></button>
       <button aria-pressed={timer} title="Таймер (T)" onClick={()=>setTimer(v=>!v)}><Clock/>Таймер <kbd>T</kbd></button>
-      <StageSound key={deckId} connected={ready} live={!!snapshot.broadcastLive}/>
-      {deck.curtain.musicUrl && <CurtainMusic key={`music:${deckId}`} url={deck.curtain.musicUrl}
+      <StageSound key={deckId} popup={clean ? deckId : undefined} connected={ready} live={!!snapshot.broadcastLive}/>
+      {deck.curtain.musicUrl && <CurtainMusic key={`music:${deckId}`} popup={clean ? deckId : undefined} url={deck.curtain.musicUrl}
         volume={deck.curtain.musicVolume ?? 35} active={ready && intro && !snapshot.blackout}/>}
       {(permitted || canUnlock) && <button disabled={!ready} aria-pressed={keys && permitted}
         title="Листать стрелками или пробелом" onClick={() => {

@@ -164,6 +164,7 @@ export function AudienceView() {
                 deck={deck}
                 snapshot={snapshot}
                 overrideSlide={mirrorSlide.slide}
+                videoMode={tab === "slide" && snapshot.curtainOpen && !snapshot.blackout ? "monitor" : "still"}
                 overrideStepIndex={mirrorSlide.stepIndex}
                 enableCurtain={false}
               >

@@ -28,6 +28,8 @@ export class SoundPlayer {
     this.context.onstatechange = onState ?? null;
   }
 
+  get suspended() { return this.context.state === "suspended"; }
+
   get ready() {
     return this.context.state === "running" && this.samples.size === SOUND_IDS.length;
   }

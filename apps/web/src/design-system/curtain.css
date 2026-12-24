@@ -1,0 +1,43 @@
+.show-welcome {
+  position:absolute; inset:0; z-index:40; overflow:hidden; pointer-events:none;
+  font-family:"T-Sans",system-ui,sans-serif; color:white; overflow-wrap:anywhere;
+  --dye:#241563; --light:#9877ff80; --edge:#ffd999;
+}
+.show-welcome[data-effect=aurora] {--dye:#142655; --light:#39e8d699; --edge:#adffed}
+.show-welcome[data-effect=starlight] {--dye:#101d44; --light:#4981e68c; --edge:#c4e7ff}
+.show-welcome[data-effect=spotlights] {--dye:#430b33; --light:#ff485e99; --edge:#ffda90}
+.velvet {
+  position:absolute; inset:0; background:
+    linear-gradient(to bottom,#09032a36,transparent 11%,#0d03282b 55%,#05041d94),
+    repeating-linear-gradient(90deg,#03031975 0px,#05022418 16px,#ffffff14 27px,#fff0 45px,#07042155 66px,#05042788 74px,#fff0 97px,#ffdada16 105px,#fff0 123px,#03031975 143px),
+    repeating-linear-gradient(91deg,transparent 0px,#09042154 45px,#fff0 100px,#fff1 154px,transparent 183px),
+    radial-gradient(ellipse at 50% -12%,var(--light),transparent 82%),var(--dye);
+  box-shadow:inset 0 0 58px #07021d88;
+}
+.velvet[data-side='-1'] {right:calc(50% - 1px); transform-origin:left}
+.velvet[data-side='1'] {left:calc(50% - 1px); transform-origin:right}
+.velvet[data-side='0'] {transform-origin:top}
+.velvet::after {content:""; position:absolute; inset:auto 0 15px; height:8px; border-block:1px solid var(--edge); border-bottom-width:3px; opacity:.72}
+.velvet[data-side='1']::before,.velvet[data-side='-1']::before {content:""; position:absolute; inset:0 auto 0 0; width:4px; background:linear-gradient(90deg,#190f22,var(--edge),#180d28); opacity:.5}
+.velvet[data-side='-1']::before {left:auto; right:0}
+.curtain-scene {
+  position:absolute; inset:0; display:flex; align-items:center; gap:64px; padding:46px 94px 82px;
+  background:radial-gradient(ellipse at 32% 49%,#080720ad,transparent 68%),radial-gradient(ellipse at 90% 115%,var(--light),transparent 48%);
+}
+.curtain-scene::before {content:""; position:absolute; inset:0; background:conic-gradient(from 148deg at 20% -10%,transparent,#fff2 18deg,transparent 43deg),conic-gradient(from 173deg at 84% -10%,transparent,#fff2 19deg,transparent 44deg); mask-image:linear-gradient(black,transparent 80%)}
+.show-welcome[data-effect=aurora] .curtain-scene::before {background:radial-gradient(ellipse 75% 46% at 70% -15%,transparent 55%,#63ffd876 81%,transparent),radial-gradient(ellipse 60% 48% at 16% -2%,#967afa80,transparent)}
+.show-welcome[data-effect=starlight] .curtain-scene::before {background:radial-gradient(#fff9 1px,transparent 2px) 0 0/103px 87px,radial-gradient(#ddefff80 1px,transparent 2px) 0 0/67px 51px}
+.curtain-copy {position:relative; flex:1; min-width:0; text-align:left; text-shadow:0 4px 24px #08032088}
+.curtain-copy:only-child,.curtain-copy:last-child {text-align:center}
+.curtain-copy span {display:flex; align-items:center; gap:18px; font-size:19px; line-height:1.35; font-weight:700; letter-spacing:.14em; color:var(--edge); text-transform:uppercase; margin-bottom:30px}
+.curtain-copy span::before {content:""; width:62px; flex:none; height:2px; background:var(--edge)}
+.curtain-copy:last-child span {justify-content:center}
+.curtain-copy:last-child span::after {content:""; width:62px; height:2px; background:var(--edge)}
+.curtain-copy h1 {font-weight:700; line-height:1.04; letter-spacing:-.043em; text-wrap:balance}
+.curtain-copy p {font-size:30px; line-height:1.25; margin-top:28px; color:#f6f1ff; text-wrap:pretty}
+.show-welcome[data-compact=true] .curtain-copy p {font-size:23px; margin-top:20px}
+.show-welcome[data-compact=true] .curtain-copy span {font-size:16px; margin-bottom:20px}
+.curtain-scene aside {position:relative; display:grid; justify-items:center; flex:none; width:340px; background:white; padding:29px; border-radius:30px; color:#151531; text-align:center; gap:18px; box-shadow:0 28px 60px #06022166,0 0 0 9px #fff2; outline:1px solid #fff7; outline-offset:9px}
+.curtain-scene h2 {font-size:31px; font-weight:700; line-height:1.06; letter-spacing:-.04em}
+.curtain-scene small {color:#504967; font-size:18px; line-height:1.2; min-width:0; max-width:100%}
+.curtain-scene canvas {position:absolute; inset:0; width:100%; height:100%}

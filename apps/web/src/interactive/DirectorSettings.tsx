@@ -14,6 +14,7 @@ type Props = {
 export function DirectorSettings({deck,snapshot,safe,toggleSafe,headers}:Props) {
   const [title,setTitle] = useState(deck.curtain.title);
   const [subtitle,setSubtitle] = useState(deck.curtain.subtitle);
+  const [visuals, setVisuals] = useState<Pick<CurtainConfig, "opening" | "snow">>({});
   const [message,setMessage] = useState("");
   const [busy,setBusy] = useState(false);
   const [music,setMusic] = useState<Pick<CurtainConfig,"musicUrl"|"musicVolume">>({});
@@ -29,8 +30,8 @@ export function DirectorSettings({deck,snapshot,safe,toggleSafe,headers}:Props) 
     setMessage("");
     try {
       const response = await fetch(base + "/curtain", {method:"PUT", headers:{...headers,"Content-Type":"application/json"},
-        body:JSON.stringify({title:title.trim(),subtitle:subtitle.trim(),...music}), signal:AbortSignal.timeout(10000)});
-      if (response.ok) setMusic({});
+        body:JSON.stringify({title:title.trim(),subtitle:subtitle.trim(),...music,...visuals}), signal:AbortSignal.timeout(10000)});
+      if (response.ok) { setMusic({}); setVisuals({}); }
       setMessage(response.ok ? "Заставка обновлена" : "Изменения не сохранены. Проверьте доступ.");
     } catch { setMessage("Нет связи. Попробуйте сохранить ещё раз."); }
     finally { setBusy(false); }
@@ -48,6 +49,17 @@ export function DirectorSettings({deck,snapshot,safe,toggleSafe,headers}:Props) 
     </button>
     <section>
       <h2>Заставка</h2>
+      <label>Открытие штор
+        <select disabled={busy} value={visuals.opening ?? deck.curtain.opening ?? "split"} onChange={event => {
+          setVisuals(prev => ({ ...prev, opening: event.target.value === "lift" ? "lift" : "split" })); setMessage("");
+        }}>
+          <option value="split">Разъезд от центра</option><option value="lift">Подъём вверх</option>
+        </select>
+      </label>
+      <button className="dc-toggle" role="switch" disabled={busy} aria-checked={visuals.snow ?? deck.curtain.snow ?? true}
+        onClick={() => {setVisuals(prev => ({ ...prev, snow: !(prev.snow ?? deck.curtain.snow ?? true) })); setMessage("");}}>
+        Снег и сугробы<span/>
+      </button>
       <label>Фон
         <select value={snapshot.curtainEffect} onChange={event=>getSocket()?.emit("curtain:setEffect",{effect:event.target.value as CurtainEffect})}>
           <option value="prism">Призма</option><option value="spotlights">Прожекторы</option>
@@ -61,7 +73,7 @@ export function DirectorSettings({deck,snapshot,safe,toggleSafe,headers}:Props) 
           setMusic(prev=>({...prev,...patch})); setMessage("Сохраните заставку, чтобы применить изменения.");
         }}/>
       </fieldset>
-      <button className="dc-btn" disabled={busy} onClick={save}>{busy?"Сохраняем…":Object.keys(music).length ? "Сохранить заставку" : "Сохранить текст"}</button>
+      <button className="dc-btn" disabled={busy} onClick={save}>{busy?"Сохраняем…":Object.keys(music).length || Object.keys(visuals).length ? "Сохранить заставку" : "Сохранить текст"}</button>
       {message && <p role="status">{message}</p>}
     </section>
     <section>

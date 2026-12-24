@@ -22,7 +22,7 @@ class StagePair extends Component<Props, State> {
     return {
       current: next,
       outgoing: canFade ? (changed ? current.frame : state.outgoing) : undefined,
-      sequence: changed && canFade ? sequence + 1 : sequence
+      sequence: changed ? sequence + 1 : sequence
     };
   }
 
@@ -58,7 +58,7 @@ class StagePair extends Component<Props, State> {
     return <div ref={this.root} className="relative w-full aspect-video isolate overflow-hidden"
       data-transition-ms={current.duration}>
       {outgoing && <div key={sequence - 1} className="absolute inset-0 isolate" inert aria-hidden="true">
-        <StageCanvas {...outgoing}/>
+        <StageCanvas {...outgoing} videoMode="still"/>
       </div>}
       <div key={sequence} className="absolute inset-0 isolate">
         <StageCanvas {...current.frame}/>

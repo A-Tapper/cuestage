@@ -7,7 +7,7 @@ import {
   type Slide
 } from "@annual/shared";
 import { usesHandoff } from "../handoff/HandoffSlide";
-import { StyledMedia } from "../slides/layouts/StyledMedia";
+import { StyledMedia, VideoFrame, type VideoMode } from "../slides/layouts/StyledMedia";
 import { SlideBoundary } from "../slides/SlideBoundary";
 import { embedSrc, EMBED_SANDBOX } from "../slides/embed";
 import { StageCurtain } from "./StageCurtain";
@@ -23,6 +23,7 @@ interface StageCanvasProps {
   showZoomSafe?: boolean;
   enableCurtain?: boolean;
   thumbnail?: boolean;
+  videoMode?: VideoMode;
   /** Export copies only .stage-surface-root, so full-screen media must be drawn inside it. */
   capture?: boolean;
   slotRemainingSec?: number | null;
@@ -32,7 +33,12 @@ interface StageCanvasProps {
 
 export function StageCanvas(props: StageCanvasProps) {
   const slide = props.overrideSlide ?? props.deck.slides[props.snapshot.currentSlideIndex] ?? props.deck.slides[0];
-  return <SlideBoundary slide={slide} className="relative w-full aspect-video"><Stage {...props} /></SlideBoundary>;
+  const mode = props.thumbnail ? "still" : props.videoMode ?? "local";
+  return <SlideBoundary slide={slide} className="relative w-full aspect-video">
+    <VideoFrame.Provider value={{ mode, command: props.snapshot.videoPlayback }}>
+      <Stage {...props} />
+    </VideoFrame.Provider>
+  </SlideBoundary>;
 }
 
 function Stage({
