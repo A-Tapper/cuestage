@@ -29,7 +29,7 @@ export function ShowScreen({deck,snapshot,safe,videoAudio = true}: {
     videoMode={!curtainOpen || blackout || scene ? "still" : videoAudio ? "output" : "monitor"}
     qaOverlay={<>
       {(scene || winter?.snow) && <div style={{position:"absolute",inset:0,zIndex:25,pointerEvents:scene?"auto":"none"}}>
-        <WinterArt key={scene} scene={scene ?? "snow"} count={winter?.count ?? 0}/>
+        <WinterArt key={`${scene}:${winter?.round}`} scene={scene ?? "snow"} count={winter?.count ?? 0} round={winter?.round}/>
       </div>}
       <StageCurtain curtain={{...deck.curtain, title}} open={curtainOpen} effect={curtainEffect}>
         {needsLocalViewer(url) ? <img className="show-demo-art" alt="" src={artworkUrl("illus/rehearsal")}/> :

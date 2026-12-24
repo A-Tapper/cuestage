@@ -1,0 +1,8 @@
+.winter-music {display:grid;grid-template-columns:minmax(0,1fr);gap:8px;min-width:0;padding:12px;border:1px solid var(--line);border-radius:16px;background:#f8f6ff}
+.winter-music strong,.winter-music label {display:flex;align-items:center;gap:8px}
+.winter-music label {font-size:13px;font-variant-numeric:tabular-nums}
+.winter-music select,.winter-music input[type=range] {flex:1;min-width:0;accent-color:var(--violet)}
+.winter-music select {padding:8px;background:white;border:1px solid var(--line);border-radius:10px;font-size:14px;text-overflow:ellipsis}
+.winter-music p {overflow-wrap:anywhere}
+.winter-music p[role=status] {color:var(--ui-accent-ink);font-weight:600}
+.winter-music p[role=alert] {color:#a62339}

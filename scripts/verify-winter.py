@@ -11,6 +11,9 @@ checks = SimpleNamespace(**runpy.run_path(str(Path(__file__).with_name('verify-b
 
 def capture(locator, name):
     if os.getenv('WINTER_SHOTS'):
+        if name != 'flight':
+            locator.evaluate('''async el => Promise.all(el.getAnimations({subtree:true})
+                .filter(a=>a.effect.getTiming().iterations===1).map(a=>a.finished.catch(()=>{})))''')
         locator.screenshot(path=str(Path(os.environ['WINTER_SHOTS']) / (name + '.png')))
 
 
@@ -35,6 +38,7 @@ def check(browser, base, entry):
     with d.expect_popup() as popup:
         checks.click(d, 'Открыть экран')
     stage = popup.value
+    stage.emulate_media(reduced_motion='no-preference')
     stage.set_viewport_size({'width': 960, 'height': 540})
     stage.locator('.show-frame').wait_for()
     art = stage.locator('.wa-art')
@@ -60,18 +64,50 @@ def check(browser, base, entry):
     scene('Предсказания', 'gift')
     checks.click(a, 'Открыть подарок')
     prediction = a.locator('.winter-phone p').inner_text()
+    expect(a.locator('.winter-phone p')).to_have_css('color', 'rgb(255, 255, 255)')
     capture(a.locator('body'), 'phone')
     a.reload()
     checks.click(a, 'Открыть подарок')
     expect(a.locator('.winter-phone p')).to_have_text(prediction)
     scene('Спасибо команде', 'thanks')
+    expect(art.locator('.wa-names')).to_contain_text('Аня')
+    b = join('Борис')
+    expect(art.locator('.wa-names')).to_contain_text('Борис')
+    expect(d.locator('.wa-names')).to_contain_text('Борис')
+    expect(a.locator('body')).not_to_contain_text('Борис')
+    capture(art, 'names')
     scene('Зажжём ёлку', 'tree')
+    if os.getenv('WINTER_DEMO'):
+        stage.clock.install()
     checks.click(a, 'Зажечь огонёк')
+    expect(art.locator('.wa-flight')).to_contain_text('Аня')
+    expect(d.locator('.wa-flight')).to_contain_text('Аня')
+    expect(art.locator('.wa-travel')).to_have_css('animation-name','wa-travel')
+    expect(d.locator('.wa-travel')).to_have_css('animation-name','none')
+    expect(art.locator('.wa-flash')).to_have_css('animation-name','wa-flash')
+    capture(art, 'flight')
+    if os.getenv('WINTER_DEMO'):
+        from PIL import Image
+        from io import BytesIO
+        stage.clock.pause_at(stage.evaluate('Date.now()+100') / 1000)
+        frames = []
+        for ms in range(0,2000,80):
+            if ms == 1520:
+                stage.clock.fast_forward(int(1550 - elapsed))
+            if not ms:
+                elapsed = art.locator('.wa-travel').evaluate('el=>el.getAnimations()[0].currentTime')
+            art.evaluate('''(el,t)=>el.getAnimations({subtree:true}).forEach(a=>{
+                a.pause();a.currentTime=a.effect.target.closest('.wa-flight') ? t : t+2400
+            })''',ms)
+            frames.append(Image.open(BytesIO(art.screenshot())).convert('RGB'))
+        frames[0].save(os.environ['WINTER_DEMO'],save_all=True,append_images=frames[1:],duration=[80]*24+[850],loop=0)
+        stage.clock.resume()
+    expect(art.locator('.wa-flight')).to_have_count(0)
     expect(art).to_contain_text('1 огонёк')
     a.reload()
     expect(a.locator('.winter-phone')).to_contain_text('Твой огонёк')
-    b = join('Борис')
     checks.click(b, 'Зажечь огонёк')
+    expect(art.locator('.wa-flight')).to_contain_text('Борис')
     expect(art).to_contain_text('2 огонька')
     capture(d.locator('body'), 'director')
     pause = d.locator('button[title^="Чёрный экран"]')

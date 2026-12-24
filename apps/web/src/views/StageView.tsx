@@ -5,6 +5,7 @@ import { getSocket } from "../app/socketClient";
 import { ShowScreen } from "../interactive/ShowScreen";
 import { StageSound } from "../interactive/modules/sounds/StageSound";
 import { CurtainMusic } from "../interactive/modules/sounds/CurtainMusic";
+import { WinterMusicOutput, winterMusicActive } from "../winter/Music";
 import { readPin, savePin, useRoom } from "../interactive/useRoom";
 import { StagePreflight } from "../preload/Preflight";
 import { usePresentationStore } from "../store/presentationStore";
@@ -155,6 +156,7 @@ export function StageView() {
       <StageSound key={deckId} popup={clean ? deckId : undefined} connected={ready} live={!!snapshot.broadcastLive}/>
       {deck.curtain.musicUrl && <CurtainMusic key={`music:${deckId}`} popup={clean ? deckId : undefined} url={deck.curtain.musicUrl}
         volume={deck.curtain.musicVolume ?? 35} active={ready && intro && !snapshot.blackout}/>}
+      {clean && ready && winterMusicActive(snapshot) && <WinterMusicOutput key={deckId} deckId={deckId}/>}
       {(permitted || canUnlock) && <button disabled={!ready} aria-pressed={keys && permitted}
         title="Листать стрелками или пробелом" onClick={() => {
           if (!permitted && !keys) {

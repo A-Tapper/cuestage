@@ -35,20 +35,46 @@ try {
   const deckId = (await post('', {title:'Winter', isPublic:true})).deck.id;
   const broadcast = action => post(`/${deckId}/broadcast/${action}`);
   await broadcast('start');
-  function open(role='audience',audienceId='one') {
+  const leaks=[];
+  function open(role='audience',audienceId='one',name='Tester') {
     const socket=io(base(), {transports:['websocket'],reconnection:false,
-      auth:{role,audienceId,deckId,qaPaging:true,pin:role==='director'?'9981':undefined,name:'Tester'}});
+      auth:{role,audienceId,deckId,qaPaging:true,pin:role==='director'?'9981':undefined,name}});
+    if(role==='audience') socket.onAny((event,data)=>{
+      if(event==='winter:names' || event==='winter:spark' || (event==='session:snapshot' && ('names' in data.winter || 'spark' in data.winter))) leaks.push(event);
+    });
     sockets.push(socket);
     return socket;
   }
   let director=open('director');
-  const a=open(), twin=open(), b=open('audience','two');
+  const a=open(), twin=open(), b=open('audience','two','  Мария   И.  '), stage=open('stage');
   await Promise.all(sockets.map(socket=>until(socket,s=>s.winter.scene==='off' && !s.winter.snow)));
   function update(event, params, check) {
     const next=until(director,check);
     director.emit(event,params);
     return next;
   }
+  // Concurrent socket handshakes have no guaranteed ordering.
+  const roster = async socket=>{
+    const payload=await until(socket,()=>true,'winter:names');
+    payload.names.sort();
+    return payload;
+  };
+  const initial=Promise.all([roster(stage),roster(director)]);
+  await update('winter:set',{scene:'thanks'},s=>s.winter.scene==='thanks');
+  for(const payload of await initial) assert.deepEqual(payload,{names:['Tester','Мария И.']});
+  for(const role of ['director','stage']) {
+    const late=open(role);
+    assert.deepEqual(await roster(late),{names:['Tester','Мария И.']});
+    late.disconnect();
+  }
+  const joined=roster(stage);
+  const extra=open('audience','three');
+  assert.deepEqual(await joined,{names:['Tester','Tester','Мария И.']});
+  const left=roster(director);
+  extra.disconnect();
+  assert.deepEqual(await left,{names:['Tester','Мария И.']});
+  const sparks=[[],[]];
+  [stage,director].forEach((socket,i)=>socket.on('winter:spark',payload=>sparks[i].push(payload)));
   const tree = await update('winter:set',{scene:'tree',snow:true},s=>s.winter.scene==='tree');
   const {round}=tree.winter;
   assert.ok(tree.curtainOpen);
@@ -72,6 +98,8 @@ try {
   await update('stage:setBlackout',{enabled:false},s=>!s.blackout);
   b.emit('winter:light',{round});
   await until(director,s=>s.winter.count===2);
+  for(const events of sparks) assert.deepEqual(events,[{name:'Tester',count:1,round},{name:'Мария И.',count:2,round}]);
+  assert.deepEqual(leaks,[]);
   for(const socket of sockets) socket.disconnect();
   await server.close();
   server=await start();
@@ -86,7 +114,7 @@ try {
   const stopping=until(director,s=>!s.broadcastLive && !s.winter.snow && !s.winter.count);
   await broadcast('stop');
   await stopping;
-  console.log('PASS winter: paged phones, shared identity, navigation, QA, blackout, live recovery, reset, curtain and stop');
+  console.log('PASS winter: private names, joins/leaves, sparks, paged phones, shared identity, navigation, QA, blackout, live recovery, reset, curtain and stop');
 } finally {
   for(const socket of sockets) socket.disconnect();
   await server.close();

@@ -117,6 +117,8 @@ export interface ServerToClientEvents {
   "audience:choices": (choices: AudienceChoices) => void;
   "participation:reset": () => void;
   "winter:lit": (payload: { round: number }) => void;
+  "winter:names": (payload: { names: string[] }) => void;
+  "winter:spark": (payload: { name: string; count: number; round: number }) => void;
   "session:snapshot": (snapshot: PresentationSnapshot) => void;
   "stage:originals": (catalog: OriginalCatalog, icons: Record<string, string>) => void;
   "deck:updated": (deck: PublicPresentationConfig) => void;

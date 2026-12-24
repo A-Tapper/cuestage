@@ -54,7 +54,7 @@ export function connectPresentationSocket(opts: ConnectSocketOptions): () => voi
   activeSocket = socket;
   usePresentationStore.setState({
     choices: null, snapshot: null, reactions: [], participantId: "", stageCanControl: false, stageCanUnlock:false,
-    laser: null, mirrorSlide: null, winterLit: null,
+    laser: null, mirrorSlide: null, winterLit: null, winterNames: [],
     deck: store.deck?.id === opts.deckId ? store.deck : null, lastNotice: null, connectionError: null
   });
   socket.on("session:access", access => {
@@ -62,6 +62,9 @@ export function connectPresentationSocket(opts: ConnectSocketOptions): () => voi
   });
   socket.on("winter:lit", ({round}) => {
     if (activeSocket === socket) usePresentationStore.setState({winterLit:round});
+  });
+  socket.on("winter:names", ({names}) => {
+    if (activeSocket === socket) usePresentationStore.setState({winterNames:names});
   });
   socket.on("audience:choices", choices => {
     if (activeSocket === socket) usePresentationStore.setState({ choices });
@@ -85,6 +88,10 @@ export function connectPresentationSocket(opts: ConnectSocketOptions): () => voi
   });
 
   socket.on("session:snapshot", (snapshot) => {
+    if (activeSocket !== socket) return;
+    if (snapshot.winter?.scene !== "thanks" && usePresentationStore.getState().winterNames.length) {
+      usePresentationStore.setState({winterNames:[]});
+    }
     usePresentationStore.getState().setSnapshot(snapshot);
   });
 

@@ -1,4 +1,6 @@
-import { memo, useId } from "react";
+import { memo, useEffect, useId, useRef, useState, type CSSProperties } from "react";
+import { usePresentationStore } from "../store/presentationStore";
+import { getSocket } from "../app/socketClient";
 import "./art.css";
 
 type Scene = "snow" | "gift" | "thanks" | "tree" | "celebrate";
@@ -87,8 +89,7 @@ function Present({ id }: { id: string }) {
 }
 
 function Ornament({ id }: { id: string }) {
-  return <g transform="translate(958 364)">
-    <path d="M0-365V-120" stroke={yellow} strokeWidth="3"/>
+  return <g transform="translate(640 278) scale(.24)">
     <g transform="translate(0 -142) scale(.72)"><Bow id={id}/></g>
     <rect x="-25" y="-142" width="50" height="51" rx="8" fill={`url(#${id}foil)`}/>
     <path d={heart} fill={`url(#${id}gold)`}/>
@@ -106,7 +107,131 @@ const bulbs = tiers.flatMap(({ size, width, y }) => Array.from({ length: size },
   return { x: t*width, y: y+35*(1-t*t) };
 }));
 
-function Tree({ id, count, finale }: { id: string; count: number; finale: boolean }) {
+function lightPosition(i:number) {
+  if (i < bulbs.length) return bulbs[(i*27+54)%bulbs.length];
+  i = (i-bulbs.length)%144;
+  const { width, y } = tiers[i%tiers.length];
+  return {x:((i*89)%149/74-1)*width*.65, y:y-19+(i*61)%29};
+}
+
+// Name lanes stay clear of both the message and the artwork, even on a full screen.
+const lanes = [[216,144],[630,124],[1060,116],[1064,666],[644,651],[216,664]];
+function NameTag({name}:{name:string}) {
+  const label = Array.from(name);
+  const size = Math.min(29, 630/label.length);
+  return <g className="wa-tag">
+    <rect x="-183" y="-25" width="366" height="50" rx="25" fill="#291962" fillOpacity=".9" stroke="#c5acff"/>
+    <path d={sparkle} transform="translate(-158 0) scale(.5)" fill={yellow}/>
+    <text fill="white" fontSize={size} fontWeight="700" textAnchor="middle" y={size*.34}
+      textLength={label.length>10 ? Math.min(290,label.length*18) : undefined} lengthAdjust="spacingAndGlyphs">{name}</text>
+  </g>;
+}
+
+function ThankYouNames() {
+  const names = usePresentationStore(s=>s.winterNames);
+  const group = useRef<SVGGElement>(null);
+  // Lay out in circular coordinates before stretching horizontally. Bounding each
+  // label by a disc in that space keeps adjacent tracks clear at every angle.
+  const tracks = Math.max(1,Math.ceil(names.length/25));
+  const spacing = Math.min(86,150/Math.max(1,tracks-1));
+  const radii = Array.from({length:tracks},(_,i)=>249+(i-(tracks-1)/2)*spacing);
+  const slots = radii.map((radius,i)=>{
+    const end = (i+1)*(radii[0]+radius)/2;
+    const at = (v:number)=>Math.round(v*names.length/(249*tracks));
+    return {start:at(end-radius),size:at(end)-at(end-radius),radius};
+  });
+  useEffect(()=>{
+    const items = Array.from(group.current!.querySelectorAll<SVGGElement>('.wa-orbiter'),el=>({
+      el, radius:Number(el.dataset.radius), angle:Number(el.dataset.angle), speed:Number(el.dataset.speed)
+    }));
+    if(!items.length) return;
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+    let frame=0;
+    function move() {
+      const t = reduced.matches ? 0 : performance.now()/1000;
+      for (const {el,radius,angle,speed} of items) {
+        const a = angle+t*speed;
+        el.setAttribute('transform',`translate(${1.78*radius*Math.cos(a)} ${radius*Math.sin(a)})`);
+      }
+      if(!reduced.matches) frame=requestAnimationFrame(move);
+    }
+    function restart(){cancelAnimationFrame(frame);move();}
+    restart();
+    reduced.addEventListener('change',restart);
+    return ()=>{cancelAnimationFrame(frame);reduced.removeEventListener('change',restart)};
+  },[names]);
+  return <g transform="translate(640 360)" ref={group}>
+    <g className="wa-names">{slots.map(({start,size,radius},i)=>{
+      const diameter=Math.min(spacing,2*radius*Math.sin(Math.PI/Math.max(2,size)));
+      const font=Math.min(25,diameter*.39);
+      const width=diameter*1.41;
+      return <g key={i}>
+        <ellipse rx={radius*1.78} ry={radius} fill="none" stroke={i%2 ? yellow : '#d4caff'} strokeOpacity=".36" strokeWidth="1.5"/>
+        {names.slice(start,start+size).map((name,j)=>{
+          const angle=2*Math.PI*(j+.35*i)/size;
+          return <g className="wa-orbiter" key={j} data-radius={radius} data-angle={angle} data-speed={(i%2?-1:1)*(19+i*2)/radius}>
+            <rect x={-width/2} y={-font*.69} width={width} height={font*1.38} rx={font} fill="#2a1b68" stroke="#bca6ff" strokeOpacity=".55"/>
+            <path d={sparkle} transform={`translate(${-width*.39} 0) scale(${font*.013})`} fill={yellow}/>
+            <text textAnchor="middle" x={width*.05} y={font*.33} fontWeight="600" fill="white" fontSize={font}
+              textLength={Math.min(width*.74,Array.from(name).length*font*.57)} lengthAdjust="spacingAndGlyphs">{name}</text>
+          </g>;
+        })}
+      </g>;
+    })}</g>
+  </g>;
+}
+
+type Spark = {name:string; count:number; round:number};
+function LightShow({id,count,round}:{id:string;count:number;round?:number}) {
+  const [flights, setFlights] = useState<Spark[]>([]);
+  const [waiting,setWaiting] = useState<number>();
+  const [arrived,setArrived] = useState(0);
+  useEffect(()=>{
+    const socket = getSocket();
+    const pending:Spark[] = [];
+    let timer:number | undefined;
+    function launch() {
+      const batch = pending.splice(0,lanes.length);
+      setWaiting(undefined);
+      setFlights(batch);
+      if (!batch.length) {timer=undefined;return;}
+      timer = window.setTimeout(()=>{
+        setArrived(batch[batch.length-1].count);
+        timer = window.setTimeout(launch,520);
+      },1520);
+    }
+    function receive(spark:Spark) {
+      if (spark.round!==round) return;
+      pending.push(spark);
+      if (timer===undefined) {
+        setWaiting(spark.count);
+        timer=window.setTimeout(launch,180);
+      }
+    }
+    socket?.on("winter:spark",receive);
+    return ()=>{socket?.off("winter:spark",receive);window.clearTimeout(timer);pending.length=0;};
+  },[round]);
+  const first = flights[0]?.count ?? waiting;
+  const visible = first ? Math.max(arrived,first-1) : count;
+  return <>
+    <Tree id={id} count={visible} finale={false}/>
+    {flights.map(({count:n,name},i)=>{
+      const {x,y} = lightPosition(n-1);
+      const [sx,sy] = lanes[(i+flights[0].count-1)%lanes.length];
+      return <g key={n} transform={`translate(${964+x} ${y})`} className="wa-flight">
+        <g className="wa-travel" style={{"--dx":`${sx-964-x}px`,"--dy":`${sy-y}px`} as CSSProperties}>
+          <NameTag name={name}/><path className="wa-comet" d={sparkle} fill={yellow}/>
+        </g>
+        <g className="wa-flash">
+          <circle r="68" fill={`url(#${id}glow)`}/><circle r="39" fill="none" stroke={yellow} strokeWidth="2"/>
+          <path d={sparkle} fill="white" transform="scale(1.7)"/>
+        </g>
+      </g>;
+    })}
+  </>;
+}
+
+const Tree = memo(function Tree({ id, count, finale }: { id: string; count: number; finale: boolean }) {
   return <g transform="translate(964 0)">
     <ellipse cy="635" rx="222" ry="24" fill="#130845" opacity=".35"/>
     <rect x="-31" y="553" width="62" height="87" rx="13" fill={`url(#${id}foil)`}/>
@@ -116,7 +241,7 @@ function Tree({ id, count, finale }: { id: string; count: number; finale: boolea
     </g>).reverse()}
     {bulbs.map((_, i) => {
       const lit = finale || i < count;
-      const { x, y } = bulbs[(i*27+54)%bulbs.length];
+      const { x, y } = lightPosition(i);
       return <g key={i} transform={`translate(${x} ${y})`}>
         {lit && <circle r="22" fill={`url(#${id}glow)`} className="wa-shine" style={{ animationDelay: `-${(x+y)%3}s` }}/>}
         <circle r={lit ? 7 : 5} fill={lit ? "#fffbb0" : "#6249be"} stroke={lit ? yellow : "#cbbaff"}/>
@@ -124,9 +249,8 @@ function Tree({ id, count, finale }: { id: string; count: number; finale: boolea
     })}
     {/* A second layer of tiny lights fills the branches after the garland. */}
     {Array.from({ length: finale ? 144 : Math.max(0, Math.min(144, count-bulbs.length)) }, (_, i) => {
-      const { width, y } = tiers[i%tiers.length];
-      const x = ((i*89)%149/74-1)*width*.65;
-      return <circle key={i} cx={x} cy={y-19+(i*61)%29} r={i%3+1.5} fill={i%2 ? yellow : "white"}/>;
+      const { x,y } = lightPosition(i+bulbs.length);
+      return <circle key={i} cx={x} cy={y} r={i%3+1.5} fill={i%2 ? yellow : "white"}/>;
     })}
     <g transform="translate(0 104)">
       {finale && <circle r="115" className="wa-shine" fill={`url(#${id}glow)`}/>}
@@ -134,7 +258,7 @@ function Tree({ id, count, finale }: { id: string; count: number; finale: boolea
       {finale && <path d={sparkle} fill="white" transform="translate(-12 -11) scale(1.2)"/>}
     </g>
   </g>;
-}
+});
 
 function Fireworks() {
   return <g>{[[727,180,1],[1158,270,.87],[610,520,.62],[1171,82,.48]].map(([x,y,r], i) =>
@@ -158,7 +282,7 @@ function lightCount(n: number) {
   return `${n.toLocaleString("ru-RU")} ${word}`;
 }
 
-export const WinterArt = memo(function WinterArt({ scene, count }: { scene: Scene; count: number }) {
+export const WinterArt = memo(function WinterArt({ scene, count, round }: { scene: Scene; count: number; round?:number }) {
   const id = "winter" + useId().replace(/:/g, "");
   if (scene === "snow") return <svg className="wa-art" viewBox="0 0 1280 720" aria-hidden="true"><Snow edge/></svg>;
   const [first, second, ...body] = copy[scene];
@@ -168,6 +292,16 @@ export const WinterArt = memo(function WinterArt({ scene, count }: { scene: Scen
   return <svg className="wa-art wa-full" viewBox="0 0 1280 720" role="img" aria-label={[title,...body,scene === "tree" ? tally : ""].join(" ")}>
     <Paint id={id}/>
     <rect width="1280" height="720" fill={`url(#${id}sky)`}/>
+    {scene === 'thanks' ? <>
+      <ellipse cx="640" cy="360" rx="624" ry="360" opacity=".42" fill={`url(#${id}haze)`}/>
+      <Snow edge={false}/>
+      <ThankYouNames/>
+      <g className="wa-copy" textAnchor="middle" fill="white">
+        <Ornament id={id}/>
+        <text x="640" y="379" fontSize="49" fontWeight="750" letterSpacing="-2">{first} <tspan fill={yellow}>{second}</tspan></text>
+        {body.map((line,i)=><text key={line} x="640" y={415+i*24} fontSize="19" fill="#faf8ff">{line}</text>)}
+      </g>
+    </> : <>
     <ellipse cx="986" cy="327" rx="525" ry="655" fill={`url(#${id}haze)`}/>
     <rect x="646" width="634" height="720" fill={`url(#${id}grid)`}/>
     <g transform="translate(953 357) rotate(-39)" stroke="white" strokeOpacity=".24" fill="none" strokeWidth="2">
@@ -179,8 +313,10 @@ export const WinterArt = memo(function WinterArt({ scene, count }: { scene: Scen
     <circle cx="792" cy="77" r="17" fill={`url(#${id}violet)`}/>
     <circle cx="1164" cy="649" r="12" fill={`url(#${id}gold)`}/>
     {finale && <Fireworks/>}
-    {scene === "gift" ? <Present id={id}/> : scene === "thanks" ? <Ornament id={id}/> : <Tree id={id} count={count} finale={finale}/>}
-    <g fill="white">
+    <g className="wa-enter">
+      {scene === "gift" ? <Present id={id}/> : finale ? <Tree id={id} count={count} finale/> : <LightShow id={id} count={count} round={round}/>}
+    </g>
+    <g fill="white" className="wa-copy">
       <path d={sparkle} transform="translate(88 78) scale(.86)" fill={yellow}/>
       <text x="120" y="85" fontSize="20" fontWeight="700" letterSpacing="3" fill="#e3ddff">CORE  /  2027</text>
       <g fontSize={scene === "gift" ? 81 : 89} fontWeight="750" letterSpacing="-4">
@@ -193,5 +329,7 @@ export const WinterArt = memo(function WinterArt({ scene, count }: { scene: Scen
         <text x="66" y="11" fontSize="34" fontWeight="700" fill={yellow}>{tally}</text>
       </g>}
     </g>
+    </>}
+    <rect className="wa-sweep" width="1280" height="720" fill={`url(#${id}glow)`}/>
   </svg>;
 });

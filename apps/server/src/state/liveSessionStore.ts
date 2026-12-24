@@ -291,11 +291,11 @@ export class LiveSessionStore {
     return this.lights.has(id) ? this.winter.round : undefined;
   }
 
-  lightWinter(id: string, round: number): boolean {
-    if (this.winter.scene !== "tree" || this.winter.round !== round || this.blackout || !this.curtainOpen || this.lights.has(id)) return false;
+  lightWinter(id: string, round: number): number | undefined {
+    if (this.winter.scene !== "tree" || this.winter.round !== round || this.blackout || !this.curtainOpen || this.lights.has(id)) return;
     this.db.db.prepare("INSERT INTO winter_lights(deck_id,round,audience_id) VALUES(?,?,?)").run(this.deckId, round, id);
     this.lights.add(id);
-    return true;
+    return this.lights.size;
   }
 
   setFloorMode(mode: FloorControlMode): void {

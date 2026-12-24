@@ -45,6 +45,7 @@ interface PresentationStoreState {
   audienceName: string;
   participantId: string;
   winterLit: number | null;
+  winterNames: string[];
   stageCanControl: boolean;
   stageCanUnlock: boolean;
   choices: AudienceChoices | null;
@@ -74,6 +75,7 @@ export const usePresentationStore = create<PresentationStoreState>((set) => ({
   audienceName: getSavedAudienceName(),
   participantId: "",
   winterLit: null,
+  winterNames: [],
   stageCanControl: false,
   stageCanUnlock: false,
   choices: null,
