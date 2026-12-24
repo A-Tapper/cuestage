@@ -116,6 +116,7 @@ export class LiveSessionStore {
 
   clampCurrentSlide(index = this.currentSlideIndex): void {
     const nextIdx = this.clampSlideIndex(index);
+    if (this.videoPlayback?.slideId !== this.config.slides[nextIdx]?.id) this.videoPlayback = null;
     const nextStep = this.clampStepIndex(this.currentStepIndex, this.config.slides[nextIdx]);
     if (nextIdx !== this.currentSlideIndex || nextStep !== this.currentStepIndex) {
       this.currentSlideIndex = nextIdx;
@@ -200,6 +201,7 @@ export class LiveSessionStore {
     }
     if (this.currentSlideIndex > 0) {
       this.currentSlideIndex -= 1;
+      this.videoPlayback = null;
       this.currentStepIndex = getSlideMaxStep(this.getCurrentSlide());
       this.interactive.syncToSlide(this.getCurrentSlide());
       this.persistNav();
@@ -234,6 +236,7 @@ export class LiveSessionStore {
   }
 
   setVideoCommand(slideId: string, action: "play" | "pause" | "restart"): void {
+    if (slideId !== this.getCurrentSlide()?.id) return;
     this.videoNonce += 1;
     this.videoPlayback = {
       slideId,

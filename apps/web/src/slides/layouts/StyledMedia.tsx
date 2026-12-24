@@ -1,6 +1,8 @@
-import { useEffect, useRef, type CSSProperties } from "react";
-import type { ImageFitMode, MediaTreatment, VideoPlaybackOptions } from "@annual/shared";
-import { usePresentationStore } from "../../store/presentationStore";
+import { createContext, useContext, useLayoutEffect, useRef, type CSSProperties } from "react";
+import type { ImageFitMode, MediaTreatment, VideoPlaybackOptions, PresentationSnapshot } from "@annual/shared";
+
+export type VideoMode = "local" | "output" | "monitor" | "still";
+export const VideoFrame = createContext<{mode: VideoMode; command?: PresentationSnapshot["videoPlayback"]}>({mode:"local"});
 
 export interface StyledMediaProps {
   kind: "image" | "video";
@@ -51,7 +53,8 @@ export function StyledMedia({
 }: StyledMediaProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const bgVideoRef = useRef<HTMLVideoElement>(null);
-  const cmd = usePresentationStore((s) => (syncPlayback ? s.snapshot?.videoPlayback : null));
+  const { mode, command } = useContext(VideoFrame);
+  const cmd = syncPlayback && slideId && command?.slideId === slideId ? command : null;
 
   const backdrop = mediaStyle?.backdrop ?? "none";
   const blendMode = mediaStyle?.blendMode ?? "normal";
@@ -61,20 +64,25 @@ export function StyledMedia({
 
   const autoplay = videoOptions?.autoplay ?? true;
   const loop = videoOptions?.loop ?? true;
-  const muted = videoOptions?.muted ?? true;
-  const controls = videoOptions?.controls ?? false;
+  const silent = mode === "monitor" || mode === "still";
+  const muted = silent || (videoOptions?.muted ?? true);
+  const controls = !silent && (videoOptions?.controls ?? false);
 
-  useEffect(() => {
-    if (!syncPlayback || kind !== "video" || !cmd || !slideId || cmd.slideId !== slideId) return;
-    const apply = (el: HTMLVideoElement | null) => {
-      if (!el) return;
-      if (cmd.restart) el.currentTime = 0;
-      if (cmd.playing) void el.play().catch(() => {});
+  const playing = mode !== "still" && (cmd?.playing ?? autoplay);
+  const restarted = useRef<number | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (kind !== "video") return;
+    const players = [videoRef.current, bgVideoRef.current];
+    for (const el of players) {
+      if (!el) continue;
+      if (cmd?.restart && restarted.current !== cmd.nonce) el.currentTime = 0;
+      if (playing) void el.play().catch(() => {});
       else el.pause();
-    };
-    apply(videoRef.current);
-    apply(bgVideoRef.current);
-  }, [syncPlayback, kind, cmd?.nonce, cmd?.slideId, cmd?.playing, cmd?.restart, slideId]);
+    }
+    restarted.current = cmd?.nonce;
+    // Capture the actual nodes: refs may already point to the next slide on cleanup.
+    return () => { for (const el of players) el?.pause(); };
+  }, [kind, src, slideId, backdrop, playing, cmd?.nonce, cmd?.restart]);
 
   const containerBg =
     backdrop === "dark"
@@ -122,7 +130,6 @@ export function StyledMedia({
             ref={bgVideoRef}
             key={`bg-${src}`}
             src={src}
-            autoPlay={autoplay}
             loop={loop}
             muted
             playsInline
@@ -145,7 +152,6 @@ export function StyledMedia({
           poster={poster}
           key={src}
           src={src}
-          autoPlay={autoplay}
           loop={loop}
           muted={muted}
           controls={controls}

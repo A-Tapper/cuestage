@@ -11,6 +11,23 @@ import { usePresentationStore } from "../store/presentationStore";
 import { Logo } from "../team/Logo";
 import { usePresentationWindow } from "../components/StageLauncher";
 
+// Across presentation tabs on the same machine, keep the first output until it closes.
+function useVideoOutput(deckId: string | undefined, ready: boolean) {
+  const [owner, setOwner] = useState<string>();
+  useEffect(() => {
+    if (!deckId || !ready || !navigator.locks) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    void navigator.locks.request(`cuestage-video:${deckId}`, { signal }, () => {
+      if (signal.aborted) return;
+      setOwner(deckId);
+      return new Promise<void>(resolve => signal.addEventListener("abort", () => resolve(), { once: true }));
+    }).catch(error => { if (!signal.aborted) console.warn("Video output unavailable", error); });
+    return () => { controller.abort(); setOwner(undefined); };
+  }, [deckId, ready]);
+  return ready && (!navigator.locks || owner === deckId);
+}
+
 export function StageView() {
   const { deckId } = useParams<{ deckId?: string }>();
   const clean = new URLSearchParams(location.search).get("display") === "zoom";
@@ -19,6 +36,7 @@ export function StageView() {
   const hidden = clean && !panel;
   const [pin, setPin] = useState("");
   const {deck, snapshot, ready, phase, error, notice, retry} = useRoom({deckId, role:"stage", pin});
+  const videoAudio = useVideoOutput(deckId, ready);
   const permitted = usePresentationStore(s => s.stageCanControl);
   const canUnlock = usePresentationStore(s => s.stageCanUnlock);
   const [safe, setSafe] = useState(false);
@@ -119,7 +137,7 @@ export function StageView() {
   return <div ref={container} className="show-page" data-idle={hidden || (idle && !message)}
     onPointerMove={clean && hidden ? e => { if (e.clientY >= window.innerHeight - 12) setPanel(true); } : undefined}>
     <div className="show-window">
-      <ShowScreen deck={deck} snapshot={snapshot} safe={safe}/>
+      <ShowScreen deck={deck} snapshot={snapshot} safe={safe} videoAudio={videoAudio}/>
     </div>
     <StagePreflight key={deckId} deck={deck} index={snapshot.currentSlideIndex} ready={ready} live={clean || !!snapshot.broadcastLive}/>
     {!hidden && message && <div className="show-alert" role="alert">{message}

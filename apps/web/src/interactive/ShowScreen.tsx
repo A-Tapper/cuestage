@@ -12,7 +12,8 @@ import "./show.css";
 import { artworkUrl } from "../handoff/artwork";
 import { audienceLink, needsLocalViewer } from "./audienceLink";
 
-export function ShowScreen({deck,snapshot,safe}: {
+export function ShowScreen({deck,snapshot,safe,videoAudio = true}: {
+  videoAudio?: boolean;
   deck:PublicPresentationConfig; snapshot:PresentationSnapshot; safe:boolean;
 }) {
   const {interactive, curtainOpen, curtainEffect, blackout, qrOverlayOpen} = snapshot;
@@ -22,6 +23,7 @@ export function ShowScreen({deck,snapshot,safe}: {
   const url = audienceLink(deck);
   const title = deck.curtain.title || deck.title;
   const slide = <PlaybackStage deck={deck} snapshot={snapshot} enableCurtain={false} showZoomSafe={safe}
+    videoMode={!curtainOpen || blackout ? "still" : videoAudio ? "output" : "monitor"}
     qaOverlay={<>
       <StageCurtain curtain={{...deck.curtain, title}} open={curtainOpen} effect={curtainEffect}>
         {needsLocalViewer(url) ? <img className="show-demo-art" alt="" src={artworkUrl("illus/rehearsal")}/> :

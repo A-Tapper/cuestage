@@ -326,7 +326,7 @@ export function DirectorView() {
               if (laserMode) getSocket()?.emit("stage:laser", { x: 0, y: 0, active: false });
             }}
           >
-            <ShowScreen deck={deck} snapshot={snapshot} safe={safe}/>
+            <ShowScreen deck={deck} snapshot={snapshot} safe={safe} videoAudio={false}/>
           </div>
           <div className="dc-controls">
             <button className="dc-btn" disabled={first} onClick={()=>getSocket()?.emit("step:prev")}><ChevronLeft/>Назад</button>
