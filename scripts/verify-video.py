@@ -57,6 +57,7 @@ def check_video(browser, base, entry):
     clip = page.locator('.le-studio-preview [data-canvas-el="clip"]')
     clip.locator('video').first.wait_for()
     page.wait_for_function('document.querySelector(".le-studio-preview video")?.readyState >= 2')
+    assert page.evaluate('Array.from(document.querySelectorAll("video")).every(v => v.paused && v.muted && v.preload === "metadata")')
     page.evaluate('document.fonts.ready')
     cdp = page.context.new_cdp_session(page)
 

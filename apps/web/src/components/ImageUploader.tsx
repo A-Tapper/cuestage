@@ -202,7 +202,7 @@ export function ImageUploader({
         className="ep-drop"
       >
         {imageUrl && isVideoUrl ? (
-          <video src={imageUrl} muted playsInline />
+          <video src={imageUrl} muted playsInline preload="metadata" />
         ) : imageUrl ? (
           <img src={imageUrl} alt="" decoding="async" />
         ) : (

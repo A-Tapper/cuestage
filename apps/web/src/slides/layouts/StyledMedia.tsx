@@ -124,7 +124,7 @@ export function StyledMedia({
       className={`${className} overflow-hidden flex items-center justify-center`}
       style={containerStyle}
     >
-      {backdrop === "blur" &&
+      {backdrop === "blur" && !(kind === "video" && mode === "still") &&
         (kind === "video" ? (
           <video
             ref={bgVideoRef}
@@ -149,6 +149,7 @@ export function StyledMedia({
       {kind === "video" ? (
         <video
           ref={videoRef}
+          preload={mode === "still" ? "metadata" : "auto"}
           poster={poster}
           key={src}
           src={src}

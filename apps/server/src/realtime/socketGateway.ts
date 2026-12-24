@@ -962,14 +962,18 @@ export function attachSocketGateway(
       broadcastSnapshotNow(deckId);
     });
 
-    socket.on("reactions:send", ({ emoji }) => {
-      const burst = interactive.reactions.tryCreateBurst(socket.id, emoji);
-      if (!burst) return;
-      if (role === "audience") recordAction(room, participant, "REACTION");
+    const showReaction = (burst: import("@annual/shared").ReactionBurstPayload) => {
       io.to(`live:${deckId}:stage`)
         .to(`live:${deckId}:director`)
         .to(`live:${deckId}:speaker`)
         .emit("reaction:burst", burst);
+    };
+    socket.on("reactions:send", ({ emoji }) => {
+      if (store.isBlackout()) return;
+      const burst = interactive.reactions.tryCreateBurst(socket.id, emoji, showReaction);
+      if (!burst) return;
+      if (role === "audience") recordAction(room, participant, "REACTION");
+      showReaction(burst);
     });
   };
   io.on("connection", socket => guarded("Socket connection", () => accept(socket), () => socket.disconnect(true)));

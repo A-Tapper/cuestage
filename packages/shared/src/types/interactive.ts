@@ -100,7 +100,7 @@ export interface LeaderboardEntry {
 export type ReactionEmoji = "👏" | "🔥" | "🚀" | "❤️" | "✨";
 
 export const REACTION_EMOJIS: ReactionEmoji[] = ["👏", "🔥", "🚀", "❤️", "✨"];
-export const MAX_VISIBLE_REACTIONS = 4;
+export const MAX_VISIBLE_REACTIONS = 15;
 export const REACTION_LIFETIME_MS = 2000;
 export const QA_PAGE_SIZE = 15;
 

@@ -225,8 +225,11 @@ export class LiveSessionStore {
 
   setBlackout(enabled: boolean): void {
     this.blackout = Boolean(enabled);
+    if (this.blackout) this.interactive.reactions.clearDisplay();
     this.persistNav();
   }
+
+  isBlackout(): boolean { return this.blackout; }
 
   setQrOverlay(open: boolean): void {
     this.qrOverlayOpen = Boolean(open);
