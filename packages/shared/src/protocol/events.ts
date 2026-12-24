@@ -32,6 +32,8 @@ export type AudienceChoices = {
   qaVotes?: string[];
   polls: Record<string, number>;
   quizzes: Record<string, number>;
+  /** Own place among all players of the revealed rounds, by quiz group. */
+  quizRanks?: Record<string, { rank: number; score: number }>;
   pollWords?: Record<string, string[]>;
 };
 export interface LaserPointerPayload {

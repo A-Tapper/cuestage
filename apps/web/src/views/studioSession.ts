@@ -65,6 +65,9 @@ export function useStudioSession(login: string, id: string | undefined, slideId:
       setPeers([]);
     });
     socket.connect();
+    // The server closes the socket of an ended session, and socket.io does not return from that by itself.
+    const relogin = () => { socket.disconnect().connect(); };
+    window.addEventListener("cue-login", relogin);
 
     // Reconcile after a sleeping tab or dropped connection, even if sockets are blocked.
     const controller = new AbortController();
@@ -85,6 +88,7 @@ export function useStudioSession(login: string, id: string | undefined, slideId:
       controller.abort();
       window.clearInterval(timer);
       window.removeEventListener("focus", check);
+      window.removeEventListener("cue-login", relogin);
       socket.removeAllListeners();
       socket.disconnect();
       socketRef.current = null;

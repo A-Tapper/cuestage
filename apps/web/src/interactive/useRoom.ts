@@ -33,7 +33,8 @@ export function useRoom({role, deckId, name, login, pin, directorKey}: ConnectSo
   useEffect(() => {
     lastFrame.current = null;
     setRecovery(null);
-  }, [deckId, enabled, role, login, name, pin, directorKey]);
+    // The stage picture is the same with and without a PIN: entering one mid-show must not blank it.
+  }, [deckId, enabled, role, login, name, role === "stage" ? "" : pin, directorKey]);
 
   useEffect(() => {
     if (!deckId || !enabled) return;
@@ -84,7 +85,10 @@ export function useRoom({role, deckId, name, login, pin, directorKey}: ConnectSo
       socket.on("audience:choices", check);
       socket.on("connect_error", e => {
         if (role !== "director" && /эфир|вещани|не найден/i.test(e.message)) update("waiting");
-        else if (!socket.active && role !== "audience") update("denied");
+        else if (!socket.active && role !== "audience") {
+          update("denied");
+          window.dispatchEvent(new Event("cue-expired"));
+        }
         else update("offline");
       });
       socket.on("disconnect", reason => {
@@ -97,6 +101,7 @@ export function useRoom({role, deckId, name, login, pin, directorKey}: ConnectSo
           lastFrame.current = null;
           usePresentationStore.setState({deck:null,snapshot:null,mirrorSlide:null});
           update(role === "director" ? "offline" : "waiting");
+          window.dispatchEvent(new Event("cue-expired"));
         } else update("offline");
       });
       // Discard accidental clicks queued while disconnected, before Socket.IO
@@ -124,7 +129,13 @@ export function useRoom({role, deckId, name, login, pin, directorKey}: ConnectSo
     };
   }, [phase, retry, attempt, enabled, deckId]);
 
-  const frozen = phase === "offline" && enabled && lastFrame.current?.deck.id === deckId ? lastFrame.current : null;
+  // An open socket keeps the cookie it connected with, so a new sign-in needs a new socket.
+  useEffect(() => {
+    window.addEventListener("cue-login", retry);
+    return () => window.removeEventListener("cue-login", retry);
+  }, [retry]);
+
+  const frozen = phase !== "ready" && enabled && lastFrame.current?.deck.id === deckId ? lastFrame.current : null;
   return {phase, retry, error, notice, recovery, deck: frozen?.deck ?? (deck?.id === deckId ? deck : null),
     snapshot: frozen?.snapshot ?? (matched ? snapshot : null), ready: phase === "ready" && matched && connected};
 }

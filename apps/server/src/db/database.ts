@@ -122,14 +122,24 @@ export function createDatabase(dbFilePath: string): AppDatabase {
       config_json TEXT NOT NULL,
       PRIMARY KEY (deck_id, version)
     );
-    CREATE TRIGGER IF NOT EXISTS archive_deck_version
+    -- Recreated at every start: databases of earlier releases hold a trigger that kept only 32 versions.
+    DROP TRIGGER IF EXISTS archive_deck_version;
+    CREATE TRIGGER archive_deck_version
     AFTER UPDATE OF version ON decks WHEN NEW.version > OLD.version
     BEGIN
       INSERT INTO deck_history (deck_id, version, title, saved_at, slide_count, config_json)
       VALUES (OLD.id, OLD.version, OLD.title, OLD.updated_at,
               coalesce(json_array_length(OLD.config_json, '$.slides'), 0), OLD.config_json);
-      DELETE FROM deck_history WHERE deck_id = OLD.id AND version < NEW.version - 32;
+      -- Keep the last 32 versions, then the last one of each hour (48) and of each UTC day (30): at most 110 rows per deck.
+      DELETE FROM deck_history WHERE deck_id = OLD.id AND version < NEW.version - 32
+        AND version NOT IN (SELECT max(version) FROM deck_history
+          WHERE deck_id = OLD.id AND saved_at / 3600000 > NEW.updated_at / 3600000 - 48 GROUP BY saved_at / 3600000)
+        AND version NOT IN (SELECT max(version) FROM deck_history
+          WHERE deck_id = OLD.id AND saved_at / 86400000 > NEW.updated_at / 86400000 - 30 GROUP BY saved_at / 86400000);
     END;
+    -- The deck list reads these columns only; without the index SQLite walks every config_json to reach them.
+    CREATE INDEX IF NOT EXISTS decks_list
+      ON decks(id, version, is_active, updated_at, owner_login, shared_with_json, is_public);
   `);
 
   const qaCols = db.prepare("PRAGMA table_info(qa_questions)").all() as { name: string }[];

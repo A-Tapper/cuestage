@@ -18,7 +18,7 @@ import { downloadFile, useTeam } from "../team/api";
 import { PackageReview } from "../components/PackageReview";
 import { VersionHistory } from "../components/VersionHistory";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type SetStateAction } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useBlocker, useNavigate, useParams } from "react-router-dom";
 import {
   currentCanvas,
   duplicateSlide,
@@ -152,7 +152,6 @@ export function DeckStudioView() {
   const [newDeckPublic, setNewDeckPublic] = useState(false);
   const [listLoading, setListLoading] = useState(true);
   const [listError,setListError]=useState("");
-  const [leaveTo,setLeaveTo]=useState("");
   const latestList=useRef(0);
   const latestDeck=useRef(0);
   const [shareTargetDeck, setShareTargetDeck] = useState<DeckSummary | null>(null);
@@ -526,6 +525,13 @@ export function DeckStudioView() {
     };
   }, [deckId, authHeaders]);
 
+  // Any way out of the deck inside the app, the browser Back button included.
+  const leaving = useBlocker(({ currentLocation, nextLocation }) =>
+    hasUnsavedChanges && !deckError && currentLocation.pathname !== nextLocation.pathname);
+  // Once everything is saved, by the dialog's button or by autosave behind it, there is nothing left to ask.
+  useEffect(() => {
+    if (leaving.state === "blocked" && !hasUnsavedChanges) leaving.proceed();
+  }, [leaving, hasUnsavedChanges]);
   // Warn before closing tab with unsaved changes
   useEffect(() => {
     if (!deckId || !hasUnsavedChanges) return;
@@ -644,6 +650,8 @@ export function DeckStudioView() {
   };
 
   const logout = () => {
+    // The personal AI key, as AiModelPicker names it.
+    try { sessionStorage.removeItem("annual_studio_ai_cfg"); } catch {}
     if(team.teamMode){ void team.logout();return; }
     void clearMediaCache().catch(() => {});
     try {
@@ -783,30 +791,36 @@ export function DeckStudioView() {
   };
 
   // ---------------- LOGIN GATE ----------------
-  const changeSlide = (updater: (slide: Slide) => Slide) => {
+  // An upload can finish long after the click that started it, so an edit is
+  // built on the latest draft, never on the one the click has seen.
+  const editDraft = (build: (deck: PublicPresentationConfig) => PublicPresentationConfig) => {
     const base = draftRef.current;
-    const cur = base?.slides.find((s) => s.id === selectedSlide?.id);
-    if (!base || !cur) return;
-    pushHistory(`slide:${cur.id}`);
-    const updated = currentSlide(updater(cur));
-    const next = {
-      ...base,
-      slides: base.slides.map((s) => (s.id === cur.id ? updated : s))
-    };
+    if (!base || base.id !== draft?.id) return;
+    const next = build(base);
     draftRef.current = next;
-    setDraft(next);
+    setDraft(prev => {
+      if (!prev || prev === base) return next;
+      const merged = mergeStudio(base, next, prev);
+      return merged.conflict ? build(prev) : merged.deck;
+    });
+  };
+  const changeSlide = (updater: (slide: Slide) => Slide) => {
+    const id = selectedSlide?.id;
+    if (!draftRef.current?.slides.some(s => s.id === id)) return;
+    pushHistory(`slide:${id}`);
+    editDraft(deck => ({ ...deck, slides: deck.slides.map(s => s.id === id ? currentSlide(updater(s)) : s) }));
   };
   const changePoll = (pollId: string, updater: (poll: PollConfig) => PollConfig) => {
-    const cur = draft?.polls[pollId];
-    if (!draft || !cur) return;
+    if (!draftRef.current?.polls[pollId]) return;
     pushHistory(`poll:${pollId}`);
-    setDraft({ ...draft, polls: { ...draft.polls, [pollId]: updater(cur) } });
+    editDraft(deck => deck.polls[pollId]
+      ? { ...deck, polls: { ...deck.polls, [pollId]: updater(deck.polls[pollId]) } } : deck);
   };
   const changeQuiz = (quizId: string, updater: (quiz: QuizConfig) => QuizConfig) => {
-    const cur = draft?.quizzes[quizId];
-    if (!draft || !cur) return;
+    if (!draftRef.current?.quizzes[quizId]) return;
     pushHistory(`quiz:${quizId}`);
-    setDraft({ ...draft, quizzes: { ...draft.quizzes, [quizId]: updater(cur) } });
+    editDraft(deck => deck.quizzes[quizId]
+      ? { ...deck, quizzes: { ...deck.quizzes, [quizId]: updater(deck.quizzes[quizId]) } } : deck);
   };
   // Text on the preview is edited in place; a question lives outside its slide.
   const activityId = selectedSlide?.layout === "interactive" ? selectedSlide.data.interactiveId : "";
@@ -816,8 +830,8 @@ export function DeckStudioView() {
     { root: chapter ? { headline: chapter.name, ...selectedSlide.data } : selectedSlide.data,
       set: (path, value) => changeSlide(s => setIn(s, ["data", ...path], value)) },
     { root: chapter && { tagline: chapter.tagline }, set: (_, tagline) => {
-      pushHistory();
-      setDraft({ ...draft, products: draft.products.map(p => p.id === chapter?.id ? { ...p, tagline } : p) });
+      pushHistory(`tagline:${chapter?.id}`);
+      editDraft(deck => ({ ...deck, products: deck.products.map(p => p.id === chapter?.id ? { ...p, tagline } : p) }));
     } },
     { root: draft.polls[activityId], set: (path, value) => changePoll(activityId, poll => setIn(poll, path, value)) },
     { root: draft.quizzes[activityId], set: (path, value) => changeQuiz(activityId, quiz => setIn(quiz, path, value)) },
@@ -950,6 +964,32 @@ export function DeckStudioView() {
     switchPanel(false);
   };
 
+  const importSection = async ({ productId, newProduct, sourceDeckId, slides, polls, quizzes }: SectionImportPayload) => {
+    const res = await fetch(`/api/studio/decks/${encodeURIComponent(deckId)}/import-section`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...authHeaders },
+      body: JSON.stringify({ productId, newProduct, sourceDeckId, slides, polls, quizzes })
+    });
+    const json = (await res.json()) as StudioDeckPayload & {
+      ok?: boolean;
+      productId?: string | null;
+      importedCount?: number;
+      error?: string;
+    };
+    if (!res.ok || !json.ok || !json.deck) {
+      throw new Error(json.error || "Не удалось импортировать слайды");
+    }
+    const prevIds = new Set(draft.slides.map((s) => s.id));
+    const firstAdded = json.deck.slides.find((s) => !prevIds.has(s.id));
+    replaceDraft(json.deck);
+    setDeckMeta(json.meta);
+    resetHistory(json.deck, json.version);
+    if (json.productId) setFocusedProductId(json.productId);
+    setCollapsedGroups((prev) => ({ ...prev, [json.productId || "__general__"]: false }));
+    if (firstAdded) setSelectedSlideId(firstAdded.id);
+    return json.importedCount ?? slides?.length ?? 0;
+  };
+
   const openPickerFor = (targetProductId?: string | null) => {
     setPickerTargetProductId(targetProductId);
     setShowPicker(true);
@@ -1078,16 +1118,8 @@ export function DeckStudioView() {
     const cur = base?.slides.find((s) => s.id === selectedSlideId);
     if (!base || !cur || cur.layout !== "canvas") return;
     pushHistory(`canvas-del:${cur.id}:${elementId}`);
-    const updatedSlide: Slide = {
-      ...cur,
-      data: currentCanvas({ ...cur.data, elements: cur.data.elements.filter((el) => el.id !== elementId) })
-    };
-    const next = {
-      ...base,
-      slides: base.slides.map((s) => (s.id === updatedSlide.id ? updatedSlide : s))
-    };
-    draftRef.current = next;
-    setDraft(next);
+    editDraft(deck => ({ ...deck, slides: deck.slides.map(s => s.id === cur.id && s.layout === "canvas"
+      ? { ...s, data: currentCanvas({ ...s.data, elements: s.data.elements.filter((el) => el.id !== elementId) }) } : s) }));
     setSelectedCanvasElementId(null);
   };
 
@@ -1106,16 +1138,8 @@ export function DeckStudioView() {
       y: Math.min(640, target.y + 24),
       zIndex: maxZ + 1
     };
-    const updatedSlide: Slide = {
-      ...cur,
-      data: currentCanvas({ ...cur.data, elements: [...cur.data.elements, copy] })
-    };
-    const next = {
-      ...base,
-      slides: base.slides.map((s) => (s.id === updatedSlide.id ? updatedSlide : s))
-    };
-    draftRef.current = next;
-    setDraft(next);
+    editDraft(deck => ({ ...deck, slides: deck.slides.map(s => s.id === cur.id && s.layout === "canvas"
+      ? { ...s, data: currentCanvas({ ...s.data, elements: [...s.data.elements, copy] }) } : s) }));
     setSelectedCanvasElementId(copy.id);
   };
 
@@ -1263,7 +1287,7 @@ export function DeckStudioView() {
     className="le-button" retrySave={participationBlocked} onReset={() => {
       flashStatus("Данные аудитории сброшены");
       if (participationBlocked) {
-        setLeaveTo("");
+        leaving.reset?.();
         void saveStudioChanges();
       }
     }}/>;
@@ -1273,9 +1297,7 @@ export function DeckStudioView() {
       {/* Studio Top Header */}
       <header className="le-studio-head">
         <div className="le-studio-name" style={participationBlocked ? { flexWrap: "wrap" } : undefined}>
-          <Link to="/studio" title="Все презентации" aria-label="Все презентации" onClick={e=>{
-            if(hasUnsavedChanges){e.preventDefault();setLeaveTo("/studio")}
-          }}>
+          <Link to="/studio" title="Все презентации" aria-label="Все презентации">
             <ArrowLeft size={18}/> Studio
           </Link>
           <textarea rows={1} maxLength={120} aria-label="Название презентации" title={draft.title}
@@ -1295,7 +1317,7 @@ export function DeckStudioView() {
             {connected ? otherCollaborators.length ? "В редакторе · " + (otherCollaborators.length + 1) : "@" + userLogin : "Подключение…"}
           </span>
           {sync.error && <span role="alert" className="text-xs text-rose-300">{sync.error}</span>}
-          {participationBlocked && !leaveTo && resetParticipation}
+          {participationBlocked && leaving.state !== "blocked" && resetParticipation}
           {sync.collision && <div className="studio-conflict" role="alert">
             <strong>Правки пересекаются. Какие сохранить?</strong>
             <button type="button" onClick={() => sync.resolve(true)}>Мои
@@ -1599,12 +1621,10 @@ export function DeckStudioView() {
           void loadStudioDeck(true);
           flashStatus("Изменения из пакета применены");
         }} />}
-      {leaveTo && <EditorDialog title="Сохранить изменения?" busy={saving} close={()=>setLeaveTo("")}
+      {leaving.state === "blocked" && <EditorDialog title="Сохранить изменения?" busy={saving} close={leaving.reset}
         footer={<>
-          <button className="le-button" disabled={saving} onClick={()=>{setLeaveTo("");navigate(leaveTo)}}>Выйти без сохранения</button>
-          <button className="le-button le-play" disabled={saving} onClick={async()=>{
-            if(await saveStudioChanges()){setLeaveTo("");navigate(leaveTo)}
-          }}>Сохранить и выйти</button>
+          <button className="le-button" disabled={saving} onClick={leaving.proceed}>Выйти без сохранения</button>
+          <button className="le-button le-play" disabled={saving} onClick={() => void saveStudioChanges()}>Сохранить и выйти</button>
         </>}>
         <p>В презентации «{draft.title}» есть несохранённые изменения.</p>
         {sync.error && <p role="alert">{sync.error}</p>}
@@ -2453,44 +2473,18 @@ export function DeckStudioView() {
         onClose={() => setShowPptxModal(false)}
         onImport={async ({ title, productId, newProduct, slides }) => {
           if (!hasUnsavedChanges) {
-            const res = await fetch(`/api/studio/decks/${encodeURIComponent(deckId)}/import-section`, {
-              method: "POST",
-              headers: { "Content-Type": "application/json", ...authHeaders },
-              body: JSON.stringify({
-                productId,
-                newProduct: newProduct
-                  ? {
-                      name: newProduct.name,
-                      tagline: newProduct.tagline,
-                      themeId: newProduct.themeId,
-                      slotDurationSec: newProduct.slotDurationSec
-                    }
-                  : undefined,
-                slides
-              })
+            const count = await importSection({
+              title,
+              productId,
+              newProduct: newProduct && {
+                name: newProduct.name,
+                tagline: newProduct.tagline,
+                themeId: newProduct.themeId,
+                slotDurationSec: newProduct.slotDurationSec
+              },
+              slides
             });
-            const json = (await res.json()) as StudioDeckPayload & {
-              ok?: boolean;
-              productId?: string | null;
-              importedCount?: number;
-              error?: string;
-            };
-            if (!res.ok || !json.ok || !json.deck) {
-              throw new Error(json.error || "Не удалось импортировать слайды");
-            }
-            const prevIds = new Set(draft.slides.map((s) => s.id));
-            const firstAdded = json.deck.slides.find((s) => !prevIds.has(s.id));
-            replaceDraft(json.deck);
-            setDeckMeta(json.meta);
-            resetHistory(json.deck, json.version);
-            if (json.productId) {
-              setFocusedProductId(json.productId);
-              setCollapsedGroups((prev) => ({ ...prev, [json.productId!]: false }));
-            } else {
-              setCollapsedGroups((prev) => ({ ...prev, __general__: false }));
-            }
-            if (firstAdded) setSelectedSlideId(firstAdded.id);
-            flashStatus(`Импортировано ${json.importedCount ?? slides.length} сл. («${title}»)`);
+            flashStatus(`Импортировано ${count} сл. («${title}»)`);
             return;
           }
 
@@ -2534,40 +2528,8 @@ export function DeckStudioView() {
           }
 
           if (!hasUnsavedChanges || payload.sourceDeckId) {
-            const res = await fetch(`/api/studio/decks/${encodeURIComponent(deckId)}/import-section`, {
-              method: "POST",
-              headers: { "Content-Type": "application/json", ...authHeaders },
-              body: JSON.stringify({
-                productId: payload.productId,
-                newProduct: payload.newProduct,
-                sourceDeckId: payload.sourceDeckId,
-                slides: payload.slides,
-                polls: payload.polls,
-                quizzes: payload.quizzes
-              })
-            });
-            const json = (await res.json()) as StudioDeckPayload & {
-              ok?: boolean;
-              productId?: string | null;
-              importedCount?: number;
-              error?: string;
-            };
-            if (!res.ok || !json.ok || !json.deck) {
-              throw new Error(json.error || "Не удалось импортировать презентацию в раздел");
-            }
-            const prevIds = new Set(draft.slides.map((s) => s.id));
-            const firstAdded = json.deck.slides.find((s) => !prevIds.has(s.id));
-            replaceDraft(json.deck);
-            setDeckMeta(json.meta);
-            resetHistory(json.deck, json.version);
-            if (json.productId) {
-              setFocusedProductId(json.productId);
-              setCollapsedGroups((prev) => ({ ...prev, [json.productId!]: false }));
-            } else {
-              setCollapsedGroups((prev) => ({ ...prev, __general__: false }));
-            }
-            if (firstAdded) setSelectedSlideId(firstAdded.id);
-            flashStatus(`Импортировано ${json.importedCount ?? 0} сл. в раздел`);
+            const count = await importSection(payload);
+            flashStatus(`Импортировано ${count} сл. в раздел`);
             return;
           }
 

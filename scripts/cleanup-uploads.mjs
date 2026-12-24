@@ -11,7 +11,12 @@ function argValue(flag, fallback) {
 
 const dbPath = path.resolve(argValue("--db", process.env.DB_PATH || "data/presentation.sqlite"));
 const uploadsDir = path.resolve(argValue("--uploads", process.env.UPLOADS_DIR || "data/uploads"));
-const minAgeHours = Math.max(0, Number(argValue("--min-age-hours", "24")) || 0);
+const rawMinAge = argValue("--min-age-hours", "24");
+if (!/^\d+(\.\d+)?$/.test(rawMinAge)) {
+  console.error(`--min-age-hours must be a number of hours, 0 or more, got: ${rawMinAge}`);
+  process.exit(1);
+}
+const minAgeHours = Number(rawMinAge);
 const apply = args.includes("--apply");
 
 if (!fs.existsSync(dbPath)) {

@@ -112,6 +112,16 @@ try {
   assert.ok(!deckJsonStr.includes("/uploads/"), "deck.json inside package must rewrite /uploads/ to media/");
   assert.equal(Object.keys(zip.files).filter((k) => k.startsWith("media/") && !zip.files[k].dir).length, 2);
 
+  // A package that import would refuse is not exported. The sparse file takes no disk space.
+  const videoPath = path.join(uploadsDir, path.basename(vidUp.json.url));
+  const videoSize = fs.statSync(videoPath).size;
+  fs.truncateSync(videoPath, 201 * 1024 * 1024);
+  const tooBig = await fetch(`${base}/api/studio/decks/${deckId}/package`, { headers: { cookie } });
+  if (tooBig.status === 200) await tooBig.body.cancel();
+  assert.equal(tooBig.status, 413);
+  assert.match((await tooBig.json()).error, /больше 200 МБ/);
+  fs.truncateSync(videoPath, videoSize);
+
   // 4. Import package as new deck -> restores both files with fresh UUIDs + ACL
   const formNew = new FormData();
   formNew.append("file", new Blob([zipBuf], { type: "application/zip" }), "demo.cuestage.zip");
@@ -245,6 +255,45 @@ try {
   assert.equal(jsonUpd.json.deck.id, deckId);
   assert.equal(jsonUpd.json.deck.title, "Обновлённый из JSON");
 
+  // A deck that Studio could not save, open or broadcast is refused, and nothing is stored.
+  const good = { title: "Файл", slides: [{ id: "a", productId: null, layout: "chapter", speakerNotes: "", data: { milestone: "x" } }] };
+  const second = extra => ({ ...good, slides: [...good.slides, { id: "b", productId: null, speakerNotes: "", ...extra }] });
+  const cases = [
+    [{ ...good, polls: { p: { question: "?", options: ["1", "2"] } } }, /Опрос «p»/],
+    [{ ...good, polls: { p: null } }, /Опрос «p»: нет данных/],
+    [{ ...good, year: "2026" }, /Год/],
+    [second({ layout: "canvas" }), /Слайд 2: нет данных/],
+    [second({ layout: "hero" }), /Слайд 2: нет данных/],
+    [second({ id: "a", layout: "chapter", data: {} }), /Слайды 1 и 2/],
+    [second({ layout: "timeline", data: { items: "нет" } }), /Слайд 2: поле items/]
+  ];
+  const importJson = body => req("/api/studio/decks/import-json", { method: "POST", cookie, body });
+  const listIds = async () => (await req("/api/studio/decks", { cookie })).json.decks.map(d => d.id).sort();
+  const idsBefore = await listIds();
+  const target = (await req(uri, { cookie })).json;
+  for (const [config, message] of cases) {
+    const refused = await importJson({ config });
+    assert.equal(refused.status, 400, JSON.stringify(config));
+    assert.match(refused.json.error, message);
+    if (config.year) continue; // An update already converts the year.
+    const update = await importJson({ config, targetDeckId: deckId, baseVersion: target.version });
+    assert.equal(update.status, 400, JSON.stringify(config));
+    assert.match(update.json.error, message);
+  }
+  assert.deepEqual(await listIds(), idsBefore);
+  assert.deepEqual((await req(uri, { cookie })).json, target);
+  const accepted = await importJson({ config: second({ layout: "timeline", data: { headline: "План", progressiveSteps: true } }) });
+  assert.equal(accepted.status, 200);
+  const acceptedDeck = (await req(`/api/studio/decks/${accepted.json.deck.id}`, { cookie })).json;
+  assert.deepEqual(acceptedDeck.deck.slides[1].data.items, []);
+  // Nothing from the demo deck may appear in a file that did not ask for it.
+  assert.equal(acceptedDeck.deck.subtitle, "");
+  assert.equal(acceptedDeck.deck.curtain.title, good.title);
+  assert.deepEqual([acceptedDeck.deck.products, acceptedDeck.deck.speakers], [[], []]);
+  const editable = await req(`/api/studio/decks/${accepted.json.deck.id}/save`, { method: "POST", cookie, body: {
+    baseVersion: acceptedDeck.version, exactVersion: true, patch: [{ op: "set", path: ["title"], value: "Правка" }] } });
+  assert.equal(editable.status, 200);
+
   // 7. Test sync.mjs CLI pull & push using MCP Bearer token
   const pulledPath = path.join(tmpDir, "pulled.cuestage.zip");
   const env = { ...process.env, CUESTAGE_URL: base, CUESTAGE_TOKEN: mcpToken };
@@ -252,6 +301,19 @@ try {
   const pullJson = JSON.parse(pullOut.stdout.trim());
   assert.equal(pullJson.ok, true);
   assert.equal(fs.existsSync(pulledPath), true);
+
+  // A second pull must not replace an archive the agent has edited.
+  const pulledBytes = fs.readFileSync(pulledPath);
+  fs.writeFileSync(pulledPath, "local edit");
+  await assert.rejects(run(process.execPath, ["scripts/cuestage-sync.mjs", "pull", deckId, pulledPath], { env }),
+    (err) => err.code === 1 && err.stderr.includes(pulledPath) && err.stderr.includes("не изменён"));
+  assert.equal(fs.readFileSync(pulledPath, "utf8"), "local edit");
+  fs.writeFileSync(pulledPath, pulledBytes);
+  // The personal key must not go out over plain HTTP. The .invalid host never resolves.
+  for (const args of [["pull", deckId, path.join(tmpDir, "http.zip")], ["push", pulledPath]]) {
+    await assert.rejects(run(process.execPath, ["scripts/cuestage-sync.mjs", ...args],
+      { env: { ...env, CUESTAGE_URL: "http://studio.invalid" } }), /CUESTAGE_URL должен использовать HTTPS/);
+  }
 
   const pushOut = await run(process.execPath, ["scripts/cuestage-sync.mjs", "push", pulledPath, deckId], { env });
   const pushJson = JSON.parse(pushOut.stdout.trim());
@@ -285,6 +347,12 @@ try {
   assert.equal((await req(uri + "/broadcast/start", { cookie, method: "POST" })).status, 200);
   assert.equal((await restore(baseVersion, history.version)).status, 409);
   assert.equal((await req(uri + "/broadcast/stop", { cookie, method: "POST" })).status, 200);
+  const filesBeforeCleanup = fs.readdirSync(uploadsDir);
+  for (const age of ["24h", "-1", ""]) {
+    await assert.rejects(run(process.execPath, ["scripts/cleanup-uploads.mjs", "--db", dbPath, "--uploads", uploadsDir,
+      "--min-age-hours", age, "--apply"]), /--min-age-hours must be a number/);
+  }
+  assert.deepEqual(fs.readdirSync(uploadsDir), filesBeforeCleanup);
   await run(process.execPath, ["scripts/cleanup-uploads.mjs", "--db", dbPath, "--uploads", uploadsDir,
     "--min-age-hours", "0", "--apply"]);
   await srv.close();

@@ -186,7 +186,7 @@ export function QuizResultsAudienceWidget({
 }) {
   const participantId = usePresentationStore((s) => s.participantId);
   const stats = resolveGroupStats(groupId, deck, interactive, subtitle);
-  const rank = stats.leaderboard.findIndex((e) => e.audienceId === participantId);
+  const own = usePresentationStore((s) => s.choices?.quizRanks?.[groupId]);
 
   return (
     <section className="aud-card aud-ranking">
@@ -194,7 +194,7 @@ export function QuizResultsAudienceWidget({
         <strong>
           <Trophy size={17} /> {stats.title}
         </strong>
-        {rank >= 0 && <span>Вы на {rank + 1}-м месте · {stats.leaderboard[rank].score} б.</span>}
+        {own && <span>Вы на {own.rank}-м месте · {own.score} б.</span>}
       </div>
       {headline?.trim() && <h2>{headline}</h2>}
       <div className="aud-helper" role="status" data-success={stats.leaderboard.length > 0}>
@@ -205,7 +205,7 @@ export function QuizResultsAudienceWidget({
             : "Пока нет начисленных баллов."}
       </div>
       {stats.leaderboard.map((entry, i) => (
-        <div key={entry.audienceId} className="aud-flex" data-self={rank === i}>
+        <div key={entry.audienceId} className="aud-flex" data-self={entry.audienceId === participantId}>
           <span>
             {i + 1}. {entry.name} ({entry.correctCount} верн.)
           </span>

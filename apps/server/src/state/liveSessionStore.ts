@@ -137,19 +137,6 @@ export class LiveSessionStore {
     this.interactive.syncToSlide(this.getCurrentSlide());
   }
 
-  resetForDeckSwitch(): void {
-    this.resetWinter();
-    this.currentSlideIndex = 0;
-    this.currentStepIndex = 0;
-    this.curtainOpen = false;
-    this.blackout = false;
-    this.qrOverlayOpen = false;
-    this.videoPlayback = null;
-    this.curtainEffect = this.config.curtain.effect ?? "spotlights";
-    this.interactive.syncToSlide(this.getCurrentSlide());
-    this.persistNav();
-  }
-
   getCurrentSlide(): Slide | undefined {
     return this.config.slides[this.currentSlideIndex];
   }

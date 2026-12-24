@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { fork } from "node:child_process";
+import { fork, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import fs from "node:fs";
@@ -61,12 +61,44 @@ const PPTX = "/api/studio/import-pptx/preview";
 const FONTS = "/api/studio/fonts/upload";
 const PACKAGE = "/api/studio/decks/import-package";
 const slideRels = "ppt/slides/_rels/slide1.xml.rels";
+const slide = (content) => `<p:sld><p:cSld><p:spTree>${content}</p:spTree></p:cSld></p:sld>`;
+const relation = (id, type, target) => `<Relationship Id="${id}" Type="x/${type}" Target="${target}"/>`;
+/** `partOf(i)` is the relationship of slide i to a layout or a chart. */
+const manySlides = (count, content, partOf, extra) => pack({
+  "ppt/presentation.xml": `<p:presentation><p:sldIdLst>${Array.from({ length: count }, (_, i) => `<p:sldId r:id="s${i}"/>`).join("")}</p:sldIdLst><p:sldSz cx="12192000" cy="6858000"/></p:presentation>`,
+  "ppt/_rels/presentation.xml.rels": `<Relationships>${Array.from({ length: count }, (_, i) => relation(`s${i}`, "slide", `slides/s${i}.xml`)).join("")}</Relationships>`,
+  ...Object.fromEntries(Array.from({ length: count }, (_, i) => [
+    [`ppt/slides/s${i}.xml`, slide(content)],
+    [`ppt/slides/_rels/s${i}.xml.rels`, `<Relationships>${partOf(i)}</Relationships>`]
+  ]).flat()),
+  ...extra
+});
+const chart = `<c:chartSpace><c:chart><c:plotArea><c:barChart><c:ser><c:val><c:numLit><c:pt idx="99999"><c:v>1</c:v></c:pt></c:numLit></c:val></c:ser></c:barChart></c:plotArea></c:chart></c:chartSpace>`;
+const chartFrame = `<p:graphicFrame><a:graphic><a:graphicData><c:chart r:id="c"/></a:graphicData></a:graphic></p:graphicFrame>`;
+const shape = `<p:sp><p:spPr><a:xfrm><a:off x="1" y="1"/><a:ext cx="952500" cy="952500"/></a:xfrm></p:spPr></p:sp>`;
+const layoutXml = (content) => `<p:sldLayout><p:cSld><p:spTree>${content}</p:spTree></p:cSld></p:sldLayout>`;
+/** A PDF with empty pages. Poppler rebuilds the missing cross-reference table. */
+const pdf = (width, height, pages = 1) => Buffer.from(
+  `%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Count ${pages}/Kids[${
+    Array.from({ length: pages }, (_, i) => `${i + 3} 0 R`).join(" ")}]>>endobj\n${
+    Array.from({ length: pages }, (_, i) => `${i + 3} 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 ${width} ${height}]>>endobj\n`).join("")
+  }trailer<</Root 1 0 R>>\n`);
 const manyFiles = Object.fromEntries(Array.from({ length: 10_001 }, (_, i) => [`x/${i}`, ""]));
 const cases = [
   ["slide XML over the cap", PPTX, "a.pptx", await pptx(`<p:sld>${" ".repeat(19 * MB)}</p:sld>`), /лимит 3 МБ/],
   ["huge PPTX media", PPTX, "b.pptx", await pptx(picture, { [slideRels]: rels("../media/image.png"), "ppt/media/image.png": Buffer.alloc(300 * MB) }), /лимит 200 МБ/],
   ["PPTX media with a forged size", PPTX, "c.pptx", forgeSize(await pptx(picture, { [slideRels]: rels("../media/image.png"), "ppt/media/image.png": Buffer.alloc(250 * MB) }), "ppt/media/image.png", 1000), /повреждён/],
   ["too many entries", PPTX, "d.pptx", await pptx(picture, manyFiles), /слишком много файлов/],
+  ["one chart point used by 400 frames", PPTX, "h.pptx", await manySlides(1, chartFrame.repeat(400), () => relation("c", "chart", "../charts/c.xml"),
+    { "ppt/charts/c.xml": chart }), /слишком много текста и данных/],
+  ["heavy layout on 100 slides", PPTX, "i.pptx", await manySlides(100, "", () => relation("l", "slideLayout", "../l/l.xml"),
+    { "ppt/l/l.xml": layoutXml(shape.repeat(5000)) }), /слишком много объектов/],
+  ["long text in a layout of 300 slides", PPTX, "k.pptx", await manySlides(300, "", () => relation("l", "slideLayout", "../l/l.xml"),
+    { "ppt/l/l.xml": layoutXml(`<p:sp><p:txBody><a:p>${`<a:r><a:t>${"x".repeat(1_300_000)}</a:t></a:r>`.repeat(2)}</a:p></p:txBody></p:sp>`) }),
+    /слишком много текста и данных/],
+  ["heavy layout for every slide", PPTX, "j.pptx", await manySlides(30, "", (i) => relation("l", "slideLayout", `../l/l${i}.xml`),
+    Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`ppt/l/l${i}.xml`, layoutXml(`<x>${"<a/>".repeat(475_000)}</x>`)]))),
+    /слишком много объектов/, 400],
   ["huge font", FONTS, "e.zip", await pack({ "a.ttf": Buffer.alloc(300 * MB) }), /лимит 50 МБ/],
   ["huge package media", PACKAGE, "f.cuestage.zip", await pack({ "deck.json": deck, "media/a.png": Buffer.alloc(300 * MB) }), /лимит 200 МБ/],
   ["huge deck.json", PACKAGE, "g.cuestage.zip", await pack({ "deck.json": Buffer.alloc(65 * MB + 1, " "), "media/a.png": Buffer.from("x") }), /лимит 65 МБ/]
@@ -76,7 +108,7 @@ let srv;
 try {
   srv = fork(process.argv[1], ["serve", JSON.stringify({
     dbPath: path.join(tmpDir, "test.sqlite"), uploadsDir, teamMode: true, bootstrapToken
-  })], { env: { ...process.env, TMPDIR: spoolDir, TMP: spoolDir, TEMP: spoolDir } });
+  })], { execArgv: ["--max-old-space-size=700"], env: { ...process.env, TMPDIR: spoolDir, TMP: spoolDir, TEMP: spoolDir } });
   const [port] = await once(srv, "message");
   const base = `http://127.0.0.1:${port}`;
   const memory = async (message) => {
@@ -96,30 +128,49 @@ try {
   cookie = boot.headers.get("set-cookie").split(";")[0];
   for (const step of [1, 2, 3]) assert.equal((await post("/api/onboarding/progress", { step })).status, 200);
 
-  const check = async (name, send, message) => {
+  const check = async (name, send, message, maxGrowth = 150) => {
     await memory("start");
     const res = await send();
     const { error } = await res.json();
     const grown = Math.round((await memory("peak")) / MB);
     assert.ok(res.status >= 400 && res.status < 500, `${name}: HTTP ${res.status}`);
     assert.match(error, message, name);
-    assert.ok(grown < 150, `${name}: RSS grew by ${grown} MB`);
+    assert.ok(grown < maxGrowth, `${name}: RSS grew by ${grown} MB`);
     assert.deepEqual(fs.readdirSync(uploadsDir), [], `${name}: left files in uploads`);
     assert.deepEqual(fs.readdirSync(spoolDir), [], `${name}: left files in tmpdir`);
     assert.equal((await fetch(`${base}/api/health`)).status, 200);
     console.log(`ok: ${name} (HTTP ${res.status}, RSS +${grown} MB)`);
   };
-  for (const [name, url, filename, bytes, message] of cases) {
+  for (const [name, url, filename, bytes, message, maxGrowth] of cases) {
     await check(name, () => {
       const form = new FormData();
       form.append("file", new Blob([bytes]), filename);
       return post(url, form);
-    }, message);
+    }, message, maxGrowth);
     if (url === PPTX) {
-      await check(`${name}, base64`, () => post(url, { filename, dataBase64: bytes.toString("base64") }), message);
+      await check(`${name}, base64`, () => post(url, { filename, dataBase64: bytes.toString("base64") }), message, maxGrowth);
     }
   }
   console.log("PASS: oversized archives are rejected without memory growth or leftovers");
+
+  if (spawnSync("pdftoppm", ["-v"]).error) {
+    console.log("SKIP: PDF page limits, pdftoppm is not installed");
+  } else {
+    const sendPdf = (bytes) => post(PPTX, { filename: "a.pdf", dataBase64: bytes.toString("base64") });
+    await check("PDF with 301 pages", () => sendPdf(pdf(100, 50, 301)), /больше 300 страниц/);
+    for (const [size, expected] of [[[100, 5000], [52, 2560]], [[960, 540], [2560, 1440]]]) {
+      const res = await sendPdf(pdf(...size));
+      const preview = await res.json();
+      assert.equal(res.status, 200, preview.error);
+      assert.equal(preview.slides.length, 1);
+      const png = path.join(uploadsDir, path.basename(preview.slides[0].exactSlide.data.backgroundImageUrl));
+      const header = fs.readFileSync(png);
+      const actual = [header.readUInt32BE(16), header.readUInt32BE(20)];
+      assert.ok(actual.every((n, i) => Math.abs(n - expected[i]) <= 1), `${size}: ${actual}`);
+      fs.rmSync(png);
+    }
+    console.log("PASS: PDF pages are bounded by their longer side and by count");
+  }
 
   // Exceed both the former 20 MiB deck limit and the 60 MiB PPTX XML budget.
   const imageUrl = "data:image/svg+xml;base64," + Buffer.from(

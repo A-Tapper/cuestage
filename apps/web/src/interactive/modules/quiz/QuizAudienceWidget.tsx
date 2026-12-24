@@ -1,4 +1,4 @@
-import type { LeaderboardEntry, QuizConfig, QuizState } from "@annual/shared";
+import { getQuizGroupMeta, type LeaderboardEntry, type QuizConfig, type QuizState } from "@annual/shared";
 import { CheckCircle2, Timer, Trophy } from "lucide-react";
 import { usePresentationStore } from "../../../store/presentationStore";
 import { AnswerOptions } from "../../AnswerOptions";
@@ -22,7 +22,7 @@ export function QuizAudienceWidget({ config, state, leaderboard, metaLabel }: Pr
   const seconds = useRoundTimer(state);
   const open = state.phase === "open";
   const enabled = open && seconds > 0 && picked === null && !!choices && !pending;
-  const rank = leaderboard.findIndex((e) => e.audienceId === participantId);
+  const own = choices?.quizRanks?.[getQuizGroupMeta(config).groupId];
   const revealed = state.phase === "revealed";
   return (
     <>
@@ -73,7 +73,7 @@ export function QuizAudienceWidget({ config, state, leaderboard, metaLabel }: Pr
               : picked === state.correctIndex
                 ? "Верно."
                 : "Не угадали. Верный вариант отмечен зелёным."}
-            {rank >= 0 && " Всего баллов: " + leaderboard[rank].score}
+            {own && " Всего баллов: " + own.score}
           </div>
         )}
         {error && picked === null && open && (
@@ -99,10 +99,10 @@ export function QuizAudienceWidget({ config, state, leaderboard, metaLabel }: Pr
             <strong>
               <Trophy size={17} /> Топ-10
             </strong>
-            {rank >= 0 && <span>Вы на {rank + 1}-м месте</span>}
+            {own && <span>Вы на {own.rank}-м месте</span>}
           </div>
           {leaderboard.map((entry, i) => (
-            <div key={entry.audienceId} className="aud-flex" data-self={rank === i}>
+            <div key={entry.audienceId} className="aud-flex" data-self={entry.audienceId === participantId}>
               <span>
                 {i + 1}. {entry.name}
               </span>

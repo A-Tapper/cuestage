@@ -1,5 +1,6 @@
 """Exercise the editor's canvas components without a server or a real deck."""
 import os
+import runpy
 import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -107,6 +108,7 @@ if __name__ == '__main__':
         browser = pw.chromium.launch(executable_path=os.getenv('CUESTAGE_EXPORT_BROWSER') or None)
         page = browser.new_page(viewport={'width': 1440, 'height': 1200})
         page.set_default_timeout(4000)
+        runpy.run_path(str(Path(__file__).with_name('verify-browser.py')))['settle_new_tab'](page)
         page.route('**/*', lambda route: route.abort())
         verify(page, bundle)
         browser.close()

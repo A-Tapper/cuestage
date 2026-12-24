@@ -10,6 +10,11 @@ export class QaPlugin implements ServerInteractivePlugin<QaQuestion[]> {
   readonly id = "qa";
   screenOpen = false;
   tickerEnabled = true;
+  private productIds = new Set<string>();
+
+  private knownProduct(id: string | null): string | null {
+    return id !== null && this.productIds.has(id) ? id : null;
+  }
 
   votesFor(participant: string) {
     const rows = this.db.db.prepare(
@@ -29,40 +34,8 @@ export class QaPlugin implements ServerInteractivePlugin<QaQuestion[]> {
     }
   }
 
-  hydrate(): void {
-    if (this.scopeKey) return;
-    // Seed 2 realistic starter questions only for legacy global room when empty
-    const row = this.db.db.prepare("SELECT COUNT(*) as cnt FROM qa_questions WHERE deck_id = ''").get() as {
-      cnt: number;
-    };
-    if (Number(row?.cnt ?? 0) === 0) {
-      const now = Date.now();
-      const insertQ = this.db.db.prepare(
-        "INSERT INTO qa_questions (id, deck_id, product_id, author, text, featured, answered, hidden, created_at) VALUES (?, '', ?, ?, ?, 0, 0, 0, ?)"
-      );
-      insertQ.run(
-        "qa-seed-1",
-        "prod-03",
-        "Марина К.",
-        "Будет ли мобильное приложение CloudPulse с быстрым подтверждением алертов в Q1?",
-        now - 120_000
-      );
-      insertQ.run(
-        "qa-seed-2",
-        "prod-09",
-        "Кирилл Н.",
-        "Когда откроете доступ к конструктору агентов PulseAI для нетехнических команд?",
-        now - 60_000
-      );
-      const insertUp = this.db.db.prepare(
-        "INSERT OR IGNORE INTO qa_upvotes (question_id, audience_id, created_at) VALUES (?, ?, ?)"
-      );
-      insertUp.run("qa-seed-1", "seed-u1", now);
-      insertUp.run("qa-seed-1", "seed-u2", now);
-      insertUp.run("qa-seed-1", "seed-u3", now);
-      insertUp.run("qa-seed-2", "seed-u1", now);
-      insertUp.run("qa-seed-2", "seed-u4", now);
-    }
+  syncProducts(products: { id: string }[] = []): void {
+    this.productIds = new Set(products.map(product => product.id));
   }
 
   submit(payload: { productId: string | null; author: string; text: string; audienceId: string }): { ok: true } | { ok: false; message: string } {
@@ -91,7 +64,7 @@ export class QaPlugin implements ServerInteractivePlugin<QaQuestion[]> {
       .prepare(
         "INSERT INTO qa_questions (id, deck_id, product_id, author, text, featured, answered, hidden, created_at, asked_by) VALUES (?, ?, ?, ?, ?, 0, 0, 0, ?, ?)"
       )
-      .run(id, this.scopeKey, payload.productId ?? null, cleanAuthor, cleanText, now, cleanAudience || null);
+      .run(id, this.scopeKey, this.knownProduct(payload.productId), cleanAuthor, cleanText, now, cleanAudience || null);
 
     if (cleanAudience) {
       this.db.db
@@ -150,10 +123,11 @@ export class QaPlugin implements ServerInteractivePlugin<QaQuestion[]> {
       .run(hidden ? 1 : 0, hidden ? 1 : 0, questionId, this.scopeKey);
   }
 
+  // Rows saved before product IDs were checked can hold megabytes: SQLite must not even read them.
   getQuestions(): { list: QaQuestion[]; featuredQaId: string | null } {
     const rows = this.db.db
       .prepare(
-        `SELECT q.id, q.product_id, q.author, q.text, q.featured, q.answered, q.hidden, q.created_at,
+        `SELECT q.id, CASE WHEN octet_length(q.product_id) <= 1024 THEN q.product_id END AS product_id, q.author, q.text, q.featured, q.answered, q.hidden, q.created_at,
                 COUNT(u.audience_id) AS upvotes
          FROM qa_questions q
          LEFT JOIN qa_upvotes u ON u.question_id = q.id
@@ -173,28 +147,16 @@ export class QaPlugin implements ServerInteractivePlugin<QaQuestion[]> {
       upvotes: number;
     }[];
 
-    const upvoteRows = this.db.db
-      .prepare("SELECT question_id, audience_id FROM qa_upvotes u JOIN qa_questions q ON q.id=u.question_id WHERE q.deck_id = ?")
-      .all(this.scopeKey) as { question_id: string; audience_id: string }[];
-
-    const upvotersMap = new Map<string, string[]>();
-    for (const ur of upvoteRows) {
-      const arr = upvotersMap.get(ur.question_id) ?? [];
-      arr.push(ur.audience_id);
-      upvotersMap.set(ur.question_id, arr);
-    }
-
     let featuredQaId: string | null = null;
     const list: QaQuestion[] = rows.map((r) => {
       const featured = Boolean(r.featured);
       if (featured) featuredQaId = r.id;
       return {
         id: r.id,
-        productId: r.product_id,
+        productId: this.knownProduct(r.product_id),
         author: r.author,
         text: r.text,
         upvotes: Number(r.upvotes),
-        upvotedBy: upvotersMap.get(r.id) ?? [],
         featured,
         answered: Boolean(r.answered),
         hidden: Boolean(r.hidden),

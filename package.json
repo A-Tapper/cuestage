@@ -4,6 +4,9 @@
   "description": "CoreStudio — Collaborative live presentation studio, stage director console & real-time audience interaction platform",
   "license": "MIT",
   "private": true,
+  "engines": {
+    "node": ">=22.13"
+  },
   "workspaces": [
     "packages/*",
     "apps/*"

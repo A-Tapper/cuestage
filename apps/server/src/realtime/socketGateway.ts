@@ -41,6 +41,21 @@ const COLLABORATOR_COLORS = [
   "#14B8A6"
 ];
 
+// A phone sends a packet per tap, about 15 a second at the fastest. A projector's preparation reports come in bursts,
+// and the last one must arrive. One packet costs about 30 microseconds.
+const VIEWER_PACKETS_PER_SECOND = 50;
+const VIEWER_FLOOD_PER_SECOND = 200;
+
+// Nothing above a timer or a Socket.IO hook catches errors: a failed SQLite call there would exit the process.
+function guarded(label: string, run: () => void, failed?: () => void): void {
+  try {
+    run();
+  } catch (error) {
+    console.error(`${label} failed`, error);
+    failed?.();
+  }
+}
+
 function colorForLogin(login: string): string {
   let hash = 0;
   for (let i = 0; i < login.length; i++) {
@@ -64,11 +79,12 @@ export function attachSocketGateway(
   disconnectViewers: (deckId: string) => void;
   revokeDeckSockets: (deckId: string) => void;
 } {
+  type LiveSocket = Socket<ClientToServerEvents, ServerToClientEvents, Record<string, never>, SocketData>;
   // Only announce a revision. Reading the content still requires an authorized Studio request.
   deckStore.onRevision = (deckId, version) => {
     io.to(`studio:${deckId}`).emit("studio:version", { deckId, version });
   };
-  io.use((socket, next) => {
+  const authorize = (socket: LiveSocket, next: (err?: Error) => void) => {
     const auth = (socket.handshake.auth ?? {}) as {
       role?: ClientRole;
       deckId?: string;
@@ -179,7 +195,9 @@ export function attachSocketGateway(
     socket.data.audienceId = teamAccess ? digest(JSON.stringify([targetDeckId,identity])) : identity;
     socket.data.audienceName = cleanName;
     return next();
-  });
+  };
+  io.use((socket, next) => guarded("Socket authorization", () => authorize(socket, next),
+    () => next(new Error("Ошибка подключения к серверу"))));
 
   const SNAPSHOT_COALESCE_MS = 200;
   const coalesceTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -227,7 +245,6 @@ export function attachSocketGateway(
     emitCollaborators(prevDeckId);
   };
 
-  type LiveSocket = Socket<ClientToServerEvents, ServerToClientEvents, Record<string, never>, SocketData>;
   const expiryTimers = new Map<string, ReturnType<typeof setTimeout>>();
   const snapshot = (room: BroadcastRoom) => {
     room.interactive.quiz.expireDue();
@@ -246,9 +263,11 @@ export function attachSocketGateway(
     const { interactive } = state;
     const qaTotal = interactive.qa.length;
     const qaPage = Math.min(requested, Math.max(0, Math.ceil(qaTotal / QA_PAGE_SIZE) - 1));
-    const qa = qaPage < 0 ? [] : interactive.qa.slice(qaPage * QA_PAGE_SIZE, (qaPage + 1) * QA_PAGE_SIZE)
-      .map(({ upvotedBy: _votes, ...question }) => question);
-    return { ...state, interactive: { ...interactive, qaTotal, qaPage, qa } };
+    const qa = qaPage < 0 ? [] : interactive.qa.slice(qaPage * QA_PAGE_SIZE, (qaPage + 1) * QA_PAGE_SIZE);
+    // A phone shows words only for the poll on screen, and only inside the mirrored slide.
+    const polls = Object.fromEntries(Object.entries(interactive.polls).map(([id, { words, ...poll }]) =>
+      [id, words && id === interactive.activePollId ? { ...poll, words } : poll]));
+    return { ...state, interactive: { ...interactive, polls, qaTotal, qaPage, qa } };
   }
   const mirrors = new WeakMap<BroadcastRoom, { slide: unknown; step: number; index: number }>();
   function scheduleExpiry(room: BroadcastRoom, state: Snapshot) {
@@ -260,7 +279,9 @@ export function attachSocketGateway(
     if(!Number.isFinite(ends)) return;
     const timer=setTimeout(()=>{
       expiryTimers.delete(room.deckId);
-      if (!closed && broadcastManager.getRoomIfLoaded(room.deckId)===room) broadcastSnapshotNow(room.deckId);
+      if (!closed && broadcastManager.getRoomIfLoaded(room.deckId)===room) {
+        guarded("Round expiry", () => broadcastSnapshotNow(room.deckId));
+      }
     },Math.max(1,Math.min(2147483647,ends-Date.now())));
     timer.unref?.();
     expiryTimers.set(room.deckId,timer);
@@ -340,9 +361,7 @@ export function attachSocketGateway(
     const timer = setTimeout(() => {
       coalesceTimers.delete(deckId);
       if (closed) return;
-      const room = broadcastManager.getOrCreateRoom(deckId);
-      if (!room) return;
-      emitState(room);
+      guarded("Snapshot broadcast", () => broadcastSnapshotNow(deckId));
     }, SNAPSHOT_COALESCE_MS);
     timer.unref?.();
     coalesceTimers.set(deckId, timer);
@@ -358,7 +377,9 @@ export function attachSocketGateway(
       if (!timer) {
         const scheduled = setTimeout(() => {
           pendingDecks.delete(deckId);
-          if (!closed && broadcastManager.getRoomIfLoaded(deckId) === room) broadcastDeckAndSnapshot(deckId);
+          if (!closed && broadcastManager.getRoomIfLoaded(deckId) === room) {
+            guarded("Deck broadcast", () => broadcastDeckAndSnapshot(deckId));
+          }
         }, SNAPSHOT_COALESCE_MS);
         scheduled.unref?.();
         pendingDecks.set(deckId, scheduled);
@@ -398,7 +419,7 @@ export function attachSocketGateway(
     socket.emit("error:notice", { code, message });
   };
 
-  io.on("connection", (socket) => {
+  const accept = (socket: LiveSocket) => {
     // Socket.IO does not catch listener errors: one malformed packet would exit the process and drop every show.
     const on = socket.on.bind(socket) as (event: string, listener: (...args: unknown[]) => void) => typeof socket;
     socket.on = ((event: string, listener: (...args: unknown[]) => void) => on(event, (...args) => {
@@ -411,13 +432,24 @@ export function attachSocketGateway(
     })) as typeof socket.on;
     const { role, deckId, speakerId, speakerName, stageFailsafe } = socket.data;
     socket.join(role);
+    if (teamAccess ? !socket.data.teamSessionDigest : role === "audience" || role === "stage" && !stageFailsafe) {
+      let since = 0;
+      let packets = 0;
+      socket.use((_packet, next) => {
+        const now = Date.now();
+        if (now - since >= 1000) { since = now; packets = 0; }
+        packets++;
+        if (packets > VIEWER_FLOOD_PER_SECOND) socket.disconnect(true);
+        else if (packets <= VIEWER_PACKETS_PER_SECOND) next();
+      });
+    }
     if (teamAccess) {
       const { teamSessionDigest, userLogin } = socket.data;
       if (teamSessionDigest && userLogin) {
         socket.join(`team-session:${teamSessionDigest}`);
         socket.join(`team-login:${userLogin}`);
       }
-      socket.use((_packet, next) => {
+      socket.use((_packet, next) => guarded("Socket access check", () => {
         if (!teamSessionDigest) {
           if (!broadcastManager.getRoomIfLoaded(deckId)?.isLive) return void socket.disconnect(true);
           return next();
@@ -430,7 +462,7 @@ export function attachSocketGateway(
           return;
         }
         next();
-      });
+      }));
     }
 
     if (role === "studio") {
@@ -483,6 +515,20 @@ export function attachSocketGateway(
       return;
     }
     const { store, interactive } = room;
+    // First, so a failure further down still clears this socket from the counters.
+    socket.on("disconnect", () => {
+      interactive.reactions.clearSocket(socket.id);
+      if (closed) return;
+      if (role === "audience") recordPresence(room, socket.id, null);
+      if (store.unregisterSocket(socket.id)) {
+        if (role === "audience") {
+          pendingNames.add(room);
+          scheduleBroadcastSnapshot(deckId);
+        } else {
+          broadcastSnapshotNow(deckId);
+        }
+      }
+    });
 
     socket.join(`live:${deckId}`);
     socket.join(`live:${deckId}:${role}`);
@@ -549,6 +595,7 @@ export function attachSocketGateway(
       return {
         polls: interactive.poll.choicesFor(id),
         quizzes: interactive.quiz.choicesFor(id),
+        quizRanks: interactive.quiz.ranksFor(id),
         qaVotes: interactive.qa.votesFor(id),
         pollWords: interactive.poll.wordsFor(id)
       };
@@ -557,7 +604,7 @@ export function attachSocketGateway(
       const id = target.data.audienceId;
       if (id) target.emit("audience:choices", getChoices(id));
     }
-    function clearRound() {
+    function sendAllChoices() {
       for (const socketId of io.sockets.adapter.rooms.get(`live:${deckId}:audience`) ?? []) {
         const target=io.sockets.sockets.get(socketId);
         if(target) sendChoices(target);
@@ -689,7 +736,7 @@ export function attachSocketGateway(
         store.dismissWinter();
         interactive.lockOthers({kind:"poll",id:pollId});
       }
-      if (phase==="idle") clearRound();
+      if (phase==="idle") sendAllChoices();
       interactive.setActivePoll(pollId);
       broadcastSnapshotNow(deckId);
     });
@@ -790,7 +837,7 @@ export function attachSocketGateway(
     socket.on("stage:videoCommand", ({ slideId, action }) => {
       if (!assertCanControl()) return;
       if (action !== "play" && action !== "pause" && action !== "restart") return;
-      if (typeof slideId !== "string" || !slideId) return;
+      if (!room.views.stage.slides.some(slide => slide.id === slideId)) return;
       store.setVideoCommand(slideId, action);
       broadcastSnapshotNow(deckId);
     });
@@ -861,6 +908,7 @@ export function attachSocketGateway(
 
     socket.on("quiz:setPhase", ({ quizId, phase }) => {
       if (!assertCanControl()) return;
+      const ranked = interactive.quiz.isRevealed(quizId);
       const res = interactive.quiz.setPhase(quizId, phase);
       if (!res.ok) {
         reject(socket, "QUIZ_ERROR", res.message);
@@ -870,7 +918,7 @@ export function attachSocketGateway(
         store.dismissWinter();
         interactive.lockOthers({kind:"quiz",id:quizId});
       }
-      if (phase==="idle") clearRound();
+      if (phase==="idle" || ranked !== interactive.quiz.isRevealed(quizId)) sendAllChoices();
       interactive.setActiveQuiz(quizId);
       broadcastSnapshotNow(deckId);
     });
@@ -890,6 +938,7 @@ export function attachSocketGateway(
         reject(socket, "QUIZ_ERROR", res.message);
         return;
       }
+      sendAllChoices();
       broadcastSnapshotNow(deckId);
     });
 
@@ -900,7 +949,7 @@ export function attachSocketGateway(
         reject(socket, "QUIZ_ERROR", res.message);
         return;
       }
-      clearRound();
+      sendAllChoices();
       broadcastSnapshotNow(deckId);
     });
 
@@ -922,21 +971,8 @@ export function attachSocketGateway(
         .to(`live:${deckId}:speaker`)
         .emit("reaction:burst", burst);
     });
-
-    socket.on("disconnect", () => {
-      interactive.reactions.clearSocket(socket.id);
-      if (closed) return;
-      if (role === "audience") recordPresence(room, socket.id, null);
-      if (store.unregisterSocket(socket.id)) {
-        if (role === "audience") {
-          pendingNames.add(room);
-          scheduleBroadcastSnapshot(deckId);
-        } else {
-          broadcastSnapshotNow(deckId);
-        }
-      }
-    });
-  });
+  };
+  io.on("connection", socket => guarded("Socket connection", () => accept(socket), () => socket.disconnect(true)));
 
   return {
     broadcastDeckAndSnapshot,

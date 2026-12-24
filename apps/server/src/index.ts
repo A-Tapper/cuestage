@@ -7,7 +7,8 @@ import path from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
-import Fastify, { type FastifyRequest } from "fastify";
+import { isDeepStrictEqual } from "node:util";
+import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
 import cors from "@fastify/cors";
 import multipart from "@fastify/multipart";
 import fastifyStatic from "@fastify/static";
@@ -20,6 +21,7 @@ import {
   SLIDE_ARCHETYPES,
   buildDesignGuideMarkdown,
   blockingFigureIssue,
+  getQuizGroupMeta,
   quizGroupIdForTitle,
   toStudioDeck,
   type AiProviderType,
@@ -55,6 +57,7 @@ import {
   ArchiveError,
   MAX_DECK_JSON_BYTES,
   MAX_MANIFEST_BYTES,
+  MAX_MEDIA_BYTES,
   MAX_UPLOAD_BYTES,
   mediaTypeOf,
   mediaTypeOfMime,
@@ -73,6 +76,7 @@ import { InteractiveEngine } from "./interactive/engine.js";
 import { attachSocketGateway } from "./realtime/socketGateway.js";
 import { BroadcastManager } from "./state/broadcastManager.js";
 import { DeckImportError, DeckStore, normalizeLogin } from "./state/deckStore.js";
+import { slideLists } from "./state/studioPatch.js";
 import { TeamAccess, digest, readSessionCookie } from "./team/access.js";
 import { TeamUploads } from "./team/uploads.js";
 import { DesignRegistry } from "./team/designs.js";
@@ -148,9 +152,11 @@ export async function startPresentationServer(options: ServerOptions = {}) {
   const app = Fastify({
     // Method and path only: bodies, headers and query strings carry API keys, sessions and director keys.
     logger: { level: "warn", serializers: { req: (req) => ({ method: req.method, url: req.url.split("?")[0] }) } },
-    bodyLimit: MAX_DECK_JSON_BYTES,
+    bodyLimit: 1024 * 1024,
     trustProxy: "loopback"
   });
+  // Only routes that take a deck, a slide or a base64 file. In team mode the login check runs before the body is read.
+  const largeJson = { bodyLimit: MAX_DECK_JSON_BYTES };
   // Fastify logs thrown errors itself; this also covers routes that answer 5xx on their own.
   app.addHook("onResponse", async (req, reply) => {
     if (reply.statusCode >= 500) req.log.error({ req, statusCode: reply.statusCode }, "request failed");
@@ -173,7 +179,8 @@ export async function startPresentationServer(options: ServerOptions = {}) {
         callback(null, !origin || origin === teamRequestOrigin(req.headers.host, protocol));
       }
     } : { cors: { origin: true, credentials: true } }),
-    maxHttpBufferSize: 5 * 1024 * 1024,
+    // The largest packet the app sends is a 280-character question, under 3 KB. Decks and files go over HTTP.
+    maxHttpBufferSize: 16 * 1024,
     pingInterval: 25000,
     pingTimeout: 20000,
     perMessageDeflate: false
@@ -357,9 +364,7 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     return {
       ok: true,
       ...(teamMode ? { authenticated: true, login: req.teamUser?.login } : {}),
-      decksCount: teamMode
-        ? deckStore.listDecksForUser(getStudioLogin(req), isDirectorHeader(req)).length
-        : deckStore.listDecks().length,
+      decksCount: deckStore.countDecks(getStudioLogin(req), !teamMode || isDirectorHeader(req)),
       liveBroadcastsCount
     };
   });
@@ -369,7 +374,7 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     mime === MP3.mime || mime === "audio/mp3" || /\.mp3$/i.test(filename)
       ? MP3 : mediaTypeOfMime(mime) ?? mediaTypeOf(filename);
   const invalidAudio = "Не удалось прочитать файл MP3. Проверьте формат и целостность аудио.";
-  app.post("/api/uploads", async (req, reply) => {
+  app.post("/api/uploads", largeJson, async (req, reply) => {
     const userLogin = getStudioLogin(req);
 
     const validDirector = isDirectorHeader(req);
@@ -656,7 +661,7 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     }
   );
 
-  app.post<{ Params: { deckId: string } }>("/api/studio/decks/:deckId/save", async (req, reply) => {
+  app.post<{ Params: { deckId: string } }>("/api/studio/decks/:deckId/save", largeJson, async (req, reply) => {
     const login = getStudioLogin(req);
     const isDirector = isDirectorHeader(req);
     if (login.length < 2 && !isDirector) {
@@ -788,6 +793,10 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     if (needsAgentConfirmation(req)) {
       return reply.code(400).send({ error: "Подтвердите изменение доступа" });
     }
+    if (body.sharedWith !== undefined &&
+        (!Array.isArray(body.sharedWith) || body.sharedWith.some((item) => typeof item !== "string"))) {
+      return reply.code(400).send({ error: "Передайте sharedWith списком логинов" });
+    }
     const res = deckStore.updateDeckSharing(req.params.deckId, login, body, isDirector);
     if (!res.ok) {
       return reply.code(res.status).send({ error: res.message });
@@ -811,7 +820,7 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     return { ok: true };
   });
 
-  app.post("/api/studio/decks/import-json", async (req, reply) => {
+  app.post("/api/studio/decks/import-json", largeJson, async (req, reply) => {
     const login = getStudioLogin(req);
     if (login.length < 2) {
       return reply.code(401).send({ error: "Введите логин" });
@@ -922,10 +931,17 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     const UPLOAD_RE = /\/uploads\/([a-zA-Z0-9_-]+\.[a-zA-Z0-9]+)/g;
     const zip = new JSZip();
     const packed = new Map<string, Readable>();
+    let packageBytes = Buffer.byteLength(deckJson);
     for (const [, name] of deckJson.matchAll(UPLOAD_RE)) {
       const fullPath = path.join(uploadsDir, name);
-      if (packed.has(name) || !fs.existsSync(fullPath) || !fs.statSync(fullPath).isFile()) continue;
+      const stat = packed.has(name) ? undefined : fs.statSync(fullPath, { throwIfNoEntry: false });
+      if (!stat?.isFile()) continue;
       if (uploads && !uploads.canRead(name, login, id => deckStore.canAccessDeck(id, login))) continue;
+      packageBytes += stat.size;
+      // Import refuses archives over this size. Media is stored uncompressed.
+      if (packageBytes > MAX_MEDIA_BYTES) {
+        return reply.code(413).send({ error: "Пакет больше 200 МБ нельзя загрузить обратно. Удалите или сожмите видео и повторите выгрузку." });
+      }
       // The generator opens the file only when its turn comes, so a large deck does not hold hundreds of descriptors.
       const media = Readable.from((async function* () { yield* fs.createReadStream(fullPath); })());
       packed.set(name, media);
@@ -1096,7 +1112,8 @@ export async function startPresentationServer(options: ServerOptions = {}) {
           cleanupWritten();
           return reply.code(400).send({ error: "В пакете есть повреждённые слайды или повторяющиеся идентификаторы." });
         }
-        if (teamMode) {
+        // An update is checked against the existing slides in updateDeckFromImport.
+        if (teamMode && !targetDeckId) {
           const designError = designs.validateChanges(config.slides);
           if (designError) {
             cleanupWritten();
@@ -1172,7 +1189,7 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     }
   }
 
-  app.post<{ Params: { deckId: string } }>("/api/studio/decks/:deckId/products", async (req, reply) => {
+  app.post<{ Params: { deckId: string } }>("/api/studio/decks/:deckId/products", largeJson, async (req, reply) => {
     const login = getStudioLogin(req);
     const isDirector = isDirectorHeader(req);
     if (login.length < 2 && !isDirector) {
@@ -1228,7 +1245,7 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     return { ok: true, product: savedProd, version: res.version, deck: res.deck };
   });
 
-  app.post<{ Params: { deckId: string } }>("/api/studio/decks/:deckId/slides", async (req, reply) => {
+  app.post<{ Params: { deckId: string } }>("/api/studio/decks/:deckId/slides", largeJson, async (req, reply) => {
     const login = getStudioLogin(req);
     const isDirector = isDirectorHeader(req);
     if (login.length < 2 && !isDirector) {
@@ -1279,8 +1296,11 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     return { ok: true, slides: sanitizedSlides, newProduct, version: res.version, deck: res.deck };
   });
 
+  const staleDeckError = "Презентация изменилась. Прочитайте её заново и повторите правку.";
+
   app.patch<{ Params: { deckId: string; slideId: string } }>(
     "/api/studio/decks/:deckId/slides/:slideId",
+    largeJson,
     async (req, reply) => {
       const login = getStudioLogin(req);
       const isDirector = isDirectorHeader(req);
@@ -1294,11 +1314,8 @@ export async function startPresentationServer(options: ServerOptions = {}) {
       if (!existing.ok) {
         return reply.code(existing.status).send({ error: existing.message });
       }
-      const current = existing.payload.deck.slides.find((s) => s.id === req.params.slideId);
-      if (!current) {
-        return reply.code(404).send({ error: "Слайд не найден" });
-      }
       const body = (req.body ?? {}) as {
+        baseVersion?: number;
         layout?: Slide["layout"];
         data?: Record<string, unknown>;
         speakerNotes?: string;
@@ -1309,46 +1326,62 @@ export async function startPresentationServer(options: ServerOptions = {}) {
         design?: Slide["design"] | null;
         designLayout?: Slide["designLayout"] | null;
       };
+      if (body.baseVersion !== undefined && body.baseVersion !== existing.payload.version) {
+        return reply.code(409).send({ error: staleDeckError, version: existing.payload.version });
+      }
+      const current = existing.payload.deck.slides.find((s) => s.id === req.params.slideId);
+      if (!current) {
+        return reply.code(404).send({ error: "Слайд не найден" });
+      }
 
       const targetLayout = body.layout || current.layout;
-      const mergedData =
-        body.data && typeof body.data === "object"
-          ? { ...(current.data as unknown as Record<string, unknown>), ...body.data }
-          : (current.data as unknown as Record<string, unknown>);
+      const currentData = current.data as unknown as Record<string, unknown>;
+      const sentData = body.data && typeof body.data === "object" ? body.data : {};
+      let data: Record<string, unknown> = { ...currentData, ...sentData };
+      const candidate = {
+        ...current,
+        productId: body.productId !== undefined ? body.productId : current.productId,
+        speakerNotes: body.speakerNotes !== undefined ? String(body.speakerNotes ?? "") : current.speakerNotes
+      } as Slide;
 
-      const keepSpecialLayout =
-        (targetLayout === "canvas" || targetLayout === "sandbox" || targetLayout === "interactive") &&
-        targetLayout === current.layout;
-
-      const candidate: Slide = keepSpecialLayout
-        ? ({
-            ...current,
-            productId: body.productId !== undefined ? body.productId : current.productId,
-            speakerNotes:
-              body.speakerNotes !== undefined ? String(body.speakerNotes) : current.speakerNotes,
-            data: mergedData
-          } as unknown as Slide)
-        : sanitizeCueStageSlide(
-            {
-              layout: targetLayout,
-              design: body.design ?? current.design,
-              designLayout: body.designLayout ?? current.designLayout,
-              speakerNotes: body.speakerNotes !== undefined ? body.speakerNotes : current.speakerNotes,
-              data: mergedData
-            },
-            0,
-            {
-              id: current.id,
-              productId: body.productId !== undefined ? body.productId : current.productId
+      if (targetLayout !== current.layout || !["canvas", "sandbox", "interactive"].includes(targetLayout)) {
+        const clean = sanitizeCueStageSlide({
+          layout: targetLayout,
+          design: body.design ?? current.design,
+          designLayout: body.designLayout ?? current.designLayout,
+          data
+        }, 0);
+        const cleanData = clean.data as unknown as Record<string, unknown>;
+        if (targetLayout !== current.layout) {
+          candidate.layout = clean.layout;
+          data = cleanData;
+        } else {
+          // The sanitizer fills gaps with samples and drops fields it does not know, so take only what was changed.
+          data = { ...currentData };
+          for (const [key, value] of Object.entries(sentData)) {
+            if (isDeepStrictEqual(value, currentData[key])) continue;
+            const known = Object.hasOwn(cleanData, key) || Object.hasOwn(currentData, key);
+            const emptied = value === "" || typeof value === "boolean" || (Array.isArray(value) && !value.length);
+            const requiredList = value === null && slideLists[current.layout] === key;
+            if (clean.layout === current.layout && !requiredList) {
+              // A cleared field or a switch stays as sent: the sanitizer would answer with its sample.
+              if (known && (emptied || (key === "imageFit" && value === "fill"))) data[key] = value;
+              else if (value === null && typeof cleanData[key] === "string") data[key] = "";
+              else if (known || value === null) data[key] = cleanData[key];
+            } else if (!requiredList && (value === null || typeof value === "string")) {
+              // An unfinished slide, such as a picture without a file, does not pass the sanitizer but keeps its layout.
+              data[key] = value ?? undefined;
+            } else {
+              return reply.code(400).send({ error: `Поле data.${key} не подходит макету ${current.layout}. Проверьте его значение.` });
             }
-          );
+          }
+        }
+      }
+      candidate.data = data as unknown as Slide["data"];
 
       if (body.themeOverride !== undefined) candidate.themeOverride = body.themeOverride;
-      else if (current.themeOverride) candidate.themeOverride = current.themeOverride;
       if (body.accentOverride !== undefined) candidate.accentOverride = body.accentOverride;
-      else if (current.accentOverride) candidate.accentOverride = current.accentOverride;
       if (body.bgStyle !== undefined) candidate.bgStyle = body.bgStyle;
-      else if (current.bgStyle) candidate.bgStyle = current.bgStyle;
 
       candidate.design = body.design === null ? undefined : body.design ?? current.design;
       candidate.designLayout = body.designLayout === null || body.design === null
@@ -1402,6 +1435,11 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     const patch = (req.body ?? {}) as Partial<
       Pick<PublicPresentationConfig, "title" | "subtitle" | "year" | "bgStyle" | "zoomCleanMode" | "transitionMs" | "curtain">
     >;
+    for (const value of [patch.title, patch.subtitle]) {
+      if (value !== undefined && typeof value !== "string") {
+        return reply.code(400).send({ error: "Передайте title и subtitle текстом" });
+      }
+    }
     const mediaError = deckStore.mediaAttachmentError({ curtain: patch.curtain }, login);
     if (mediaError) return reply.code(403).send({ error: mediaError });
     const res = deckStore.patchMeta(req.params.deckId, patch);
@@ -1426,6 +1464,7 @@ export async function startPresentationServer(options: ServerOptions = {}) {
       return reply.code(existing.status).send({ error: existing.message });
     }
     const body = (req.body ?? {}) as {
+      baseVersion?: number;
       kind?: "poll" | "quiz" | "quiz-results";
       productId?: string | null;
       slideId?: string;
@@ -1451,6 +1490,9 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     if (kind !== "poll" && kind !== "quiz" && kind !== "quiz-results") {
       return reply.code(400).send({ error: "Укажите kind: poll, quiz или quiz-results" });
     }
+    if (body.baseVersion !== undefined && body.baseVersion !== existing.payload.version) {
+      return reply.code(409).send({ error: staleDeckError, version: existing.payload.version });
+    }
 
     const deck: PublicPresentationConfig = JSON.parse(JSON.stringify(existing.payload.deck)) as PublicPresentationConfig;
     const existingSlideIdx = body.slideId ? deck.slides.findIndex((s) => s.id === body.slideId) : -1;
@@ -1460,6 +1502,9 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     const existingSlide = existingSlideIdx >= 0 ? deck.slides[existingSlideIdx] : undefined;
     const targetProductId =
       body.productId !== undefined ? body.productId : (existingSlide?.productId ?? null);
+    const oldInteractive = existingSlide?.layout === "interactive" ? existingSlide : undefined;
+    // Texts and the linked activity are reused only while the slide keeps its kind.
+    const oldData = oldInteractive?.data.interactiveType === kind ? oldInteractive.data : undefined;
     const targetSlideId = existingSlide?.id || `slide-int-${crypto.randomUUID().slice(0, 8)}`;
 
     let savedPoll: PollConfig | undefined;
@@ -1467,15 +1512,21 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     let interactiveId = "";
 
     if (kind === "poll") {
-      const question = (body.question || "").trim();
+      interactiveId = (body.pollId || "").trim() || oldData?.interactiveId || `poll-${crypto.randomUUID().slice(0, 8)}`;
+      const old = deck.polls[interactiveId];
+      const question = (body.question ?? old?.question ?? "").trim();
+      const oldMode = old?.pollMode ?? "choice";
+      const askedMode = body.pollMode ?? oldMode;
       const pollMode =
-        body.pollMode === "rating" || body.pollMode === "wordcloud" || body.pollMode === "guess" ||
-        body.pollMode === "scale" || body.pollMode === "wheel" ? body.pollMode : "choice";
-      if (pollMode === "guess" && (!Number.isInteger(body.targetNumber) || Math.abs(body.targetNumber!) > 999999)) {
+        askedMode === "rating" || askedMode === "wordcloud" || askedMode === "guess" ||
+        askedMode === "scale" || askedMode === "wheel" ? askedMode : "choice";
+      const targetNumber = body.targetNumber ?? old?.targetNumber;
+      if (pollMode === "guess" && (!Number.isInteger(targetNumber) || Math.abs(targetNumber!) > 999999)) {
         return reply.code(400).send({ error: "Укажите целое число от −999999 до 999999" });
       }
-      const rawOptions = Array.isArray(body.options)
-        ? body.options.map((o) => String(o).trim()).filter(Boolean)
+      const sentOptions = body.options ?? (old && oldMode === pollMode ? old.options : []);
+      const rawOptions = Array.isArray(sentOptions)
+        ? sentOptions.map((o) => String(o).trim()).filter(Boolean)
         : [];
       const options = pollMode === "scale" ? Array.from({ length: 10 }, (_, i) => String(i + 1)) :
         pollMode === "rating"
@@ -1488,47 +1539,55 @@ export async function startPresentationServer(options: ServerOptions = {}) {
       if (!question || (pollMode === "choice" && (options.length < 2 || options.length > 8))) {
         return reply.code(400).send({ error: "Для опроса нужен вопрос и от 2 до 8 непустых вариантов" });
       }
-      interactiveId =
-        (body.pollId || "").trim() ||
-        (existingSlide?.layout === "interactive" && existingSlide.data.interactiveType === "poll"
-          ? existingSlide.data.interactiveId
-          : `poll-${crypto.randomUUID().slice(0, 8)}`);
+      const ratingMinLabel = (body.ratingMinLabel ?? old?.ratingMinLabel)?.trim();
+      const ratingMaxLabel = (body.ratingMaxLabel ?? old?.ratingMaxLabel)?.trim();
       savedPoll = {
         id: interactiveId,
         productId: targetProductId,
         question,
         options,
-        multiSelect: pollMode === "choice" && Boolean(body.multiSelect),
-        ...(pollMode === "guess" ? { targetNumber: body.targetNumber } : {}),
+        multiSelect: pollMode === "choice" && Boolean(body.multiSelect ?? old?.multiSelect),
+        ...(pollMode === "guess" ? { targetNumber } : {}),
         pollMode,
-        ...(body.ratingMinLabel?.trim() ? { ratingMinLabel: body.ratingMinLabel.trim().slice(0, 40) } : {}),
-        ...(body.ratingMaxLabel?.trim() ? { ratingMaxLabel: body.ratingMaxLabel.trim().slice(0, 40) } : {}),
+        ...(ratingMinLabel ? { ratingMinLabel: ratingMinLabel.slice(0, 40) } : {}),
+        ...(ratingMaxLabel ? { ratingMaxLabel: ratingMaxLabel.slice(0, 40) } : {}),
         ...(pollMode === "wordcloud"
-          ? { maxWordsPerUser: Math.max(1, Math.min(10, Number(body.maxWordsPerUser ?? 3) || 3)) }
+          ? { maxWordsPerUser: Math.max(1, Math.min(10, Number(body.maxWordsPerUser ?? old?.maxWordsPerUser ?? 3) || 3)) }
           : {})
       };
       deck.polls = { ...deck.polls, [interactiveId]: savedPoll };
     } else if (kind === "quiz") {
-      const question = (body.question || "").trim();
-      const options = Array.isArray(body.options) ? body.options.map((o) => String(o).trim()).filter(Boolean) : [];
+      interactiveId = (body.quizId || "").trim() || oldData?.interactiveId || `quiz-${crypto.randomUUID().slice(0, 8)}`;
+      const old = deck.quizzes[interactiveId];
+      const oldGroup = old && getQuizGroupMeta(old);
+      const question = (body.question ?? old?.question ?? "").trim();
+      const sentOptions = body.options ?? old?.options;
+      const options = Array.isArray(sentOptions) ? sentOptions.map((o) => String(o).trim()).filter(Boolean) : [];
       if (!question || options.length < 2 || options.length > 6) {
         return reply.code(400).send({ error: "Для квиза нужен вопрос и от 2 до 6 непустых вариантов" });
       }
-      interactiveId =
-        (body.quizId || "").trim() ||
-        (existingSlide?.layout === "interactive" && existingSlide.data.interactiveType === "quiz"
-          ? existingSlide.data.interactiveId
-          : `quiz-${crypto.randomUUID().slice(0, 8)}`);
-      const rawCorrect = Number(body.correctIndex ?? 0);
+      let keptCorrect = old?.correctIndex ?? 0;
+      const correctText = old?.options[keptCorrect]?.trim();
+      if (body.correctIndex === undefined && old && options[keptCorrect] !== correctText) {
+        const moved = options.indexOf(correctText ?? "");
+        // The same number of options means the text was edited in place.
+        if (moved >= 0) keptCorrect = moved;
+        else if (options.length !== old.options.length) {
+          return reply.code(400).send({ error: "Правильного ответа нет среди новых вариантов. Укажите correctIndex." });
+        }
+      }
+      const rawCorrect = Number(body.correctIndex ?? keptCorrect);
       const correctIndex = Number.isFinite(rawCorrect)
         ? Math.max(0, Math.min(options.length - 1, Math.trunc(rawCorrect)))
         : 0;
-      const rawDuration = Number(body.durationSec ?? 30);
+      const rawDuration = Number(body.durationSec ?? old?.durationSec ?? 30);
       const durationSec = Number.isFinite(rawDuration)
         ? Math.max(10, Math.min(300, Math.trunc(rawDuration)))
         : 30;
-      const quizGroupTitle = (body.quizGroupTitle || "").trim() || "Квиз";
-      const quizGroupId = (body.quizGroupId || "").trim() || quizGroupIdForTitle(quizGroupTitle);
+      const quizGroupTitle = (body.quizGroupTitle || "").trim() || oldGroup?.title || "Квиз";
+      // A new title names another group unless the caller gives the group itself.
+      const quizGroupId = (body.quizGroupId || "").trim() ||
+        (oldGroup && quizGroupTitle === oldGroup.title ? oldGroup.groupId : quizGroupIdForTitle(quizGroupTitle));
       savedQuiz = {
         id: interactiveId,
         productId: targetProductId,
@@ -1542,8 +1601,8 @@ export async function startPresentationServer(options: ServerOptions = {}) {
       deck.quizzes = { ...deck.quizzes, [interactiveId]: savedQuiz };
     } else {
       const groupTitle = (body.quizGroupTitle || "").trim();
-      interactiveId =
-        (body.quizGroupId || "").trim() || (groupTitle ? quizGroupIdForTitle(groupTitle) : ALL_QUIZ_GROUPS_ID);
+      interactiveId = (body.quizGroupId || "").trim() ||
+        (groupTitle ? quizGroupIdForTitle(groupTitle) : oldData?.interactiveId || ALL_QUIZ_GROUPS_ID);
     }
 
     const defaultHeadline =
@@ -1560,6 +1619,9 @@ export async function startPresentationServer(options: ServerOptions = {}) {
           : body.quizGroupTitle?.trim() || "Таблица лидеров";
 
     const slide: Slide = {
+      ...existingSlide,
+      // A template of another layout cannot stay on an interactive slide.
+      ...(oldInteractive ? {} : { design: undefined, designLayout: undefined }),
       id: targetSlideId,
       productId: targetProductId,
       layout: "interactive",
@@ -1568,10 +1630,11 @@ export async function startPresentationServer(options: ServerOptions = {}) {
           ? String(body.speakerNotes)
           : (existingSlide?.speakerNotes ?? "Интерактивный раунд со зрителями."),
       data: {
+        ...oldInteractive?.data,
         interactiveType: kind,
         interactiveId,
-        headline: (body.headline || "").trim() || defaultHeadline,
-        subtitle: body.subtitle !== undefined ? String(body.subtitle).trim() : defaultSubtitle
+        headline: (body.headline || "").trim() || (oldData?.headline ?? defaultHeadline),
+        subtitle: body.subtitle !== undefined ? String(body.subtitle).trim() : (oldData?.subtitle ?? defaultSubtitle)
       }
     };
 
@@ -1612,7 +1675,7 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     };
   });
 
-  app.post<{ Params: { deckId: string } }>("/api/studio/decks/:deckId/import-section", async (req, reply) => {
+  app.post<{ Params: { deckId: string } }>("/api/studio/decks/:deckId/import-section", largeJson, async (req, reply) => {
     const login = getStudioLogin(req);
     const isDirector = isDirectorHeader(req);
     if (login.length < 2 && !isDirector) {
@@ -1659,7 +1722,7 @@ export async function startPresentationServer(options: ServerOptions = {}) {
       useTeamDefault?: boolean;
     };
     try {
-      const ai = resolveAiCredentials(body, teamMode, body.useTeamDefault || undefined);
+      const ai = resolveAiCredentials(body, teamMode, login, body.useTeamDefault || undefined);
       const result = await listAvailableModels({
         provider: ai.provider || "llm-router",
         apiKey: ai.apiKey || "",
@@ -1676,7 +1739,7 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     }
   });
 
-  app.post("/api/studio/ai/assist", async (req, reply) => {
+  app.post("/api/studio/ai/assist", largeJson, async (req, reply) => {
     const login = getStudioLogin(req);
     const isDirector = isDirectorHeader(req);
     if (login.length < 2 && !isDirector) {
@@ -1699,7 +1762,7 @@ export async function startPresentationServer(options: ServerOptions = {}) {
       return reply.code(400).send({ error: "Неизвестное действие ИИ" });
     }
     try {
-      const ai = resolveAiCredentials(body, teamMode, body.useTeamDefault || undefined);
+      const ai = resolveAiCredentials(body, teamMode, login, body.useTeamDefault || undefined);
       const cat = designs.catalog(login, false);
       const result = await assistSlidesWithAi({
         provider: ai.provider || "llm-router",
@@ -1726,13 +1789,24 @@ export async function startPresentationServer(options: ServerOptions = {}) {
   });
 
   const importPresentation = async (
+    reply: FastifyReply,
     login: string,
-    opts: Omit<Parameters<typeof parseUploadedPresentation>[0], "uploadsDir" | "fontsDir" | "onUpload" | "designCatalog">
+    opts: Omit<
+      Parameters<typeof parseUploadedPresentation>[0],
+      "uploadsDir" | "fontsDir" | "onUpload" | "designCatalog" | "signal"
+    >
   ) => {
     const stored: string[] = [];
+    const abort = new AbortController();
+    reply.raw.once("close", () => {
+      if (!reply.raw.writableEnded) abort.abort();
+    });
+    // The client may have left while the file was still being received.
+    if (reply.raw.destroyed) abort.abort();
     try {
-      return await parseUploadedPresentation({
+      const preview = await parseUploadedPresentation({
         ...opts,
+        signal: abort.signal,
         uploadsDir,
         fontsDir,
         onUpload: name => {
@@ -1741,6 +1815,9 @@ export async function startPresentationServer(options: ServerOptions = {}) {
         },
         designCatalog: designs.catalog(login, false)
       });
+      // Nobody will receive the preview, so its files must go too.
+      abort.signal.throwIfAborted();
+      return preview;
     } catch (err) {
       for (const name of stored) {
         fs.rmSync(path.join(uploadsDir, name), { force: true });
@@ -1753,15 +1830,17 @@ export async function startPresentationServer(options: ServerOptions = {}) {
   // An import without a key means "no AI", so the team default needs an explicit flag here.
   const importAi = (
     f: { aiApiKey?: string; aiProvider?: string; aiBaseUrl?: string; aiModel?: string },
-    useTeamDefault: boolean
+    useTeamDefault: boolean,
+    login: string
   ) =>
     resolveAiCredentials(
       { apiKey: f.aiApiKey, provider: f.aiProvider as AiProviderType | undefined, baseUrl: f.aiBaseUrl, model: f.aiModel },
       teamMode,
+      login,
       useTeamDefault
     );
 
-  app.post("/api/studio/import-pptx/preview", async (req, reply) => {
+  app.post("/api/studio/import-pptx/preview", largeJson, async (req, reply) => {
     const login = getStudioLogin(req);
     const isDirector = isDirectorHeader(req);
     if (login.length < 2 && !isDirector) {
@@ -1800,8 +1879,8 @@ export async function startPresentationServer(options: ServerOptions = {}) {
           return reply.code(400).send({ error: "Файл не передан" });
         }
 
-        const ai = importAi(fields, fields.aiUseTeamDefault === "true");
-        const preview = await importPresentation(login, {
+        const ai = importAi(fields, fields.aiUseTeamDefault === "true", login);
+        const preview = await importPresentation(reply, login, {
           filename,
           filePath: tmpFilePath,
           generateExact: fields.generateExact === "true" || fields.generateExact === "1",
@@ -1854,8 +1933,8 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     }
 
     try {
-      const ai = importAi(body, body.aiUseTeamDefault === true);
-      const preview = await importPresentation(login, {
+      const ai = importAi(body, body.aiUseTeamDefault === true, login);
+      const preview = await importPresentation(reply, login, {
         filename: body.filename || "presentation.pptx",
         buffer,
         generateExact: Boolean(body.generateExact),
@@ -1997,7 +2076,14 @@ export async function startPresentationServer(options: ServerOptions = {}) {
 
   app.post<{ Params: { deckId: string }; Body: { confirm?: string } }>("/api/decks/:deckId/reset-participation", async (req, reply) => {
     const { deckId } = req.params;
-    if (!canManageBroadcast(req, deckId, true)) return reply.code(403).send({ error: "Нужны права владельца или режиссёра" });
+    if (teamMode) {
+      // Admins still need access to the deck: the role alone never opens a private one.
+      const canReset = teamCanAccessDeck(req, deckId) &&
+        (req.teamUser!.role === "admin" || deckStore.hasNamedOwner(deckId, req.teamUser!.login));
+      if (!canReset) return reply.code(403).send({ error: "Сбросить участие может владелец презентации или администратор с доступом к ней" });
+    } else if (!canManageBroadcast(req, deckId, true)) {
+      return reply.code(403).send({ error: "Нужны права владельца или режиссёра" });
+    }
     if (req.body?.confirm !== deckId) return reply.code(400).send({ error: "Подтвердите сброс данных этой презентации" });
     const room = broadcastManager.getOrCreateRoom(deckId);
     if (!room) return reply.code(404).send({ error: "Презентация не найдена" });

@@ -16,6 +16,7 @@ try {
     views:{config:{quizzes:{round:{}}},stage:{slides:[{id:'one'},{id:'two'}]}},
     interactive:{poll:{getExportData:()=>[
       {id:'p',pollMode:'scale',question:'Оценка',options:[{label:'1'},{label:'2'}]},
+      {id:'w',pollMode:'wordcloud',question:'Слова',options:[]},
       {id:'g',pollMode:'guess',question:'Число',targetNumber:10,winnerGuess:8,winnerName:'secret'}]},qa:{getQuestions:()=>({list:[
       {createdAt:100001,author:'secret',text:'=1+1 & <2',upvotes:4,answered:false},
       {createdAt:100001,hidden:true,text:'secret'}, {createdAt:1,text:'too old'}]})}}};
@@ -31,6 +32,9 @@ try {
   insert.run('x::round','stale','secret',900,now-1);
   const vote=db.db.prepare('INSERT INTO poll_votes(poll_id,audience_id,option_index,updated_at,is_winner) VALUES (?,?,?,?,?)');
   vote.run('x::p','secret',1,now+1,0);vote.run('x::p','stale',0,now-1,0);vote.run('x::g','secret',8,now+1,1);
+  const say=db.db.prepare('INSERT INTO poll_words(poll_id,audience_id,word,created_at) VALUES (?,?,?,?)');
+  for(const word of ['Рост','рост','РОСТ']) say.run('x::w',word,word,now+1);
+  for(let i=0;i<59;i++) say.run('x::w','v'+i,'Слово '+i,now+1);
   now+=3100;state.curtainOpen=true;recordScreen(room,state);
   recordAction(room,'secret-id','QUIZ_ANSWER_ERROR');
   recordPresence(room,'tab',null);
@@ -50,7 +54,8 @@ try {
   assert.equal(s.timeline[0].joined,1);assert.equal(s.timeline[0].left,1);
   assert.equal(s.actions.quiz,1);assert.equal(s.actions.reaction,0);
   assert.deepEqual(s.ranking,[{score:700,correct:1}]);assert.equal(s.questions.length,1);
-  assert.equal(s.polls[0].total,1);assert.match(s.polls[0].result,/2\.00/);assert.match(s.polls[1].result,/победителя: 8/);
+  assert.equal(s.polls[0].total,1);assert.match(s.polls[0].result,/2\.00/);assert.match(s.polls[2].result,/победителя: 8/);
+  assert.equal(s.polls[1].total,62);assert.equal(s.polls[1].result.split(' · ').length,60);assert.match(s.polls[1].result,/^рост: 3 /i);
   assert.doesNotMatch(JSON.stringify(s),/secret|too old|salt/);
   now+=100; recovered.startedAt=now;beginReport(recovered);
   assert.equal(readReports(recovered).length,2);

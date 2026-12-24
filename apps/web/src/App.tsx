@@ -1,7 +1,7 @@
 import { lazy, Suspense } from "react";
 import { TeamGate } from "./team/TeamGate";
 import { useTeam } from "./team/api";
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { createBrowserRouter, createRoutesFromElements, Navigate, Outlet, Route, RouterProvider } from "react-router-dom";
 
 const AudienceView = lazy(() => import("./views/AudienceView").then((m) => ({ default: m.AudienceView })));
 const DeckStudioView = lazy(() => import("./views/DeckStudioView").then((m) => ({ default: m.DeckStudioView })));
@@ -17,30 +17,38 @@ function Start() {
   return useTeam().teamMode ? <Workspace /> : <HubView />;
 }
 
-export function App() {
+function PageError() {
   return (
-    <BrowserRouter>
-      <Suspense fallback={null}>
-        <Routes>
-          <Route element={<TeamGate />}>
-            <Route path="/" element={<Start />} />
-            <Route path="/local" element={<LocalEditor />} />
-            <Route path="/admin" element={<TeamSettings />} />
-            <Route path="/agent" element={<TeamSettings />} />
-            <Route path="/demo" element={<Navigate to="/" replace />} />
-            <Route path="/studio" element={<DeckStudioView />} />
-            <Route path="/studio/:deckId" element={<DeckStudioView />} />
-            <Route path="/director/:deckId" element={<DirectorView />} />
-            <Route path="/results/:deckId" element={<ResultsView />} />
-          </Route>
-          <Route path="/stage/:deckId" element={<StageView />} />
-          <Route path="/join/:deckId" element={<AudienceView />} />
-          <Route path="/stage" element={<Navigate to="/studio" replace />} />
-          <Route path="/director" element={<Navigate to="/studio" replace />} />
-          <Route path="/join" element={<Navigate to="/studio" replace />} />
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
-      </Suspense>
-    </BrowserRouter>
+    <main className="cue-gate" role="alert">
+      <p>Страница не открылась. Обновите её.</p>
+      <button onClick={() => window.location.reload()}>Обновить</button>
+    </main>
   );
+}
+
+// A data router, because useBlocker in Studio does not work without one.
+const router = createBrowserRouter(createRoutesFromElements(
+  <Route element={<Suspense fallback={null}><Outlet /></Suspense>} errorElement={<PageError />}>
+    <Route element={<TeamGate />}>
+      <Route path="/" element={<Start />} />
+      <Route path="/local" element={<LocalEditor />} />
+      <Route path="/admin" element={<TeamSettings />} />
+      <Route path="/agent" element={<TeamSettings />} />
+      <Route path="/demo" element={<Navigate to="/" replace />} />
+      <Route path="/studio" element={<DeckStudioView />} />
+      <Route path="/studio/:deckId" element={<DeckStudioView />} />
+      <Route path="/director/:deckId" element={<DirectorView />} />
+      <Route path="/results/:deckId" element={<ResultsView />} />
+    </Route>
+    <Route path="/stage/:deckId" element={<StageView />} />
+    <Route path="/join/:deckId" element={<AudienceView />} />
+    <Route path="/stage" element={<Navigate to="/studio" replace />} />
+    <Route path="/director" element={<Navigate to="/studio" replace />} />
+    <Route path="/join" element={<Navigate to="/studio" replace />} />
+    <Route path="*" element={<Navigate to="/" replace />} />
+  </Route>
+));
+
+export function App() {
+  return <RouterProvider router={router} />;
 }

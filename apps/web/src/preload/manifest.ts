@@ -7,6 +7,7 @@ import { artworkUrl, sampleArt } from "../handoff/artwork";
 import { designArt } from "../handoff/coverArt";
 import { neutralPictures } from "../handoff/neutral";
 import { iconUrl, masters } from "../handoff/originals";
+import { isVideoMediaUrl } from "../slides/layouts/StyledMedia";
 
 export type Asset = { url: string; kind: "image" | "video" | "audio" | "font"; slides: number[]; family?: string };
 type Add = (url?: string, kind?: Asset["kind"]) => void;
@@ -154,7 +155,7 @@ export function collectAssets(deck: PublicPresentationConfig): Asset[] {
       case "canvas": canvas(slide, !!picture, add); break;
       case "hero": case "chapter": case "showcase": add(slide.data.imageUrl); break;
       case "quote": add(slide.data.avatarUrl); break;
-      case "media": add(slide.data.imageUrl, !handoff && /\.(mp4|webm|mov|m4v)(?:[?#]|$)/i.test(slide.data.imageUrl ?? "") ? "video" : "image"); break;
+      case "media": add(slide.data.imageUrl, !handoff && isVideoMediaUrl(slide.data.imageUrl) ? "video" : "image"); break;
       case "bento": slide.data.items?.forEach(item => add(item?.imageUrl)); break;
       case "gallery": slide.data.items?.slice(0, handoff ? undefined : 4).forEach(item => add(item?.url)); break;
       case "sandbox": {

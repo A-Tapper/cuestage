@@ -73,6 +73,7 @@ try {
       if (key) assert(!output.includes(key), "Installer must not log access tokens");
       assert.equal(!result.code, ok, client + " " + args[0] + " " + output.slice(-360));
       if (ok) assert.match(output, /Studio ответила через MCP/);
+      return output;
     }
     const key = (await post("/api/auth/mcp-token")).token;
     await install(["--url","http://invalid.example"],key,false);
@@ -89,9 +90,25 @@ try {
     await install(["--check"], "", false);
     await install(["--renew"], token(), false);
     assert(JSON.parse(await readFile(config)).token === key);
+    // --renew from a newer kit replaces the installed client as well as the key.
+    const installed = join(home, ".cuestage", client);
+    for (const file of ["server.mjs", "launch.mjs"]) {
+      await writeFile(join(installed, file), await readFile(join(installed, file), "utf8") + "\n// old kit\n");
+    }
     await install(["--renew"], rotated);
+    for (const file of ["server.mjs", "launch.mjs"]) {
+      assert.deepEqual(await readFile(join(installed, file)), await readFile(join(bundle, file)), file);
+    }
+    assert.equal(JSON.parse(await readFile(config)).token, rotated);
+    assert.equal((await stat(config)).mode & 0o777, 0o600);
     await install(["--check"]);
-    console.log("PASS", client, "personal install, MCP catalog, expired token, renewal");
+    // The server was removed in the client but its folder stayed: the message names the folder to delete.
+    await run(client, ["mcp", "remove", "cuestage"], { env, cwd: home, timeout: 25000 });
+    assert((await install(["--url", url], rotated, false)).includes(installed));
+    assert(existsSync(config));
+    await rm(installed, { recursive: true });
+    await install(["--url", url], rotated);
+    console.log("PASS", client, "personal install, MCP catalog, expired token, renewal, update, reinstall");
   }
 } finally {
   await server?.close();

@@ -5,6 +5,7 @@ import { once } from "node:events";
 import { existsSync } from "node:fs";
 import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
+import { DatabaseSync } from "node:sqlite";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { io } from "socket.io-client";
@@ -41,7 +42,7 @@ if (existsSync(path.join(build, file))) {
 
 const root = await mkdtemp(path.join(tmpdir(), "cuestage-privacy-"));
 const web = path.join(root, "web");
-const opts = { port: 0, host: "127.0.0.1", teamMode: true, dbPath: ":memory:",
+const opts = { port: 0, host: "127.0.0.1", teamMode: true, dbPath: path.join(root, "test.sqlite"),
   uploadsDir: path.join(root, "uploads"), bootstrapToken: randomBytes(32).toString("base64url") };
 const catalog = {
   B40: {
@@ -129,6 +130,62 @@ try {
   assert.equal(room.views.team.title, "Changed");
   await request(live + "stop", 200, {}, headers);
   await request("/brand/originals/used.png", 404, undefined, ref);
+  // Undo by a co-editor brings back a colleague's picture, but only in the deck that had it.
+  const invited = await (await request("/api/admin/users", 200, { login: "bob", displayName: "Bob", role: "member" }, headers)).json();
+  const joined = await request("/api/auth/accept", 200, { token: invited.token, password: randomBytes(32).toString("base64url") });
+  const bob = { Cookie: joined.headers.get("set-cookie").split(";")[0] };
+  for (const step of [1, 2, 3]) await request("/api/onboarding/progress", 200, { step }, bob);
+  const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+  const upload = async () => (await (await request("/api/uploads", 200,
+    { filename: "p.png", mimeType: "image/png", dataBase64: png }, headers)).json()).url;
+  const [url, secret] = [await upload(), await upload()];
+  const picture = { id: "pic", productId: null, layout: "media", speakerNotes: "", data: { headline: "Photo", imageUrl: url } };
+  const text = { id: "txt", productId: null, layout: "chapter", speakerNotes: "", data: { milestone: "Text" } };
+  const importDeck = async (slides, who) => (await (await request("/api/studio/decks/import-json", 200,
+    { config: { title: "Undo", slides } }, who)).json()).deck.id;
+  const deckUrl = "/api/studio/decks/" + await importDeck([picture, text], headers);
+  const share = sharedWith => fetch(base + deckUrl + "/share", { method: "PUT",
+    headers: { ...headers, "Content-Type": "application/json" }, body: JSON.stringify({ sharedWith }) });
+  assert.equal((await share(["bob"])).status, 200);
+  const save = async (status, patch, who = bob, target = deckUrl) => {
+    const { version } = await (await request(target, 200, undefined, headers)).json();
+    await request(target + "/save", status, { baseVersion: version, exactVersion: true, patch }, who);
+  };
+  await save(200, [{ op: "remove", list: "slides", id: "pic" }]);
+  await save(200, [{ op: "add", list: "slides", item: picture, after: null }]);
+  await save(200, [{ op: "remove", list: "slides", id: "pic" }]);
+  const other = "/api/studio/decks/" + await importDeck([text], bob);
+  const { version: otherVersion } = await (await request(other, 200, undefined, bob)).json();
+  await request(other + "/save", 403, { baseVersion: otherVersion, exactVersion: true,
+    patch: [{ op: "add", list: "slides", item: picture, after: null }] }, bob);
+  // A filename in the notes reaches the history but is not an attachment.
+  await save(200, [{ op: "set", path: ["slides", "txt", "speakerNotes"], value: secret }]);
+  await save(200, [{ op: "set", path: ["slides", "txt", "speakerNotes"], value: "" }]);
+  await save(403, [{ op: "add", list: "slides", item: { ...picture, data: { headline: "", imageUrl: secret } }, after: null }]);
+  assert.equal((await share([])).status, 200);
+  await save(403, [{ op: "add", list: "slides", item: picture, after: null }]);
+
+  // A session in use is extended once a day together with its cookie. An expired one is not.
+  const handle = new DatabaseSync(opts.dbPath);
+  try {
+    const DAY = 24 * 3600_000;
+    const setExpiry = handle.prepare("UPDATE team_sessions SET expires = ? WHERE login = 'bob'");
+    const expiry = () => Number(handle.prepare("SELECT expires FROM team_sessions WHERE login = 'bob'").get().expires);
+    setExpiry.run(Date.now() + 3600_000);
+    const renewed = await request("/api/studio/decks", 200, undefined, bob);
+    assert.ok(expiry() > Date.now() + 13 * DAY);
+    assert.ok(renewed.headers.get("set-cookie")?.startsWith(bob.Cookie + ";"));
+    assert.match(renewed.headers.get("set-cookie"), /Max-Age=1209600/);
+    const extended = expiry();
+    assert.equal((await request("/api/studio/decks", 200, undefined, bob)).headers.get("set-cookie"), null);
+    assert.equal(expiry(), extended);
+    setExpiry.run(Date.now() - 1);
+    await request("/api/studio/decks", 401, undefined, bob);
+    assert.ok(expiry() < Date.now());
+  } finally {
+    handle.close();
+  }
+  console.log("PASS: undo with a colleague's picture, session extension");
   // Successful logins at one office must not spend the failed-login allowance.
   for (let i = 0; i < 42; i++) await request("/api/auth/login", 200, credentials);
   // Malformed requests are still limited and do not block a different login on the same IP.
