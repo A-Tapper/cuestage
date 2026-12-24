@@ -2122,6 +2122,7 @@ export function DeckStudioView() {
             <div className="le-studio-preview aurora-card overflow-hidden" {...inline.handlers}>
               <StageCanvas
                 key={inline.round}
+                videoMode="still"
                 deck={inline.view.deck ?? draft}
                 snapshot={inline.view.snapshot ?? previewSnapshot}
                 overrideSlide={inline.view.slide}

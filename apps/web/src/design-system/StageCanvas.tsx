@@ -47,6 +47,7 @@ function Stage({
   showZoomSafe = false,
   enableCurtain = true,
   thumbnail = false,
+  videoMode,
   slotRemainingSec = null,
   children,
   qaOverlay
@@ -301,7 +302,7 @@ function Stage({
             style={{backgroundColor: tone < 0 ? "black" : "white", opacity: Math.abs(tone)/100}}/>}
         </div>}
         {!picture && slide?.layout === "interactive" && slide.data.style &&
-          <ActivityBackdrop style={slide.data.style} ink={theme.text} still={thumbnail} />}
+          <ActivityBackdrop style={slide.data.style} ink={theme.text} still={thumbnail || videoMode === "still"} />}
         {!nativeFullscreen && <div className="stage-dots absolute inset-0 pointer-events-none" />}
 
         {/* Airy minimal top line (clear of Zoom top-right camera corner) */}

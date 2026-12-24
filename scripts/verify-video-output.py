@@ -64,6 +64,15 @@ def check(browser, base, entry):
     checks.click(page, 'Пуск видео')
     for w in [page, stage, other]:
         playing(w, True, w != stage)
+    with page.expect_popup() as studio_tab:
+        page.evaluate('() => {window.open("about:blank", "_blank")}')
+    studio = studio_tab.value
+    studio.goto(base + '/studio/' + deck)
+    studio.locator('.le-studio-preview video').first.wait_for(state='attached')
+    assert studio.evaluate('Array.from(document.querySelectorAll("video")).every(v => v.paused && v.muted)')
+    frames = stage.locator(selector).evaluate('v => v.getVideoPlaybackQuality().totalVideoFrames')
+    stage.wait_for_function('([s,n])=>document.querySelector(s).getVideoPlaybackQuality().totalVideoFrames >= n+12', arg=[selector, frames], timeout=4000)
+    playing(stage, True, False)
     checks.click(page, 'Пауза видео')
     playing(stage, False, False)
     checks.click(page, 'Видео с начала')
@@ -85,6 +94,7 @@ def check(browser, base, entry):
     checks.click(page, 'Чёрный экран')
     playing(stage, True, False)
     stage.close()
+    studio.close()
     playing(other, True, False)
     playing(page, True, True)
     print('PASS: silent director, single stage audio, handoff, navigation, restart and blackout')

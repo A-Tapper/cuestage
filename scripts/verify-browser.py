@@ -1363,14 +1363,16 @@ def check_team(browser, base, entry):
     guest.locator(".aud-reactions button").first.click()
     stage.locator(".reaction-float").first.wait_for()
     guest.locator(".aud-reactions button").first.evaluate("button => { for(let i=0;i<30;i++) button.click() }")
-    expect(stage.locator(".reaction-float")).to_have_count(4)
+    expect(stage.locator(".reaction-float")).to_have_count(15)
     assert stage.locator(".stage-reactions").evaluate("""container => {
         const bounds=container.closest('.show-frame').getBoundingClientRect();
-        const nodes=[...container.children], boxes=nodes.map(n=>n.getBoundingClientRect());
+        const nodes=[...container.children], boxes=nodes.map(n=>n.getBoundingClientRect()).sort((a,b)=>a.left-b.left);
         return nodes.every(n=>getComputedStyle(n).filter==='none' && getComputedStyle(n).textShadow==='none')
-          && boxes.every((box,i)=>box.left>bounds.left+bounds.width*.80 && box.right<=bounds.right &&
+          && boxes.every((box,i)=>box.left>bounds.left+bounds.width*.53 && box.right<=bounds.right &&
             box.bottom<=bounds.bottom && (!i || box.left>=boxes[i-1].right-1));
     }""")
+    first_wave = stage.locator('.reaction-float').element_handles()
+    stage.wait_for_function('nodes=>nodes.every(n=>!n.isConnected) && document.querySelectorAll(".reaction-float").length===15', arg=first_wave, timeout=4000)
     capture(guest, "06-ready")
     # The stage preloads slides behind a welcome overlay until the presenter opens the curtain.
     stage.locator(".show-welcome").wait_for()

@@ -402,7 +402,7 @@ textarea[rows="1"] {
   position:absolute; bottom:.5cqw; font-size:1.9cqw; line-height:1;
   width:2.7cqw; text-align:center; margin-left:-1.35cqw;
 }
-.stage-reactions {position:absolute; right:1.2cqw; bottom:2.9cqw; width:12cqw; height:13.3cqw;
+.stage-reactions {position:absolute; right:1.2cqw; bottom:2.9cqw; width:45cqw; height:13.3cqw;
   pointer-events:none; user-select:none; z-index:34; background:none}
 .stage-reactions[data-qr=true] {right:15.2cqw}
 .stage-reactions:has(+ .qa-ticker) {bottom:4.8cqw}

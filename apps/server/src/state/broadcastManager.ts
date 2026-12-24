@@ -139,6 +139,7 @@ export class BroadcastManager {
     const room = this.getOrCreateRoom(deckId);
     if (!room) return null;
     room.interactive.lockOthers();
+    room.interactive.reactions.clearDisplay();
     room.store.resetWinter();
     if (room.interactive.qa.screenOpen) room.interactive.qa.setFeatured(null);
     room.interactive.qa.screenOpen = false;
@@ -150,6 +151,7 @@ export class BroadcastManager {
   }
 
   removeBroadcast(deckId: string): void {
+    this.rooms.get(deckId)?.interactive.reactions.clearDisplay();
     dropReport(this.db, deckId, this.rooms.get(deckId));
     this.rooms.delete(deckId);
   }
