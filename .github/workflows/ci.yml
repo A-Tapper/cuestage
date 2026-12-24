@@ -78,28 +78,29 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Check browser editing, live participation and access revocation
+      - name: Prepare browser checks
         run: |
           python -m pip install playwright==1.60.0
-          export CUESTAGE_EXPORT_BROWSER="$(command -v google-chrome)"
-          python scripts/verify-offline-skill.py --packed
-          python scripts/verify-editor-local.py
-          python scripts/verify-video.py
-          python scripts/verify-caret.py
-          python scripts/verify-studio-drafts.py
-          python scripts/verify-reset-ui.py
-          python scripts/verify-curtain.py
-          python scripts/verify-curtain-music.py
-          python scripts/verify-preflight.py
-          python scripts/verify-ai-edit.py
-          python scripts/verify-composition.py
-          python scripts/verify-quality.py
-          python scripts/verify-rehearsal.py
-          python scripts/verify-recovery/browser.py
-          python scripts/verify-ui-system.py
-          # verify-originals.py and verify-figures.py are not run: they need the private template kit.
-          CUESTAGE_TEST_VERSIONS=1 npm run verify:browser
-          npm run verify:browser
+          echo "CUESTAGE_EXPORT_BROWSER=$(command -v google-chrome)" >> "$GITHUB_ENV"
+
+      # verify-originals.py and verify-figures.py need the private template kit.
+      - run: python scripts/verify-offline-skill.py --packed
+      - run: python scripts/verify-editor-local.py
+      - run: python scripts/verify-video.py
+      - run: python scripts/verify-caret.py
+      - run: python scripts/verify-studio-drafts.py
+      - run: python scripts/verify-reset-ui.py
+      - run: python scripts/verify-curtain.py
+      - run: python scripts/verify-curtain-music.py
+      - run: python scripts/verify-preflight.py
+      - run: python scripts/verify-ai-edit.py
+      - run: python scripts/verify-composition.py
+      - run: python scripts/verify-quality.py
+      - run: python scripts/verify-rehearsal.py
+      - run: python scripts/verify-recovery/browser.py
+      - run: python scripts/verify-ui-system.py
+      - run: CUESTAGE_TEST_VERSIONS=1 npm run verify:browser
+      - run: npm run verify:browser
 
       - name: Check exported HTML, PDF and PPTX contents
         run: |
