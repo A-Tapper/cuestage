@@ -20,7 +20,9 @@ export interface VideoPlaybackCommand {
 
 export interface WinterState {
   snow: boolean;
-  scene: "off" | "gift" | "thanks" | "tree" | "celebrate";
+  scene: "off" | "gift" | "thanks" | "tree" | "celebrate" | "stars" | "credits";
+  sceneStartedAt?: number;
+  sceneElapsedMs?: number;
   count: number;
   round: number;
 }

@@ -44,6 +44,8 @@ export class LiveSessionStore {
 
   private speakerSockets = new Map<string, { speakerId: string; name: string; connectedAt: number }>();
   private audienceSockets = new Map<string, string>();
+  // Private to this broadcast, independent of online presence and tree resets.
+  readonly thanksNames = new Map<string, string>();
   private readonly kvKey: string;
 
   constructor(
@@ -272,9 +274,14 @@ export class LiveSessionStore {
     if (snow !== undefined) this.winter.snow = snow;
     if (scene !== undefined) {
       this.winter.scene = scene;
+      this.winter.sceneStartedAt = Date.now();
       if (scene !== "off") this.curtainOpen = true;
     }
     this.persistNav();
+  }
+
+  canShine(started: number) {
+    return this.winter.scene === 'stars' && started === this.winter.sceneStartedAt && this.curtainOpen && !this.blackout;
   }
 
   litRound(id: string): number | undefined {
@@ -356,7 +363,8 @@ export class LiveSessionStore {
       qrOverlayOpen: this.qrOverlayOpen,
       phoneFollowEnabled: this.phoneFollowEnabled,
       videoPlayback: this.videoPlayback,
-      winter: { ...this.winter, count: this.lights.size },
+      winter: { ...this.winter, count: this.lights.size,
+        sceneElapsedMs: this.winter.sceneStartedAt ? Date.now()-this.winter.sceneStartedAt : undefined },
       floorMode: this.floorMode,
       manualSpeakerId: this.manualSpeakerId,
       activeSpeakerIds: this.getActiveSpeakerIds(),

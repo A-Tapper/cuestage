@@ -307,14 +307,15 @@ export function attachSocketGateway(
       });
     }
   }
-  // Resolve names from live sockets only. Reuse the coalesced presence broadcast,
-  // but never put the roster into a session snapshot or send it to phones.
+  // Include viewers already connected before the show started. Keep the roster
+  // out of snapshots and never send it to phones.
   const pendingNames = new WeakSet<BroadcastRoom>();
-  function winterNames(deckId: string) {
-    const names = new Map<string,string>();
+  const usesNames = (scene?:string) => scene === 'thanks' || scene === 'stars' || scene === 'credits';
+  function winterNames({deckId,store}: BroadcastRoom) {
+    const names = store.thanksNames;
     for (const id of io.sockets.adapter.rooms.get(`live:${deckId}:audience`) ?? []) {
       const data = io.sockets.sockets.get(id)?.data;
-      if (data?.audienceId && data.audienceName) names.set(data.audienceId, data.audienceName);
+      if (data?.audienceId && data.audienceName && !names.has(data.audienceId)) names.set(data.audienceId, data.audienceName);
     }
     return { names: Array.from(names.values()) };
   }
@@ -331,8 +332,8 @@ export function attachSocketGateway(
     const visible = publicSnapshot(state);
     recentQaTotals.set(room, visible.interactive.qa.length);
     io.to(key).except([key+":director", key+":paged"]).emit("session:snapshot",visible);
-    if (pendingNames.delete(room) && room.isLive && state.winter?.scene === "thanks") {
-      winterScreens(room.deckId).emit("winter:names", winterNames(room.deckId));
+    if (pendingNames.delete(room) && room.isLive && usesNames(state.winter?.scene)) {
+      winterScreens(room.deckId).emit("winter:names", winterNames(room));
     }
     const pages = new Set<number>();
     for (const id of io.sockets.adapter.rooms.get(key + ":paged") ?? []) {
@@ -522,7 +523,6 @@ export function attachSocketGateway(
       if (role === "audience") recordPresence(room, socket.id, null);
       if (store.unregisterSocket(socket.id)) {
         if (role === "audience") {
-          pendingNames.add(room);
           scheduleBroadcastSnapshot(deckId);
         } else {
           broadcastSnapshotNow(deckId);
@@ -627,7 +627,10 @@ export function attachSocketGateway(
     } else if (role === "audience") {
       socket.join(participantRoom(socket.data.audienceId!));
       store.registerAudienceSocket(socket.id, socket.data.audienceId!);
-      pendingNames.add(room);
+      if (room.isLive && socket.data.audienceName && store.thanksNames.get(socket.data.audienceId!) !== socket.data.audienceName) {
+        store.thanksNames.set(socket.data.audienceId!, socket.data.audienceName);
+        pendingNames.add(room);
+      }
       recordPresence(room, socket.id, socket.data.audienceId!);
       sendChoices(socket);
       const visible = publicSnapshot({ ...entered, audienceCount: store.getAudienceCount() });
@@ -647,8 +650,8 @@ export function attachSocketGateway(
       scheduleBroadcastSnapshot(deckId);
     } else {
       socket.emit("session:snapshot", role==="director" ? entered : publicSnapshot(entered));
-      if ((role === "director" || role === "stage") && room.isLive && entered.winter?.scene === "thanks") {
-        socket.emit("winter:names", winterNames(deckId));
+      if ((role === "director" || role === "stage") && room.isLive && usesNames(entered.winter?.scene)) {
+        socket.emit("winter:names", winterNames(room));
       }
     }
 
@@ -745,7 +748,7 @@ export function attachSocketGateway(
     socket.on("winter:set", payload => {
       if (role !== "director" || !room.isLive || !payload || typeof payload !== "object") return;
       const { scene, snow, reset } = payload;
-      if ((scene !== undefined && !["off", "gift", "thanks", "tree", "celebrate"].includes(scene)) ||
+      if ((scene !== undefined && !["off", "gift", "thanks", "tree", "celebrate", "stars", "credits"].includes(scene)) ||
           (snow !== undefined && typeof snow !== "boolean") || (reset !== undefined && typeof reset !== "boolean") ||
           (scene === undefined && snow === undefined && !reset)) return;
       if (scene && scene !== "off") {
@@ -758,8 +761,16 @@ export function attachSocketGateway(
         leaveQuestions(false);
       }
       store.setWinter({ scene, snow, reset });
-      if (scene === "thanks") pendingNames.add(room);
+      if (usesNames(scene)) pendingNames.add(room);
       broadcastSnapshotNow(deckId);
+    });
+    let lastShine = 0;
+    socket.on('winter:shine', payload => {
+      if (role !== 'audience' || !room.isLive || !payload || !store.canShine(payload.started) || Date.now()-lastShine < 1800) return;
+      const index = Array.from(store.thanksNames.keys()).indexOf(participant);
+      if (index < 0) return;
+      lastShine = Date.now();
+      winterScreens(deckId).emit('winter:flash', {index, started:payload.started});
     });
     socket.on("winter:light", payload => {
       if (role !== "audience" || !participant || !room.isLive || !Number.isSafeInteger(payload?.round)) return;

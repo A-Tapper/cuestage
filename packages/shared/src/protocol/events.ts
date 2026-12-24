@@ -75,6 +75,7 @@ export interface ClientToServerEvents {
   "stage:videoCommand": (payload: { slideId: string; action: "play" | "pause" | "restart" }) => void;
   "winter:set": (payload: { scene?: WinterState["scene"]; snow?: boolean; reset?: boolean }) => void;
   "winter:light": (payload: { round: number }) => void;
+  "winter:shine": (payload: { started: number }) => void;
 
   "qa:submit": (payload: { productId: string | null; author: string; text: string; audienceId: string }, ack?: ActivityAck) => void;
   "qa:upvote": (payload: { questionId: string; audienceId: string }, ack?: ActivityAck) => void;
@@ -120,6 +121,7 @@ export interface ServerToClientEvents {
   "participation:reset": () => void;
   "winter:lit": (payload: { round: number }) => void;
   "winter:names": (payload: { names: string[] }) => void;
+  "winter:flash": (payload: { index: number; started: number }) => void;
   "winter:spark": (payload: { name: string; count: number; round: number }) => void;
   "session:snapshot": (snapshot: PresentationSnapshot) => void;
   "stage:originals": (catalog: OriginalCatalog, icons: Record<string, string>) => void;

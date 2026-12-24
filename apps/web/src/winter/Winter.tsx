@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Gift, Heart, Snowflake, Sparkles, Star, TreePine, Undo2 } from "lucide-react";
+import { useState, useEffect } from "react";
+import { Film, Gift, Heart, Snowflake, Sparkles, Star, TreePine, Undo2 } from "lucide-react";
 import type { PresentationSnapshot, WinterState } from "@annual/shared";
 import { getSocket } from "../app/socketClient";
 import { WinterMusicPanel } from "./Music";
@@ -8,9 +8,11 @@ import "./winter.css";
 
 const scenes = [
   ["gift", Gift, "Предсказания", "Каждый открывает свой подарок на телефоне."],
-  ["thanks", Heart, "Спасибо команде", "На экране появятся имена зрителей в зале. Дайте каждому время увидеть своё имя."],
+  ["thanks", Heart, "Спасибо команде", "Покажем имена всех, кто подключался к этому эфиру, даже если они уже ушли."],
+  ["stars", Sparkles, "Созвездие команды", "Предложите каждому зажечь свою звезду с телефона. Вместе они сложатся в сердце."],
   ["tree", TreePine, "Зажжём ёлку", "Имена полетят к ёлке. Дождитесь последних вспышек и вместе досчитайте до трёх."],
-  ["celebrate", Star, "Зажечь звезду", "Поздравление и салют. Можно запустить, даже если никто не подключился."]
+  ["celebrate", Star, "Зажечь звезду", "Поздравление и салют. Можно запустить, даже если никто не подключился."],
+  ["credits", Film, "Финальные титры", "Имена всех участников и финальная открытка. Нажмите ещё раз, чтобы запустить сначала."]
 ] as const;
 
 export function WinterPanel({snapshot:s}:{snapshot:PresentationSnapshot}) {
@@ -84,6 +86,13 @@ export function WinterPhone({winter:w}:{winter:WinterState}) {
   // Stable per attendee even after reloading or switching away from the gift.
   const index = Array.from(id).reduce((n,c)=>(n*31+c.charCodeAt(0))>>>0,0) % fortunes.length;
   const [open,setOpen] = useState(false);
+  const name = usePresentationStore(s=>s.audienceName);
+  const [shining,shine] = useState(false);
+  useEffect(()=>{
+    if (!shining) return;
+    const timer = window.setTimeout(()=>shine(false),2200);
+    return ()=>window.clearTimeout(timer);
+  },[shining]);
   const tree = w.scene === "tree";
   const gift = w.scene === "gift";
   const Icon = gift ? open ? Sparkles : Gift : tree ? lit ? Star : TreePine : w.scene==="thanks" ? Heart : Star;
@@ -93,7 +102,10 @@ export function WinterPhone({winter:w}:{winter:WinterState}) {
     </div>}
     <div className="winter-seal" key={`${open}-${lit}-${w.scene}`}><Icon size={64} strokeWidth={1.6}/></div>
     <strong>CORE · 2027</strong>
-    {gift ? <><h2>{open ? "Твоё предсказание" : "Подарок для тебя"}</h2>
+    {w.scene==='stars' ? <><h2>{name}, одна из этих звёзд — твоя!</h2><p>Посмотри на большой экран и нажми кнопку.</p>
+      <button disabled={shining} onClick={()=>{getSocket()?.emit('winter:shine',{started:w.sceneStartedAt!});shine(true);}}>{shining?'Твоя звезда сияет!':'Зажечь мою звезду'}</button></> :
+    w.scene==='credits' ? <><h2>Спасибо, {name}!</h2><p>В этом году ты в главных ролях. Увидимся в 2027-м!</p></> :
+    gift ? <><h2>{open ? "Твоё предсказание" : "Подарок для тебя"}</h2>
       {open ? <p>{fortunes[index]}</p> : <button onClick={()=>setOpen(true)}>Открыть подарок</button>}</> :
     tree ? <><h2>{lit ? "Твой огонёк на ёлке!" : "Зажжём ёлку вместе"}</h2>
       {!lit && <p>Когда зажжёшь огонёк, твоё имя появится на общем экране.</p>}

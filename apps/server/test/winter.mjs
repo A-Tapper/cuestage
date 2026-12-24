@@ -70,9 +70,14 @@ try {
   const joined=roster(stage);
   const extra=open('audience','three');
   assert.deepEqual(await joined,{names:['Tester','Tester','Мария И.']});
-  const left=roster(director);
+  const left=until(director,s=>s.audienceCount===2);
   extra.disconnect();
-  assert.deepEqual(await left,{names:['Tester','Мария И.']});
+  await left;
+  assert.deepEqual(await roster(open('stage')),{names:['Tester','Tester','Мария И.']});
+  const renamed=roster(director);
+  const returned=open('audience','three','Ирина');
+  assert.deepEqual(await renamed,{names:['Tester','Ирина','Мария И.']});
+  returned.disconnect();
   const sparks=[[],[]];
   [stage,director].forEach((socket,i)=>socket.on('winter:spark',payload=>sparks[i].push(payload)));
   const tree = await update('winter:set',{scene:'tree',snow:true},s=>s.winter.scene==='tree');
@@ -88,6 +93,10 @@ try {
   const closed=await update('step:next',undefined,s=>s.winter.scene==='off');
   assert.equal(closed.currentSlideIndex,tree.currentSlideIndex);
   assert.equal(closed.winter.count,1);
+  const reopened=roster(stage);
+  await update('winter:set',{scene:'thanks'},s=>s.winter.scene==='thanks');
+  assert.deepEqual(await reopened,{names:['Tester','Ирина','Мария И.']});
+  await update('step:next',undefined,s=>s.winter.scene==='off');
   await update('qa:screen',{open:true},s=>s.interactive.qaScreenOpen);
   await update('winter:set',{scene:'tree'},s=>s.winter.scene==='tree' && !s.interactive.qaScreenOpen);
   await update('stage:setBlackout',{enabled:true},s=>s.blackout);
@@ -114,6 +123,11 @@ try {
   const stopping=until(director,s=>!s.broadcastLive && !s.winter.snow && !s.winter.count);
   await broadcast('stop');
   await stopping;
+  again.disconnect();
+  await broadcast('start');
+  const nextShow=roster(director);
+  await update('winter:set',{scene:'thanks'},s=>s.winter.scene==='thanks');
+  assert.deepEqual(await nextShow,{names:[]});
   console.log('PASS winter: private names, joins/leaves, sparks, paged phones, shared identity, navigation, QA, blackout, live recovery, reset, curtain and stop');
 } finally {
   for(const socket of sockets) socket.disconnect();

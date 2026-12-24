@@ -3,7 +3,7 @@ import { usePresentationStore } from "../store/presentationStore";
 import { getSocket } from "../app/socketClient";
 import "./art.css";
 
-type Scene = "snow" | "gift" | "thanks" | "tree" | "celebrate";
+type Scene = "snow" | "gift" | "thanks" | "tree" | "celebrate" | "stars" | "credits";
 const yellow = "#ffdf36";
 const sparkle = "M0-20Q1-1 20 0Q1 1 0 20Q-1 1-20 0Q-1-1 0-20";
 const star = "M0-56L15-20 54-17 24 8 33 46 0 25-33 46-24 8-54-17-15-20Z";
@@ -282,8 +282,100 @@ function lightCount(n: number) {
   return `${n.toLocaleString("ru-RU")} ${word}`;
 }
 
+function Gala({id,credits}:{id:string;credits:boolean}) {
+  const names = usePresentationStore(s=>s.winterNames);
+  const started = usePresentationStore(s=>s.snapshot?.winter?.sceneStartedAt);
+  const first = usePresentationStore(s=>s.deck?.slides[0]);
+  const logo = first?.layout==='canvas' ? first.data.elements?.find(e=>e.name==='Логотип')?.imageUrl : undefined;
+  const [t,setTime] = useState(0);
+  const stars = useRef<SVGGElement>(null);
+  const [lit,setLit] = useState<number|null>(null);
+  useEffect(()=>{
+    // Relative time keeps late displays in sync even if their wall clocks differ.
+    const origin=performance.now()-(usePresentationStore.getState().snapshot?.winter?.sceneElapsedMs??0);
+    const tick=()=>setTime(Math.max(0,(performance.now()-origin)/1000));
+    tick();
+    const timer=window.setInterval(tick,credits?33:50);
+    return ()=>window.clearInterval(timer);
+  },[credits,started]);
+  useEffect(()=>{
+    if(credits) return;
+    const socket=getSocket();
+    let timer:number;
+    function flash(event:{index:number;started:number}) {
+      if(event.started!==started) return;
+      const el=stars.current?.querySelector(`[data-star="${event.index}"]`);
+      el?.animate([{opacity:1,transform:'scale(1)'},{opacity:1,transform:'scale(2.5)',offset:.22},{opacity:1,transform:'scale(1)'}],1800);
+      setLit(event.index);
+      clearTimeout(timer); timer=window.setTimeout(()=>setLit(null),2200);
+    }
+    socket?.on('winter:flash',flash);
+    return ()=>{socket?.off('winter:flash',flash); clearTimeout(timer);};
+  },[started,credits]);
+  const gold='#FFDD2D';
+  const n=Math.max(36,names.length);
+  const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const points=Array.from({length:credits?0:n},(_,i)=>{
+    const a=2*Math.PI*i/n;
+    const x=915+268*Math.sin(a)**3, y=342-15*(13*Math.cos(a)-5*Math.cos(2*a)-2*Math.cos(3*a)-Math.cos(4*a));
+    const f=reduced?1:Math.min(1,Math.max(0,(t-1.3-(i%7)*.09)/2));
+    const ease=f*f*(3-2*f);
+    return [x*ease+(640+i*137%565)*(1-ease),y*ease+(72+i*239%555)*(1-ease)];
+  });
+  const selected=lit??Math.floor(t/2.5)%Math.max(1,names.length);
+  const label=names[selected] || 'Core';
+  const rows=names.length;
+  const shift=Math.min((rows+6)*60+410,t*50);
+  const end=shift>=(rows+6)*60+410;
+  const fit=(text:string,max:number,size:number)=>Math.min(size,max/Math.max(1,text.length*.64));
+  return <svg className="wa-art wa-full" style={{fontFamily:'T-Sans, Arial, sans-serif'}} viewBox="0 0 1280 720" role="img" aria-label={credits?'Финальные титры':'Созвездие команды'}>
+    <Paint id={id}/>
+    <rect width="1280" height="720" fill="#2B1D86"/>
+    <ellipse cx="920" cy="360" rx="490" ry="400" fill={`url(#${id}haze)`} opacity=".55"/>
+    <Snow edge/>
+    {logo?.startsWith('/uploads/') ? <image href={logo} x="64" y="67" width="187" height="43"/> : <text x="64" y="98" fontWeight="700" fontSize="31" fill="white">Core GALA</text>}
+    {Array.from({length:9},(_,i)=><rect key={i} x={64+i*50.67} y="605" rx="10.67" width="40" height="40" fill={credits||i<8?gold:'#5848C3'}/>)}
+    <g fill="white" fontSize="86" fontWeight="700" letterSpacing="-3">
+      <text x="60" y="281">{credits?end?'Спасибо':'В главных':'Созвездие'}</text>
+      <text x="60" y="371" fill={gold}>{credits?end?'каждому!':'ролях':'команды'}</text>
+    </g>
+    <g fontSize="27" fill="#EDE8F6">
+      <text x="64" y="453">{credits?end?'До встречи в новом году!':'Все, кто был с нами в этом году.':'Зажги свою звезду с телефона.'}</text>
+      <text x="64" y="491">{credits?'Концерт продолжается.':'Посмотри, как она вспыхнет!'}</text>
+    </g>
+    {credits ? <g textAnchor="middle" fill="white">
+      <defs><linearGradient id={id+'fade'} x2="0%" y2="100%"><stop stopColor="white" stopOpacity="0"/><stop offset=".15" stopColor="white"/><stop offset=".85" stopColor="white"/><stop offset="1" stopColor="white" stopOpacity="0"/></linearGradient>
+        <mask id={id+'window'}><rect x="540" y="35" width="735" height="650" fill={`url(#${id}fade)`}/></mask></defs>
+      <g mask={`url(#${id}window)`}><g transform={`translate(0 ${700-shift})`}>
+        {names.map((name,i)=><text key={i} x="909" y={i*60} fontWeight="500" fontSize={fit(name,646,38)}>{name}</text>)}
+        <g transform={`translate(909 ${(rows+6)*60})`}>
+          <path d={sparkle} transform="translate(0 -35) scale(1.7)" fill={gold}/>
+          <text y="35" fontSize="35">Продолжение следует…</text><text y="167" fontWeight="700" fontSize="140" fill={gold}>2027</text>
+        </g>
+      </g></g>
+    </g> : <g ref={stars}>
+      <polygon points={points.map(p=>p.join(',')).join(' ')} fill="none" opacity={Math.min(.8,t*.3)} stroke="#c5bbff" strokeWidth="1.7"/>
+      {points.map(([x,y],i)=>{
+        const index=Math.ceil(i*names.length/n);
+        const member=index<names.length && Math.floor(index*n/names.length)===i;
+        return <g key={i} transform={`translate(${x} ${y})`}>
+          <g data-star={member?index:undefined}>
+            {member && <circle r={selected===index?53:24} fill={`url(#${id}glow)`}/>}
+            <path d={sparkle} fill={member?gold:'#fff'} transform={`scale(${member?selected===index?1.32:Math.min(.83,46/n):.29})`}/>
+          </g>
+        </g>;
+      })}
+      <g textAnchor="middle" fill="white" opacity={Math.min(1,Math.max(0,t-2.8))}>
+        <text x="915" y="337" fontSize="19" letterSpacing="3" fill={gold}>{lit===null?'CORE  /  2027':'СЕЙЧАС СИЯЕТ'}</text>
+        <text x="915" y="391" fontSize={fit(label,353,42)} fontWeight="700">{label}</text>
+      </g>
+    </g>}
+  </svg>;
+}
+
 export const WinterArt = memo(function WinterArt({ scene, count, round }: { scene: Scene; count: number; round?:number }) {
   const id = "winter" + useId().replace(/:/g, "");
+  if(scene==='stars'||scene==='credits') return <Gala id={id} credits={scene==='credits'}/>;
   if (scene === "snow") return <svg className="wa-art" viewBox="0 0 1280 720" aria-hidden="true"><Snow edge/></svg>;
   const [first, second, ...body] = copy[scene];
   const finale = scene === "celebrate";

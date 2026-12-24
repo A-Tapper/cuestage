@@ -89,7 +89,7 @@ export function connectPresentationSocket(opts: ConnectSocketOptions): () => voi
 
   socket.on("session:snapshot", (snapshot) => {
     if (activeSocket !== socket) return;
-    if (snapshot.winter?.scene !== "thanks" && usePresentationStore.getState().winterNames.length) {
+    if (!["thanks","stars","credits"].includes(snapshot.winter?.scene ?? "") && usePresentationStore.getState().winterNames.length) {
       usePresentationStore.setState({winterNames:[]});
     }
     usePresentationStore.getState().setSnapshot(snapshot);

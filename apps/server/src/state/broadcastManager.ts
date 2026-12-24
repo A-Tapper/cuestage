@@ -141,6 +141,7 @@ export class BroadcastManager {
     room.interactive.lockOthers();
     room.interactive.reactions.clearDisplay();
     room.store.resetWinter();
+    room.store.thanksNames.clear();
     if (room.interactive.qa.screenOpen) room.interactive.qa.setFeatured(null);
     room.interactive.qa.screenOpen = false;
     endReport(room);
