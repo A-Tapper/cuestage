@@ -36,6 +36,8 @@ export interface Product {
 export type CurtainEffect = "spotlights" | "aurora" | "starlight" | "prism";
 
 export interface CurtainConfig {
+  opening?: "split" | "lift";
+  snow?: boolean;
   musicUrl?: string;
   /** Playback volume in percent (0..100). */
   musicVolume?: number;

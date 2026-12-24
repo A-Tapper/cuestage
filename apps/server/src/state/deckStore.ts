@@ -929,6 +929,7 @@ export class DeckStore {
   updateCurtain(patch: Partial<CurtainConfig>): PublicPresentationConfig {
     this.config.curtain = {
       ...this.config.curtain,
+      ...curtainVisuals(patch),
       musicUrl: patch.musicUrl ?? this.config.curtain.musicUrl,
       musicVolume: patch.musicVolume ?? this.config.curtain.musicVolume,
       badge: patch.badge !== undefined ? patch.badge.trim().slice(0, 80) : this.config.curtain.badge,
@@ -953,6 +954,7 @@ export class DeckStore {
     if (!rec) return null;
     rec.config.curtain = {
       ...rec.config.curtain,
+      ...curtainVisuals(patch),
       musicUrl: patch.musicUrl ?? rec.config.curtain.musicUrl,
       musicVolume: patch.musicVolume ?? rec.config.curtain.musicVolume,
       badge: patch.badge !== undefined ? patch.badge.trim().slice(0, 80) : rec.config.curtain.badge,
@@ -1062,6 +1064,8 @@ export class DeckStore {
       if (incoming.transitionMs !== undefined) next.transitionMs = transitionTime(incoming.transitionMs);
       if (incoming.curtain) {
         next.curtain = {
+          ...curtainVisuals(next.curtain),
+          ...curtainVisuals(incoming.curtain),
           musicUrl: incoming.curtain.musicUrl === undefined ? next.curtain.musicUrl : incoming.curtain.musicUrl,
           musicVolume: incoming.curtain.musicVolume === undefined ? next.curtain.musicVolume : incoming.curtain.musicVolume,
           audienceLogoUrl: incoming.curtain.audienceLogoUrl ?? next.curtain.audienceLogoUrl,
@@ -1356,4 +1360,11 @@ export class DeckStore {
       }
     };
   }
+}
+
+function curtainVisuals({ opening, snow }: Partial<CurtainConfig>) {
+  return {
+    ...(opening === "lift" || opening === "split" ? { opening } : {}),
+    ...(typeof snow === "boolean" ? { snow } : {})
+  };
 }
