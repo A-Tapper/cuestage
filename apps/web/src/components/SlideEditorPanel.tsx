@@ -35,7 +35,7 @@ import {
   type ThemeId
 } from "@annual/shared";
 import { AlertTriangle, Copy, Maximize2, Plus, Trash2 } from "lucide-react";
-import { ImageUploader } from "./ImageUploader";
+import { ImageUploader, uploadMediaMultipart } from "./ImageUploader";
 import "./editor-panel.css";
 
 // Shared archetype names that need a plainer title in this panel.
@@ -138,6 +138,12 @@ function ScreenElementToggle({
 }
 
 /** Open from the start when it holds something, then only the user opens or closes it. */
+/** Where a picture is now: others may be removed or moved while its new file uploads. -1 when it is gone. */
+function currentIndex<T>(items: T[], idx: number, address: (item: T) => string | undefined, was: string | undefined) {
+  if (items[idx] && address(items[idx]) === was) return idx;
+  return was ? items.findIndex(item => address(item) === was) : -1;
+}
+
 function FilledDetails({filled, title, children}: {filled: boolean; title: string; children: ReactNode}) {
   const [open] = useState(filled);
   return <details className="ep-more" open={open}><summary>{title}</summary>{children}</details>;
@@ -203,22 +209,6 @@ export function SlideEditorPanel({
   const hasSpeakerNotes = Boolean(slide.speakerNotes.trim());
   const warnings = getSlideGuardrailWarnings(slide);
   const original = activeOriginal(slide);
-  const uploadOriginalSlotImage = async (file: File): Promise<string> => {
-    const formData = new FormData();
-    formData.append("file", file, file.name);
-    const headers: Record<string, string> = {};
-    for (const [k, v] of Object.entries(authHeaders)) {
-      if (k.toLowerCase() !== "content-type") headers[k] = v;
-    }
-    const res = await fetch("/api/uploads", {
-      method: "POST",
-      headers,
-      body: formData
-    });
-    const json = (await res.json()) as { url?: string; error?: string };
-    if (!res.ok || !json.url) throw new Error(json.error || "Ошибка загрузки файла");
-    return json.url;
-  };
 
   return (
     <div className="cs-properties aurora-card p-5 space-y-4">
@@ -589,10 +579,12 @@ export function SlideEditorPanel({
                             onChangeSlide((s) => {
                               if (s.layout !== "bento") return s;
                               const items = [...s.data.items];
-                              items[idx] = {
-                                ...items[idx],
+                              const at = currentIndex(items, idx, it => it.imageUrl, item.imageUrl);
+                              if (at < 0) return s;
+                              items[at] = {
+                                ...items[at],
                                 imageUrl: url,
-                                imageFit: url ? (items[idx].imageFit ?? "contain") : undefined
+                                imageFit: url ? (items[at].imageFit ?? "contain") : undefined
                               };
                               return { ...s, data: { ...s.data, items } };
                             });
@@ -1258,7 +1250,7 @@ export function SlideEditorPanel({
           {slide.layout === "hero" && original && (
             <OriginalFields key={slide.id + ":" + original.id} item={original}
               title={slide.data.headline} values={slide.data.templateValues}
-              uploadImage={uploadOriginalSlotImage}
+              uploadImage={async file => (await uploadMediaMultipart(file, authHeaders, () => {})).url!}
               change={(key, value) => onChangeSlide(s => {
                 if (s.layout !== "hero" || s.designLayout !== original.id || s.id !== slide.id) return s;
                 const data = { ...s.data };
@@ -2580,7 +2572,9 @@ export function SlideEditorPanel({
                         onChangeSlide((s) => {
                           if (s.layout !== "gallery") return s;
                           const items = [...s.data.items];
-                          items[idx] = { ...items[idx], url: url || "" };
+                          const at = currentIndex(items, idx, it => it.url, item.url);
+                          if (at < 0) return s;
+                          items[at] = { ...items[at], url: url || "" };
                           return { ...s, data: { ...s.data, items } };
                         })
                       }

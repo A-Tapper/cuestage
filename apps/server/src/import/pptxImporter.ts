@@ -3,6 +3,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { setImmediate as nextTick } from "node:timers/promises";
 import { promisify } from "node:util";
 import { mediaTypeOf, openZipArchive } from "./archive.js";
 import { createCanvasReader, readSpeakerNotes } from "./editableCanvas.js";
@@ -22,7 +23,7 @@ import {
   type Slide,
   type ThemeId
 } from "@annual/shared";
-import { requestAiJson, sanitizeCueStageSlide, type AiVisionImage } from "../ai/aiClient.js";
+import { AiRequestError, requestAiJson, sanitizeCueStageSlide, type AiVisionImage } from "../ai/aiClient.js";
 import {
   checkFontsAvailability,
   extractPptxFontsFromXmlTexts,
@@ -36,6 +37,8 @@ const xmlParser = new XMLParser({
   attributeNamePrefix: "@_",
   removeNSPrefix: false,
   parseTagValue: false,
+  // Numeric character references are decoded only with this option.
+  htmlEntities: true,
   trimValues: false
 });
 
@@ -44,10 +47,13 @@ function asArray<T>(val: T | T[] | undefined | null): T[] {
   return Array.isArray(val) ? val : [val];
 }
 
-// Single-concurrency queue so LibreOffice / Poppler never overload 1-vCPU / 859MB RAM VPS
+// Single-concurrency queue so LibreOffice / Poppler / PPTX parsing never overload 1-vCPU / 859MB RAM VPS
 let convertQueue: Promise<unknown> = Promise.resolve();
-function runSerialized<T>(fn: () => Promise<T>): Promise<T> {
-  const next = convertQueue.then(fn, fn);
+function runSerialized<T>(fn: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+  const next = convertQueue.then(() => {
+    signal?.throwIfAborted();
+    return fn();
+  });
   convertQueue = next.catch(() => {});
   return next;
 }
@@ -119,7 +125,7 @@ function getInputByteSize(input: DeckBinaryInput): number {
   return input.buffer?.length ?? 0;
 }
 
-function pickRenderWidth(input: DeckBinaryInput): string {
+function pickRenderSize(input: DeckBinaryInput): string {
   return getInputByteSize(input) > 60 * 1024 * 1024 ? "1920" : "2560";
 }
 
@@ -129,36 +135,79 @@ function rethrowIfKilled(err: unknown): void {
   if (killed || signal) throw err;
 }
 
-async function renderPdfPagesWithPdftoppm(
-  pdftoppmCmd: string,
-  pdfPath: string,
-  outPrefix: string,
-  targetWidth: string
-): Promise<void> {
-  try {
-    await execFileAsync(
-      pdftoppmCmd,
-      ["-png", "-scale-to-x", targetWidth, "-scale-to-y", "-1", pdfPath, outPrefix],
-      {
-        timeout: 180_000,
-        maxBuffer: 10 * 1024 * 1024
-      }
-    );
-  } catch (err) {
-    rethrowIfKilled(err);
-    await execFileAsync(pdftoppmCmd, ["-png", "-r", "200", pdfPath, outPrefix], {
-      timeout: 180_000,
-      maxBuffer: 10 * 1024 * 1024
-    });
-  }
+const MAX_PDF_PAGES = 300;
+/** Slides sent to AI. The rest are laid out without it. */
+const MAX_AI_SLIDES = 40;
+const MAX_VISION_BYTES = 1_500_000;
+
+interface RenderOptions {
+  uploadsDir: string;
+  onUpload?: (filename: string) => void;
+  signal?: AbortSignal;
+  /** Also make small copies of the pages that are too big to send to AI. */
+  forVision: boolean;
 }
 
-async function renderPdfToPngUploads(
-  input: DeckBinaryInput,
-  uploadsDir: string,
-  pdftoppmCmd = "pdftoppm",
-  onUpload?: (filename: string) => void
-): Promise<string[]> {
+interface RenderedPages {
+  urls: string[];
+  visionImages: Map<string, AiVisionImage>;
+}
+
+async function renderPdfPages(
+  pdfPath: string,
+  tmpDir: string,
+  renderSize: string,
+  { uploadsDir, onUpload, signal, forVision }: RenderOptions
+): Promise<RenderedPages> {
+  const pdftoppm = (...args: string[]) =>
+    execFileAsync("pdftoppm", args, { timeout: 180_000, maxBuffer: 10 * 1024 * 1024, signal });
+
+  // pdftoppm fails when the first page is past the end of the file.
+  const extra = String(MAX_PDF_PAGES + 1);
+  const tooLong = await pdftoppm("-f", extra, "-l", extra, "-scale-to", "16", pdfPath, path.join(tmpDir, "extra")).then(
+    () => true,
+    () => false
+  );
+  if (tooLong) {
+    throw new Error(`В PDF больше ${MAX_PDF_PAGES} страниц. Разделите его на несколько файлов и повторите импорт.`);
+  }
+  // Bound the longer side: a long narrow page scaled by width alone takes gigabytes.
+  await pdftoppm("-png", "-scale-to", renderSize, "-l", String(MAX_PDF_PAGES), pdfPath, path.join(tmpDir, "page"));
+  const files = fs
+    .readdirSync(tmpDir)
+    .filter((f) => f.startsWith("page-") && f.endsWith(".png"))
+    .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+
+  const urls: string[] = [];
+  const visionImages = new Map<string, AiVisionImage>();
+  for (const [i, f] of files.entries()) {
+    const pagePath = path.join(tmpDir, f);
+    const storedName = `${crypto.randomUUID()}.png`;
+    const url = `/uploads/${storedName}`;
+    fs.copyFileSync(pagePath, path.join(uploadsDir, storedName));
+    onUpload?.(storedName);
+    urls.push(url);
+    if (forVision && i < MAX_AI_SLIDES && fs.statSync(pagePath).size > MAX_VISION_BYTES) {
+      const page = String(i + 1);
+      const small = path.join(tmpDir, "vision");
+      try {
+        await pdftoppm("-jpeg", "-scale-to", "1024", "-f", page, "-l", page, "-singlefile", pdfPath, small);
+        const jpeg = fs.readFileSync(`${small}.jpg`);
+        visionImages.set(url, {
+          dataUrl: `data:image/jpeg;base64,${jpeg.toString("base64")}`,
+          mimeType: "image/jpeg",
+          label: storedName
+        });
+      } catch {
+        signal?.throwIfAborted();
+        // The import warns about slides that AI did not see.
+      }
+    }
+  }
+  return { urls, visionImages };
+}
+
+async function renderPdfToPngUploads(input: DeckBinaryInput, render: RenderOptions): Promise<RenderedPages> {
   return runSerialized(async () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "annual-pdf-"));
     try {
@@ -168,35 +217,19 @@ async function renderPdfToPngUploads(
         pdfPath = path.join(tmpDir, "deck.pdf");
         fs.writeFileSync(pdfPath, input.buffer);
       }
-      const targetWidth = pickRenderWidth(input);
-      const outPrefix = path.join(tmpDir, "page");
-      await renderPdfPagesWithPdftoppm(pdftoppmCmd, pdfPath, outPrefix, targetWidth);
-      const files = fs
-        .readdirSync(tmpDir)
-        .filter((f) => f.startsWith("page-") && f.endsWith(".png"))
-        .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
-
-      const urls: string[] = [];
-      for (const f of files) {
-        const storedName = `${crypto.randomUUID()}.png`;
-        fs.copyFileSync(path.join(tmpDir, f), path.join(uploadsDir, storedName));
-        onUpload?.(storedName);
-        urls.push(`/uploads/${storedName}`);
-      }
-      return urls;
+      return await renderPdfPages(pdfPath, tmpDir, pickRenderSize(input), render);
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
-  });
+  }, render.signal);
 }
 
 async function renderPptxExactToPngUploads(
   input: DeckBinaryInput,
-  uploadsDir: string,
   sofficeCmd: string,
-  onUpload?: (filename: string) => void,
+  render: RenderOptions,
   fontsDir?: string
-): Promise<string[]> {
+): Promise<RenderedPages> {
   return runSerialized(async () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "annual-pptx-exact-"));
     try {
@@ -225,6 +258,7 @@ async function renderPptxExactToPngUploads(
         await execFileAsync(sofficeCmd, loArgs(losslessPdfFilter), {
           timeout: 180_000,
           maxBuffer: 10 * 1024 * 1024,
+          signal: render.signal,
           env: loEnv
         });
       } catch (err) {
@@ -232,6 +266,7 @@ async function renderPptxExactToPngUploads(
         await execFileAsync(sofficeCmd, loArgs(plainPdfFilter), {
           timeout: 180_000,
           maxBuffer: 10 * 1024 * 1024,
+          signal: render.signal,
           env: loEnv
         });
       }
@@ -244,29 +279,14 @@ async function renderPptxExactToPngUploads(
       if (!fs.existsSync(pdfPath)) {
         throw new Error("LibreOffice did not produce PDF");
       }
-      const targetWidth = pickRenderWidth(input);
-      const outPrefix = path.join(tmpDir, "page");
-      await renderPdfPagesWithPdftoppm("pdftoppm", pdfPath, outPrefix, targetWidth);
-      const files = fs
-        .readdirSync(tmpDir)
-        .filter((f) => f.startsWith("page-") && f.endsWith(".png"))
-        .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
-
-      const urls: string[] = [];
-      for (const f of files) {
-        const storedName = `${crypto.randomUUID()}.png`;
-        fs.copyFileSync(path.join(tmpDir, f), path.join(uploadsDir, storedName));
-        onUpload?.(storedName);
-        urls.push(`/uploads/${storedName}`);
-      }
-      return urls;
+      return await renderPdfPages(pdfPath, tmpDir, pickRenderSize(input), render);
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
-  });
+  }, render.signal);
 }
 
-async function extractPdfPageTexts(input: DeckBinaryInput): Promise<string[]> {
+async function extractPdfPageTexts(input: DeckBinaryInput, signal?: AbortSignal): Promise<string[]> {
   return runSerialized(async () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "annual-pdf-txt-"));
     try {
@@ -278,7 +298,8 @@ async function extractPdfPageTexts(input: DeckBinaryInput): Promise<string[]> {
       }
       const { stdout } = await execFileAsync("pdftotext", ["-layout", pdfPath, "-"], {
         timeout: 60_000,
-        maxBuffer: 16 * 1024 * 1024
+        maxBuffer: 16 * 1024 * 1024,
+        signal
       });
       return String(stdout || "")
         .split("\f")
@@ -288,13 +309,13 @@ async function extractPdfPageTexts(input: DeckBinaryInput): Promise<string[]> {
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
-  });
+  }, signal);
 }
 
 function loadUploadAsDataUrl(
   uploadUrl: string | undefined,
   uploadsDir: string,
-  maxBytes = 1_500_000
+  maxBytes = MAX_VISION_BYTES
 ): AiVisionImage | null {
   if (!uploadUrl || !uploadUrl.startsWith("/uploads/")) return null;
   const fileName = path.basename(uploadUrl.slice("/uploads/".length));
@@ -326,153 +347,6 @@ function loadUploadAsDataUrl(
 function normalizePosixPath(baseFile: string, target: string): string {
   const dir = path.posix.dirname(baseFile);
   return path.posix.resolve("/", dir, target).slice(1);
-}
-
-function extractColorFromNode(
-  fillNode: Record<string, unknown> | undefined,
-  schemeColors: Record<string, string>
-): string | undefined {
-  if (!fillNode || typeof fillNode !== "object") return undefined;
-  const srgb = fillNode["a:srgbClr"] as Record<string, unknown> | undefined;
-  if (srgb && typeof srgb["@_val"] === "string") {
-    return `#${srgb["@_val"]}`;
-  }
-  const scheme = fillNode["a:schemeClr"] as Record<string, unknown> | undefined;
-  if (scheme && typeof scheme["@_val"] === "string") {
-    const key = scheme["@_val"];
-    const alias =
-      key === "tx1" ? "dk1" : key === "tx2" ? "dk2" : key === "bg1" ? "lt1" : key === "bg2" ? "lt2" : key;
-    return schemeColors[alias] || schemeColors[key];
-  }
-  return undefined;
-}
-
-function parseThemeColors(themeXml: string | undefined): Record<string, string> {
-  const defaults: Record<string, string> = {
-    dk1: "#0F172A",
-    lt1: "#FFFFFF",
-    dk2: "#1E293B",
-    lt2: "#F8FAFC",
-    accent1: "#F59E0B",
-    accent2: "#06B6D4",
-    accent3: "#10B981",
-    accent4: "#8B5CF6",
-    accent5: "#F43F5E",
-    accent6: "#3B82F6"
-  };
-  if (!themeXml) return defaults;
-  try {
-    const parsed = xmlParser.parse(themeXml) as Record<string, any>;
-    const clrScheme = parsed?.["a:theme"]?.["a:themeElements"]?.["a:clrScheme"];
-    if (!clrScheme) return defaults;
-    for (const key of Object.keys(defaults)) {
-      const node = clrScheme[`a:${key}`];
-      const srgb = node?.["a:srgbClr"]?.["@_val"];
-      const sysClr = node?.["a:sysClr"]?.["@_lastClr"];
-      if (typeof srgb === "string") defaults[key] = `#${srgb}`;
-      else if (typeof sysClr === "string") defaults[key] = `#${sysClr}`;
-    }
-  } catch {
-    // ignore malformed theme
-  }
-  return defaults;
-}
-
-function collectTextsRecursive(node: unknown, out: string[]): void {
-  if (!node || typeof node !== "object") return;
-  if (Array.isArray(node)) {
-    for (const item of node) collectTextsRecursive(item, out);
-    return;
-  }
-  const obj = node as Record<string, unknown>;
-  if ("a:t" in obj) {
-    const val = obj["a:t"];
-    if (typeof val === "string" || typeof val === "number") {
-      out.push(String(val));
-    } else if (Array.isArray(val)) {
-      for (const v of val) {
-        if (typeof v === "string" || typeof v === "number") out.push(String(v));
-      }
-    } else if (val && typeof val === "object" && "#text" in (val as any)) {
-      out.push(String((val as any)["#text"]));
-    }
-  }
-  for (const [k, v] of Object.entries(obj)) {
-    if (k !== "a:t" && !k.startsWith("@_")) {
-      collectTextsRecursive(v, out);
-    }
-  }
-}
-
-function parseParagraphsText(
-  txBody: Record<string, any> | undefined,
-  schemeColors: Record<string, string>,
-  scale: number
-): {
-  text: string;
-  paragraphs: string[];
-  fontSize: number;
-  bold: boolean;
-  italic: boolean;
-  color?: string;
-  align: "left" | "center" | "right";
-} {
-  if (!txBody) {
-    return { text: "", paragraphs: [], fontSize: 22, bold: false, italic: false, align: "left" };
-  }
-  const pList = asArray(txBody["a:p"]);
-  const paragraphs: string[] = [];
-  let maxSz = 0;
-  let anyBold = false;
-  let anyItalic = false;
-  let firstColor: string | undefined;
-  let align: "left" | "center" | "right" = "left";
-
-  for (const p of pList) {
-    const pAlgn = p?.["a:pPr"]?.["@_algn"];
-    if (pAlgn === "ctr") align = "center";
-    else if (pAlgn === "r") align = "right";
-
-    const runs = asArray(p?.["a:r"]);
-    const parts: string[] = [];
-    for (const r of runs) {
-      const rPr = r?.["a:rPr"];
-      if (rPr) {
-        const sz = Number(rPr["@_sz"]);
-        if (Number.isFinite(sz) && sz > maxSz) maxSz = sz;
-        if (rPr["@_b"] === "1" || rPr["@_b"] === true) anyBold = true;
-        if (rPr["@_i"] === "1" || rPr["@_i"] === true) anyItalic = true;
-        if (!firstColor) {
-          firstColor = extractColorFromNode(rPr["a:solidFill"], schemeColors);
-        }
-      }
-      const tVal = r?.["a:t"];
-      if (typeof tVal === "string" || typeof tVal === "number") {
-        parts.push(String(tVal));
-      } else if (tVal && typeof tVal === "object" && "#text" in tVal) {
-        parts.push(String(tVal["#text"]));
-      }
-    }
-    if (runs.length === 0) {
-      const fallback: string[] = [];
-      collectTextsRecursive(p, fallback);
-      if (fallback.length > 0) parts.push(fallback.join(""));
-    }
-    const line = parts.join("").trim();
-    if (line) paragraphs.push(line);
-  }
-
-  const pt = maxSz > 0 ? maxSz / 100 : 18;
-  const px = Math.max(12, Math.min(88, Math.round(pt * (scale * 12700) * 1.15)));
-  return {
-    text: paragraphs.join("\n"),
-    paragraphs,
-    fontSize: px,
-    bold: anyBold,
-    italic: anyItalic,
-    color: firstColor,
-    align
-  };
 }
 
 interface ParsedChartInfo {
@@ -577,10 +451,9 @@ interface RawSlideArtifact {
 
 function collectSlideTreeNodes(
   container: Record<string, any> | undefined,
-  out: { sp: any[]; pic: any[]; graphicFrame: any[] }
+  out: { pic: any[]; graphicFrame: any[] }
 ): void {
   if (!container || typeof container !== "object") return;
-  for (const sp of asArray(container["p:sp"])) out.sp.push(sp);
   for (const pic of asArray(container["p:pic"])) out.pic.push(pic);
   for (const gf of asArray(container["p:graphicFrame"])) out.graphicFrame.push(gf);
   for (const grp of asArray(container["p:grpSp"])) {
@@ -969,9 +842,11 @@ async function transformDeckWithAi(
     sourceFileName?: string;
     preferredDesign?: string;
     designCatalog?: AiDesignCatalogInput;
+    visionImages?: Map<string, AiVisionImage>;
+    signal?: AbortSignal;
   }
 ): Promise<AiDeckTransformResult> {
-  const maxSlides = Math.min(artifacts.length, 40);
+  const maxSlides = Math.min(artifacts.length, MAX_AI_SLIDES);
   const useVision = aiOpts.useVision !== false;
   const allowRestructure = aiOpts.allowRestructure !== false;
   const dynamicCatalog: AiDesignCatalogInput = {
@@ -997,6 +872,9 @@ async function transformDeckWithAi(
   const outputPreviews: PptxPreviewSlide[] = [];
   const usedMediaUrlsAll = new Set<string>();
   let previousBatchTail = "";
+  let processedCount = 0;
+  let unseenCount = 0;
+  let failure = "";
 
   const hasAnyRenderOrMedia =
     useVision &&
@@ -1011,7 +889,10 @@ async function transformDeckWithAi(
 
   try {
     for (let offset = 0; offset < maxSlides; offset += batchSize) {
-      const sliceArts = artifacts.slice(offset, offset + batchSize);
+      aiOpts.signal?.throwIfAborted();
+      // Slides past the limit must not enter the last batch, they are appended below.
+      const sliceArts = artifacts.slice(offset, Math.min(offset + batchSize, maxSlides));
+      let batchUnseen = 0;
       const batchImages: AiVisionImage[] = [];
       const MAX_VISION_IMAGES = 6;
 
@@ -1022,11 +903,11 @@ async function transformDeckWithAi(
 
         if (useVision && batchImages.length < MAX_VISION_IMAGES) {
           if (renderUrl) {
-            const img = loadUploadAsDataUrl(renderUrl, uploadsDir);
+            const img = aiOpts.visionImages?.get(renderUrl) ?? loadUploadAsDataUrl(renderUrl, uploadsDir);
             if (img) {
               batchImages.push(img);
               attachedLabels.push(`Изображение #${batchImages.length}: полный вид слайда ${a.index}`);
-            }
+            } else batchUnseen++;
           } else {
             const primaryAsset =
               a.mediaAssets.find((m) => !m.isRepeatedLogo && (m.kind === "gif" || m.kind === "image")) ||
@@ -1043,7 +924,7 @@ async function transformDeckWithAi(
                 attachedLabels.push(
                   `Изображение #${batchImages.length}: медиа из слайда ${a.index} (${primaryAsset?.kind === "video" ? `постер видео ${primaryAsset.url}` : primaryAsset?.url})`
                 );
-              }
+              } else batchUnseen++;
             }
           }
         }
@@ -1090,7 +971,7 @@ ${JSON.stringify(dossier)}`;
         userPrompt,
         images: batchImages.length > 0 ? batchImages : undefined,
         timeoutMs: 90_000
-      });
+      }, aiOpts.signal);
 
       const parsed = JSON.parse(rawJsonText) as
         | {
@@ -1132,19 +1013,7 @@ ${JSON.stringify(dossier)}`;
         }
       }
 
-      if (!Array.isArray(slidesArr)) {
-        return {
-          suggestedProductName,
-          recommendedThemeId,
-          recommendedDesign,
-          deckStyleNotes,
-          aiApplied: outputPreviews.length > 0,
-          aiTransformedCount: outputPreviews.length,
-          transformedSlides: outputPreviews.length > 0 ? outputPreviews : undefined,
-          preservedMediaCount: usedMediaUrlsAll.size,
-          aiWarning: "ИИ вернул неожиданный формат ответа — для оставшихся слайдов применена базовая эвристика."
-        };
-      }
+      if (!Array.isArray(slidesArr)) throw new Error("no slides in the AI answer");
 
       const batchIdxSet = new Set(sliceArts.map((a) => a.index));
       const batchImageUrls = new Set(sliceArts.flatMap((a) => a.images));
@@ -1291,58 +1160,46 @@ ${JSON.stringify(dossier)}`;
         }
       }
 
-      if (batchOutputPreviews.length > 0) {
-        previousBatchTail = batchOutputPreviews
-          .slice(-2)
-          .map((p) => p.sourceTitle)
-          .join("; ");
-      }
+      if (batchOutputPreviews.length === 0) throw new Error("no slides in the AI answer");
+      previousBatchTail = batchOutputPreviews
+        .slice(-2)
+        .map((p) => p.sourceTitle)
+        .join("; ");
       outputPreviews.push(...batchOutputPreviews);
+      processedCount = offset + sliceArts.length;
+      unseenCount += batchUnseen;
     }
-
-    // Append heuristic fallback for remaining slides beyond 40 if any
-    if (artifacts.length > maxSlides) {
-      for (const prev of previews.slice(maxSlides)) {
-        outputPreviews.push({
-          ...prev,
-          index: outputPreviews.length,
-          sourceIndices: [prev.index]
-        });
-      }
-    }
-
-    const truncationWarning =
-      artifacts.length > maxSlides
-        ? `ИИ переработал первые ${maxSlides} из ${artifacts.length} слайдов; остальные разобраны эвристикой.`
-        : undefined;
-
-    return {
-      suggestedProductName,
-      recommendedThemeId,
-      recommendedDesign,
-      deckStyleNotes,
-      aiApplied: outputPreviews.length > 0,
-      aiTransformedCount: outputPreviews.length,
-      transformedSlides: outputPreviews.length > 0 ? outputPreviews : undefined,
-      preservedMediaCount: usedMediaUrlsAll.size,
-      aiWarning: truncationWarning
-    };
   } catch (err) {
-    return {
-      suggestedProductName,
-      recommendedThemeId,
-      recommendedDesign,
-      deckStyleNotes,
-      aiApplied: outputPreviews.length > 0,
-      aiTransformedCount: outputPreviews.length,
-      transformedSlides: outputPreviews.length > 0 ? outputPreviews : undefined,
-      preservedMediaCount: usedMediaUrlsAll.size,
-      aiWarning:
-        err instanceof Error
-          ? `ИИ-обработка не применена (${err.message}). Использована базовая эвристика.`
-          : "ИИ-обработка не применена — использована базовая эвристика."
-    };
+    failure = err instanceof AiRequestError ? err.message : "Не удалось разобрать ответ ИИ. Повторите импорт или выберите другую модель.";
   }
+
+  const aiApplied = outputPreviews.length > 0;
+  const warnings: string[] = [];
+  if (!aiApplied) warnings.push("ИИ не применён, слайды разобраны без него.");
+  else if (processedCount < artifacts.length) {
+    warnings.push(`ИИ обработал слайдов: ${processedCount} из ${artifacts.length}. Остальные разобраны без него.`);
+  }
+  if (failure) warnings.push(failure);
+  if (unseenCount > 0) {
+    warnings.push(`Слайдов, картинки которых ИИ не видел: ${unseenCount}. Проверьте их вручную.`);
+  }
+  if (aiApplied) {
+    for (const prev of previews.slice(processedCount)) {
+      outputPreviews.push({ ...prev, index: outputPreviews.length, sourceIndices: [prev.index] });
+    }
+  }
+
+  return {
+    suggestedProductName,
+    recommendedThemeId,
+    recommendedDesign,
+    deckStyleNotes,
+    aiApplied,
+    aiTransformedCount: outputPreviews.length,
+    transformedSlides: aiApplied ? outputPreviews : undefined,
+    preservedMediaCount: usedMediaUrlsAll.size,
+    aiWarning: warnings.join(" ") || undefined
+  };
 }
 
 export async function parseUploadedPresentation(opts: {
@@ -1362,6 +1219,7 @@ export async function parseUploadedPresentation(opts: {
   aiRestructureSlides?: boolean;
   aiDesign?: string;
   designCatalog?: AiDesignCatalogInput;
+  signal?: AbortSignal;
 }): Promise<{
   suggestedProductName: string;
   recommendedThemeId?: ThemeId;
@@ -1381,6 +1239,12 @@ export async function parseUploadedPresentation(opts: {
   }
   const binaryInput: DeckBinaryInput = { filePath: opts.filePath, buffer: opts.buffer };
   const caps = await detectExactCapabilities();
+  const render: RenderOptions = {
+    uploadsDir: opts.uploadsDir,
+    onUpload: opts.onUpload,
+    signal: opts.signal,
+    forVision: Boolean(opts.aiApiKey?.trim()) && opts.aiUseVision !== false
+  };
   const baseName = path.basename(opts.filename || "presentation", path.extname(opts.filename || ""));
   const ext = path.extname(opts.filename || "").toLowerCase();
 
@@ -1389,11 +1253,11 @@ export async function parseUploadedPresentation(opts: {
     if (!caps.pdfAvailable) {
       throw new Error("На сервере не найден pdftoppm для конвертации PDF в слайды");
     }
-    const pageUrls = await renderPdfToPngUploads(binaryInput, opts.uploadsDir, "pdftoppm", opts.onUpload);
+    const { urls: pageUrls, visionImages } = await renderPdfToPngUploads(binaryInput, render);
     if (pageUrls.length === 0) {
       throw new Error("Не удалось извлечь страницы из PDF");
     }
-    const pageTexts = await extractPdfPageTexts(binaryInput);
+    const pageTexts = await extractPdfPageTexts(binaryInput, opts.signal);
 
     const pdfArtifacts: RawSlideArtifact[] = pageUrls.map((url, idx) => {
       const rawText = pageTexts[idx] || "";
@@ -1473,7 +1337,9 @@ export async function parseUploadedPresentation(opts: {
           allowRestructure: opts.aiRestructureSlides,
           sourceFileName: opts.filename,
           preferredDesign: opts.aiDesign,
-          designCatalog: opts.designCatalog
+          designCatalog: opts.designCatalog,
+          visionImages,
+          signal: opts.signal
         });
       }
     }
@@ -1497,262 +1363,241 @@ export async function parseUploadedPresentation(opts: {
     throw new Error("Поддерживаются файлы .pptx и .pdf");
   }
 
-  const archive = await openZipArchive(opts.filePath ?? opts.buffer!);
-
   const artifacts: RawSlideArtifact[] = [];
   const fontXmlTexts: string[] = [];
-  try {
-    const presXmlText = await archive.readText("ppt/presentation.xml");
-    if (!presXmlText) {
-      throw new Error("Файл не похож на корректную презентацию PPTX (отсутствует ppt/presentation.xml)");
-    }
-
-    const presXml = xmlParser.parse(presXmlText) as Record<string, any>;
-    const sldSz = presXml?.["p:presentation"]?.["p:sldSz"];
-    const emuW = Number(sldSz?.["@_cx"]) || 12192000;
-    const emuH = Number(sldSz?.["@_cy"]) || 6858000;
-    const scale = Math.min(1280 / emuW, 720 / emuH);
-    const offsetX = (1280 - emuW * scale) / 2;
-    const offsetY = (720 - emuH * scale) / 2;
-
-    const themeXmlText = await archive.readText("ppt/theme/theme1.xml");
-    const schemeColors = parseThemeColors(themeXmlText);
-
-    const extraFontXmlPaths = archive
-      .listPaths()
-      .filter(
-        (p) =>
-          /^ppt\/theme\/theme\d*\.xml$/.test(p) ||
-          /^ppt\/slideLayouts\/slideLayout\d+\.xml$/.test(p) ||
-          /^ppt\/slideMasters\/slideMaster\d+\.xml$/.test(p)
-      );
-    for (const xp of extraFontXmlPaths) {
-      const xt = await archive.readText(xp);
-      if (xt) fontXmlTexts.push(xt);
-    }
-
-    // Order slide files using presentation.xml rIds -> ppt/_rels/presentation.xml.rels
-    const presRelsText = await archive.readText("ppt/_rels/presentation.xml.rels");
-    const presRelMap = new Map<string, string>();
-    if (presRelsText) {
-      const relParsed = xmlParser.parse(presRelsText) as Record<string, any>;
-      for (const r of asArray(relParsed?.["Relationships"]?.["Relationship"])) {
-        if (r?.["@_Id"] && r?.["@_Target"]) {
-          presRelMap.set(r["@_Id"], normalizePosixPath("ppt/presentation.xml", r["@_Target"]));
-        }
+  await runSerialized(async () => {
+    const archive = await openZipArchive(opts.filePath ?? opts.buffer!);
+    try {
+      const presXmlText = await archive.readText("ppt/presentation.xml");
+      if (!presXmlText) {
+        throw new Error("Файл не похож на корректную презентацию PPTX (отсутствует ppt/presentation.xml)");
       }
-    }
 
-    const orderedSlideIds = asArray(presXml?.["p:presentation"]?.["p:sldIdLst"]?.["p:sldId"]);
-    let slidePaths: string[] = orderedSlideIds
-      .map((s) => presRelMap.get(s?.["@_r:id"]))
-      .filter((p): p is string => Boolean(p && archive.has(p)));
+      const presXml = xmlParser.parse(presXmlText) as Record<string, any>;
+      const sldSz = presXml?.["p:presentation"]?.["p:sldSz"];
+      const emuW = Number(sldSz?.["@_cx"]) || 12192000;
+      const emuH = Number(sldSz?.["@_cy"]) || 6858000;
+      const scale = Math.min(1280 / emuW, 720 / emuH);
+      const offsetX = (1280 - emuW * scale) / 2;
+      const offsetY = (720 - emuH * scale) / 2;
 
-    if (orderedSlideIds.length && slidePaths.length !== orderedSlideIds.length) {
-      throw new Error("В PPTX не хватает файлов слайдов. Пересохраните презентацию в PowerPoint и повторите импорт.");
-    }
-    if (slidePaths.length === 0) {
-      slidePaths = archive
+      const extraFontXmlPaths = archive
         .listPaths()
-        .filter((f) => /^ppt\/slides\/slide\d+\.xml$/.test(f))
-        .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
-    }
+        .filter(
+          (p) =>
+            /^ppt\/theme\/theme\d*\.xml$/.test(p) ||
+            /^ppt\/slideLayouts\/slideLayout\d+\.xml$/.test(p) ||
+            /^ppt\/slideMasters\/slideMaster\d+\.xml$/.test(p)
+        );
+      for (const xp of extraFontXmlPaths) {
+        const xt = await archive.readText(xp);
+        if (xt) fontXmlTexts.push(xt);
+      }
 
-    if (slidePaths.length === 0) {
-      throw new Error("В презентации не найдены слайды");
-    }
-
-    const mediaCache = new Map<string, { url: string; kind: "image" | "gif" | "video" }>();
-    const saveMediaFile = async (
-      zipPath: string
-    ): Promise<{ url: string; kind: "image" | "gif" | "video" } | undefined> => {
-      if (mediaCache.has(zipPath)) return mediaCache.get(zipPath);
-      if (!archive.has(zipPath)) return undefined;
-      const type = mediaTypeOf(zipPath);
-      if (!type) return undefined;
-      const storedName = `${crypto.randomUUID()}.${type.ext}`;
-      await archive.extractToFile(zipPath, path.join(opts.uploadsDir, storedName));
-      opts.onUpload?.(storedName);
-      const saved = {
-        url: `/uploads/${storedName}`,
-        kind: (type.mime.startsWith("video/") ? "video" : type.ext === "gif" ? "gif" : "image") as "image" | "gif" | "video"
-      };
-      mediaCache.set(zipPath, saved);
-      return saved;
-    };
-
-    const readCanvas = createCanvasReader(archive, saveMediaFile, emuW, emuH, Number(presXml["p:presentation"]?.["@_firstSlideNum"] ?? 1));
-    for (let idx = 0; idx < slidePaths.length; idx++) {
-      const slidePath = slidePaths[idx];
-      const slideXmlStr = await archive.readText(slidePath);
-      if (!slideXmlStr) throw new Error("Не удалось прочитать слайд " + (idx+1) + ". Проверьте PPTX.");
-      const canvas = await readCanvas(slidePath, slideXmlStr, idx);
-      fontXmlTexts.push(slideXmlStr);
-
-      const slideXml = xmlParser.parse(slideXmlStr) as Record<string, any>;
-      const relsPath = path.posix.join(
-        path.posix.dirname(slidePath),
-        "_rels",
-        `${path.posix.basename(slidePath)}.rels`
-      );
-      const relsStr = await archive.readText(relsPath);
-      const slideRelMap = new Map<string, { target: string; type: string }>();
-      if (relsStr) {
-        const relParsed = xmlParser.parse(relsStr) as Record<string, any>;
+      // Order slide files using presentation.xml rIds -> ppt/_rels/presentation.xml.rels
+      const presRelsText = await archive.readText("ppt/_rels/presentation.xml.rels");
+      const presRelMap = new Map<string, string>();
+      if (presRelsText) {
+        const relParsed = xmlParser.parse(presRelsText) as Record<string, any>;
         for (const r of asArray(relParsed?.["Relationships"]?.["Relationship"])) {
           if (r?.["@_Id"] && r?.["@_Target"]) {
-            slideRelMap.set(r["@_Id"], {
-              target: normalizePosixPath(slidePath, r["@_Target"]),
-              type: String(r["@_Type"] || "")
+            presRelMap.set(r["@_Id"], normalizePosixPath("ppt/presentation.xml", r["@_Target"]));
+          }
+        }
+      }
+
+      const orderedSlideIds = asArray(presXml?.["p:presentation"]?.["p:sldIdLst"]?.["p:sldId"]);
+      let slidePaths: string[] = orderedSlideIds
+        .map((s) => presRelMap.get(s?.["@_r:id"]))
+        .filter((p): p is string => Boolean(p && archive.has(p)));
+
+      if (orderedSlideIds.length && slidePaths.length !== orderedSlideIds.length) {
+        throw new Error("В PPTX не хватает файлов слайдов. Пересохраните презентацию в PowerPoint и повторите импорт.");
+      }
+      if (slidePaths.length === 0) {
+        slidePaths = archive
+          .listPaths()
+          .filter((f) => /^ppt\/slides\/slide\d+\.xml$/.test(f))
+          .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+      }
+
+      if (slidePaths.length === 0) {
+        throw new Error("В презентации не найдены слайды");
+      }
+
+      const mediaCache = new Map<string, { url: string; kind: "image" | "gif" | "video" }>();
+      const saveMediaFile = async (
+        zipPath: string
+      ): Promise<{ url: string; kind: "image" | "gif" | "video" } | undefined> => {
+        if (mediaCache.has(zipPath)) return mediaCache.get(zipPath);
+        if (!archive.has(zipPath)) return undefined;
+        const type = mediaTypeOf(zipPath);
+        if (!type) return undefined;
+        const storedName = `${crypto.randomUUID()}.${type.ext}`;
+        await archive.extractToFile(zipPath, path.join(opts.uploadsDir, storedName));
+        opts.onUpload?.(storedName);
+        const saved = {
+          url: `/uploads/${storedName}`,
+          kind: (type.mime.startsWith("video/") ? "video" : type.ext === "gif" ? "gif" : "image") as "image" | "gif" | "video"
+        };
+        mediaCache.set(zipPath, saved);
+        return saved;
+      };
+
+      const readCanvas = createCanvasReader(archive, saveMediaFile, emuW, emuH, Number(presXml["p:presentation"]?.["@_firstSlideNum"] ?? 1));
+      for (let idx = 0; idx < slidePaths.length; idx++) {
+        const slidePath = slidePaths[idx];
+        // Give live show sockets a turn between heavy slides.
+        await nextTick();
+        opts.signal?.throwIfAborted();
+        const slideXmlStr = await archive.readText(slidePath);
+        if (!slideXmlStr) throw new Error("Не удалось прочитать слайд " + (idx+1) + ". Проверьте PPTX.");
+        const canvas = await readCanvas(slidePath, slideXmlStr, idx);
+        fontXmlTexts.push(slideXmlStr);
+
+        const slideXml = xmlParser.parse(slideXmlStr) as Record<string, any>;
+        const relsPath = path.posix.join(
+          path.posix.dirname(slidePath),
+          "_rels",
+          `${path.posix.basename(slidePath)}.rels`
+        );
+        const relsStr = await archive.readText(relsPath);
+        const slideRelMap = new Map<string, { target: string; type: string }>();
+        if (relsStr) {
+          const relParsed = xmlParser.parse(relsStr) as Record<string, any>;
+          for (const r of asArray(relParsed?.["Relationships"]?.["Relationship"])) {
+            if (r?.["@_Id"] && r?.["@_Target"]) {
+              slideRelMap.set(r["@_Id"], {
+                target: normalizePosixPath(slidePath, r["@_Target"]),
+                type: String(r["@_Type"] || "")
+              });
+            }
+          }
+        }
+
+        let speakerNotes = "";
+        for (const rel of slideRelMap.values()) {
+          if (!rel.type.includes("notesSlide")) continue;
+          const notes = await archive.readText(rel.target);
+          if (notes) speakerNotes = readSpeakerNotes(notes);
+          else canvas.issues.push({message:"Не найден файл заметок. Восстановите его в PowerPoint или добавьте текст в суфлёр вручную."});
+        }
+
+        const cSld = slideXml?.["p:sld"]?.["p:cSld"];
+        const spTree = cSld?.["p:spTree"] || {};
+        const treeNodes = { pic: [] as any[], graphicFrame: [] as any[] };
+        collectSlideTreeNodes(spTree, treeNodes);
+        const slideImages: string[] = [];
+        const slideVideos: string[] = [];
+        const slideMediaAssets: SlideMediaAsset[] = [];
+        const slideCharts: ParsedChartInfo[] = [];
+        const allParagraphs: string[] = [];
+        let titleCandidate = "";
+        let subtitleCandidate = "";
+
+        const readBox = (xfrm: any) => {
+          const off = xfrm?.["a:off"];
+          const extNode = xfrm?.["a:ext"];
+          const x = Math.round(offsetX + (Number(off?.["@_x"]) || 0) * scale);
+          const y = Math.round(offsetY + (Number(off?.["@_y"]) || 0) * scale);
+          const w = Math.max(24, Math.round((Number(extNode?.["@_cx"]) || emuW * 0.4) * scale));
+          const h = Math.max(20, Math.round((Number(extNode?.["@_cy"]) || emuH * 0.1) * scale));
+          return { x, y, w, h };
+        };
+
+        for (const { type, paragraphs } of canvas.text.shapes) {
+          if (!paragraphs.length) continue;
+          allParagraphs.push(...paragraphs);
+          if ((type === "ctrTitle" || type === "title") && !titleCandidate) titleCandidate = paragraphs[0];
+          else if (type === "subTitle" && !subtitleCandidate) subtitleCandidate = paragraphs.join("\n");
+        }
+
+        // Process pictures, animated GIFs & embedded videos (including nested p:grpSp groups)
+        for (const pic of treeNodes.pic) {
+          const box = readBox(pic?.["p:spPr"]?.["a:xfrm"]);
+          const widthPct = Math.min(100, Math.max(1, Math.round((box.w / 1280) * 100)));
+          const heightPct = Math.min(100, Math.max(1, Math.round((box.h / 720) * 100)));
+          const cNvPr = pic?.["p:nvPicPr"]?.["p:cNvPr"];
+          const altText =
+            [cNvPr?.["@_descr"], cNvPr?.["@_title"], cNvPr?.["@_name"]]
+              .filter((v) => typeof v === "string" && v.trim() && !/^(Picture|Рисунок)\s*\d*$/i.test(v.trim()))
+              .map((v) => String(v).trim())
+              .join(" — ") || undefined;
+
+          const posterRid = pic?.["p:blipFill"]?.["a:blip"]?.["@_r:embed"];
+          const posterEntry = posterRid && slideRelMap.has(posterRid) ? slideRelMap.get(posterRid)! : undefined;
+          const posterSaved = posterEntry ? await saveMediaFile(posterEntry.target) : undefined;
+
+          const videoRid = extractMediaRelId(pic?.["p:nvPicPr"]?.["p:nvPr"]);
+          const videoEntry = videoRid && slideRelMap.has(videoRid) ? slideRelMap.get(videoRid)! : undefined;
+          const videoSaved = videoEntry ? await saveMediaFile(videoEntry.target) : undefined;
+
+          if (videoSaved && videoSaved.kind === "video") {
+            slideVideos.push(videoSaved.url);
+            slideMediaAssets.push({
+              url: videoSaved.url,
+              kind: "video",
+              zipPath: videoEntry!.target,
+              originalName: path.posix.basename(videoEntry!.target),
+              altText,
+              posterUrl: posterSaved?.url,
+              widthPct,
+              heightPct
+            });
+          } else if (posterSaved) {
+            if (posterSaved.kind !== "video") {
+              slideImages.push(posterSaved.url);
+            } else {
+              slideVideos.push(posterSaved.url);
+            }
+            slideMediaAssets.push({
+              url: posterSaved.url,
+              kind: posterSaved.kind,
+              zipPath: posterEntry!.target,
+              originalName: path.posix.basename(posterEntry!.target),
+              altText,
+              widthPct,
+              heightPct
             });
           }
         }
-      }
 
-      let speakerNotes = "";
-      for (const rel of slideRelMap.values()) {
-        if (!rel.type.includes("notesSlide")) continue;
-        const notes = await archive.readText(rel.target);
-        if (notes) speakerNotes = readSpeakerNotes(notes);
-        else canvas.issues.push({message:"Не найден файл заметок. Восстановите его в PowerPoint или добавьте текст в суфлёр вручную."});
-      }
-
-      const cSld = slideXml?.["p:sld"]?.["p:cSld"];
-      const spTree = cSld?.["p:spTree"] || {};
-      const treeNodes = { sp: [] as any[], pic: [] as any[], graphicFrame: [] as any[] };
-      collectSlideTreeNodes(spTree, treeNodes);
-      const slideImages: string[] = [];
-      const slideVideos: string[] = [];
-      const slideMediaAssets: SlideMediaAsset[] = [];
-      const slideTables: string[][][] = [];
-      const slideCharts: ParsedChartInfo[] = [];
-      const allParagraphs: string[] = [];
-      let titleCandidate = "";
-      let subtitleCandidate = "";
-
-      const readBox = (xfrm: any) => {
-        const off = xfrm?.["a:off"];
-        const extNode = xfrm?.["a:ext"];
-        const x = Math.round(offsetX + (Number(off?.["@_x"]) || 0) * scale);
-        const y = Math.round(offsetY + (Number(off?.["@_y"]) || 0) * scale);
-        const w = Math.max(24, Math.round((Number(extNode?.["@_cx"]) || emuW * 0.4) * scale));
-        const h = Math.max(20, Math.round((Number(extNode?.["@_cy"]) || emuH * 0.1) * scale));
-        return { x, y, w, h };
-      };
-
-      // Process shapes & text boxes (including nested p:grpSp groups)
-      for (const sp of treeNodes.sp) {
-        const phType = sp?.["p:nvSpPr"]?.["p:nvPr"]?.["p:ph"]?.["@_type"];
-
-        const parsedTxt = parseParagraphsText(sp?.["p:txBody"], schemeColors, scale);
-        if (parsedTxt.text) {
-          allParagraphs.push(...parsedTxt.paragraphs);
-          if ((phType === "ctrTitle" || phType === "title") && !titleCandidate) {
-            titleCandidate = parsedTxt.paragraphs[0] || "";
-          } else if (phType === "subTitle" && !subtitleCandidate) {
-            subtitleCandidate = parsedTxt.text;
-          }
-        }
-      }
-
-      // Process pictures, animated GIFs & embedded videos (including nested p:grpSp groups)
-      for (const pic of treeNodes.pic) {
-        const box = readBox(pic?.["p:spPr"]?.["a:xfrm"]);
-        const widthPct = Math.min(100, Math.max(1, Math.round((box.w / 1280) * 100)));
-        const heightPct = Math.min(100, Math.max(1, Math.round((box.h / 720) * 100)));
-        const cNvPr = pic?.["p:nvPicPr"]?.["p:cNvPr"];
-        const altText =
-          [cNvPr?.["@_descr"], cNvPr?.["@_title"], cNvPr?.["@_name"]]
-            .filter((v) => typeof v === "string" && v.trim() && !/^(Picture|Рисунок)\s*\d*$/i.test(v.trim()))
-            .map((v) => String(v).trim())
-            .join(" — ") || undefined;
-
-        const posterRid = pic?.["p:blipFill"]?.["a:blip"]?.["@_r:embed"];
-        const posterEntry = posterRid && slideRelMap.has(posterRid) ? slideRelMap.get(posterRid)! : undefined;
-        const posterSaved = posterEntry ? await saveMediaFile(posterEntry.target) : undefined;
-
-        const videoRid = extractMediaRelId(pic?.["p:nvPicPr"]?.["p:nvPr"]);
-        const videoEntry = videoRid && slideRelMap.has(videoRid) ? slideRelMap.get(videoRid)! : undefined;
-        const videoSaved = videoEntry ? await saveMediaFile(videoEntry.target) : undefined;
-
-        if (videoSaved && videoSaved.kind === "video") {
-          slideVideos.push(videoSaved.url);
-          slideMediaAssets.push({
-            url: videoSaved.url,
-            kind: "video",
-            zipPath: videoEntry!.target,
-            originalName: path.posix.basename(videoEntry!.target),
-            altText,
-            posterUrl: posterSaved?.url,
-            widthPct,
-            heightPct
-          });
-        } else if (posterSaved) {
-          if (posterSaved.kind !== "video") {
-            slideImages.push(posterSaved.url);
-          } else {
-            slideVideos.push(posterSaved.url);
-          }
-          slideMediaAssets.push({
-            url: posterSaved.url,
-            kind: posterSaved.kind,
-            zipPath: posterEntry!.target,
-            originalName: path.posix.basename(posterEntry!.target),
-            altText,
-            widthPct,
-            heightPct
-          });
-        }
-      }
-
-      // Process graphicFrames (Tables & Charts)
-      for (const gf of treeNodes.graphicFrame) {
-        const graphicData = gf?.["a:graphic"]?.["a:graphicData"];
-        const tbl = graphicData?.["a:tbl"];
-        if (tbl) {
-          const rows: string[][] = asArray(tbl["a:tr"]).map((tr: any) =>
-            asArray(tr?.["a:tc"]).map((tc: any) => {
-              const p = parseParagraphsText(tc?.["a:txBody"], schemeColors, scale);
-              return p.text;
-            })
-          );
-          if (rows.length > 0) {
-            slideTables.push(rows);
+        // Process charts
+        for (const gf of treeNodes.graphicFrame) {
+          const graphicData = gf?.["a:graphic"]?.["a:graphicData"];
+          const chartRefId = graphicData?.["c:chart"]?.["@_r:id"];
+          if (chartRefId && slideRelMap.has(chartRefId)) {
+            const chartXmlStr = await archive.readText(slideRelMap.get(chartRefId)!.target);
+            if (chartXmlStr) {
+              const ch = parseChartXml(chartXmlStr);
+              if (ch) slideCharts.push(ch);
+            }
           }
         }
 
-        const chartRefId = graphicData?.["c:chart"]?.["@_r:id"];
-        if (chartRefId && slideRelMap.has(chartRefId)) {
-          const chartXmlStr = await archive.readText(slideRelMap.get(chartRefId)!.target);
-          if (chartXmlStr) {
-            const ch = parseChartXml(chartXmlStr);
-            if (ch) slideCharts.push(ch);
-          }
+        if (!titleCandidate) {
+          titleCandidate = allParagraphs[0] || `Слайд ${idx + 1}`;
         }
-      }
 
-      if (!titleCandidate) {
-        titleCandidate = allParagraphs[0] || `Слайд ${idx + 1}`;
+        artifacts.push({
+          index: idx,
+          title: titleCandidate,
+          subtitle: subtitleCandidate || undefined,
+          paragraphs: allParagraphs,
+          images: slideImages,
+          videos: slideVideos,
+          mediaAssets: slideMediaAssets,
+          tables: canvas.text.tables,
+          charts: slideCharts,
+          speakerNotes,
+          canvasData: { ...canvas.data, headline: titleCandidate },
+          canvasIssues: canvas.issues
+        });
       }
-
-      artifacts.push({
-        index: idx,
-        title: titleCandidate,
-        subtitle: subtitleCandidate || undefined,
-        paragraphs: allParagraphs,
-        images: slideImages,
-        videos: slideVideos,
-        mediaAssets: slideMediaAssets,
-        tables: slideTables,
-        charts: slideCharts,
-        speakerNotes,
-        canvasData: { ...canvas.data, headline: titleCandidate },
-        canvasIssues: canvas.issues
-      });
+    } finally {
+      archive.close();
     }
-  } finally {
-    archive.close();
-  }
+  }, opts.signal);
 
   // Flag small recurring corporate logos so AI prioritizes meaningful visuals/GIFs/videos
   if (artifacts.length >= 4) {
@@ -1798,19 +1643,13 @@ export async function parseUploadedPresentation(opts: {
     }
   }
 
-  let exactUrls: string[] = [];
+  let rendered: RenderedPages = { urls: [], visionImages: new Map() };
   let renderWarning: string | undefined;
   if (!prepared && opts.generateExact && caps.exactAvailable) {
     try {
-      exactUrls = await renderPptxExactToPngUploads(
-        binaryInput,
-        opts.uploadsDir,
-        caps.sofficeCmd,
-        opts.onUpload,
-        opts.fontsDir
-      );
-      if (exactUrls.length !== artifacts.length) {
-        renderWarning = `Точный рендер не применён: получено страниц — ${exactUrls.length}, слайдов в файле — ${artifacts.length}. Импортируйте PDF, сохранённый из PowerPoint, или выберите другой режим.`;
+      rendered = await renderPptxExactToPngUploads(binaryInput, caps.sofficeCmd, render, opts.fontsDir);
+      if (rendered.urls.length !== artifacts.length) {
+        renderWarning = `Точный рендер не применён: получено страниц — ${rendered.urls.length}, слайдов в файле — ${artifacts.length}. Импортируйте PDF, сохранённый из PowerPoint, или выберите другой режим.`;
       }
     } catch {
       renderWarning = "Точный рендер не применён: не удалось обработать файл. Импортируйте PDF, сохранённый из PowerPoint, или выберите другой режим.";
@@ -1828,7 +1667,7 @@ export async function parseUploadedPresentation(opts: {
     };
     // Never pair a page with the wrong source.
     const exactUrl = art.canvasData.pptxRender?.referenceUrl ??
-      (exactUrls.length===artifacts.length ? exactUrls[i] : undefined);
+      (rendered.urls.length===artifacts.length ? rendered.urls[i] : undefined);
     if (exactUrl && !canvasSlide.data.pptxRender) {
       canvasSlide.data = attachReference(canvasSlide.data, "LibreOffice", exactUrl);
     }
@@ -1876,7 +1715,9 @@ export async function parseUploadedPresentation(opts: {
         allowRestructure: opts.aiRestructureSlides,
         sourceFileName: opts.filename,
         preferredDesign: opts.aiDesign,
-        designCatalog: opts.designCatalog
+        designCatalog: opts.designCatalog,
+        visionImages: rendered.visionImages,
+        signal: opts.signal
       });
     }
   }

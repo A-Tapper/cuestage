@@ -34,6 +34,14 @@
 .cw-login .cw-primary {margin-top:26px; width:100%}
 .cw-login :is(small,.cw-login-link) {display:block; color:var(--sub); font-size:14px; margin:24px auto 0; text-align:center; text-wrap:balance}
 .cw-login .cw-login-link {color:var(--violet); font-weight:500}
+/* Sign-in over an open page after the session ended. */
+.cw-dialog {margin:auto; width:min(460px,92vw); max-height:92dvh; border:0; padding:0; border-radius:var(--ui-r-dialog); overflow:auto; background:white}
+.cw-dialog::backdrop {background:#1c183c59; backdrop-filter:blur(3px)}
+.cw-dialog .cw-login {display:block; min-height:0; padding:24px}
+.cw-dialog .cw-login-main {display:block; padding:0}
+.cw-dialog .cue-logo {position:static}
+.cw-dialog form {width:auto; margin:24px 0 0}
+.cw-dialog :is(.cw-poster,.cw-mascot) {display:none}
 .cw-poster {
   position:relative; overflow:hidden; border-radius:32px; display:flex; flex-direction:column; align-items:center;
   justify-content:center; gap:clamp(10px,4vh,42px); padding:8% 0; color:white;

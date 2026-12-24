@@ -41,7 +41,7 @@ export function ColumnsLayout({ slide, product, stepIndex }: Props) {
         {cols.map((col, idx) => {
           const isFocused = focusedIdx === idx;
           const isDimmed = spotlightActive && !isFocused;
-          const visiblePoints = col.points.filter((pt) => pt.trim().length > 0);
+          const visiblePoints = (col.points ?? []).filter((pt) => pt?.trim());
 
           return (
             <div

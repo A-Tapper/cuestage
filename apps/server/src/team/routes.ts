@@ -141,7 +141,8 @@ export function registerTeamAccess(
     if (allowBearer(path) && req.headers.authorization) {
       req.teamUser = access.authenticateBearer(req.headers);
     } else {
-      req.teamUser = access.authenticateSession(readSessionCookie(req.headers));
+      req.teamUser = access.authenticateSession(readSessionCookie(req.headers),
+        token => reply.header("Set-Cookie", cookieHeader(token, SESSION_AGE / 1000, req)));
     }
 
     if (!isProtected(path)) return;

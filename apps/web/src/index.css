@@ -167,7 +167,8 @@ textarea[rows="1"] {
 [data-title-style~="fontStyle"] :is(h2,blockquote) {font-style:var(--title-fontStyle)!important}
 [data-title-style~="textDecoration"] :is(h2,blockquote) {text-decoration:var(--title-textDecoration)!important}
 [data-title-style~="color"] :is(h2,blockquote,h2 .ho-word) {color:var(--title-color)!important}
-.stage-surface-root :is(h2,h3,p,blockquote,.st-pill):empty {display:none}
+/* Not the text being edited: hiding it would take the caret away and end the edit. */
+.stage-surface-root :is(h2,h3,p,blockquote,.st-pill):empty:not([data-le-edit=on]) {display:none}
 .stage-surface-root .truncate {white-space:pre}
 .stage-surface-root {
   white-space: pre-line;
@@ -177,14 +178,12 @@ textarea[rows="1"] {
   color: var(--st-text);
 }
 
-.stage-polarity-dark.stage-with-glow,
 .stage-polarity-dark.stage-bg-glow {
   background-image:
     radial-gradient(760px 480px at 14% 12%, var(--p-accent-glow-strong), transparent 70%),
     radial-gradient(600px 400px at 86% 86%, var(--p-accent-glow), transparent 70%);
 }
 
-.stage-polarity-light.stage-with-glow,
 .stage-polarity-light.stage-bg-glow {
   background-image:
     radial-gradient(700px 420px at 14% 12%, var(--p-accent-glow-strong), transparent 72%),
@@ -233,7 +232,6 @@ textarea[rows="1"] {
   background-size: 36px 36px;
 }
 
-.stage-zoom-clean .stage-dots,
 .stage-bg-clean .stage-dots,
 .stage-bg-grid .stage-dots {
   background-image: none;

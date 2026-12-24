@@ -14,10 +14,14 @@ let upstreamChatHits = 0;
 let sawVisionPayload = false;
 let improveReply;
 let generateReply;
+/** Answers one batch of an AI import: the reply JSON or an HTTP error status. */
+let importBatch;
+let lastVisionUrls = [];
 let forbiddenHits = 0;
 let forbiddenPort = 0;
 const seenChatModels = [];
 const seenSystemPrompts = [];
+const seenUserPrompts = [];
 
 function startMockRouter() {
   const server = http.createServer((req, res) => {
@@ -81,7 +85,7 @@ function startMockRouter() {
 
       const chunks = [];
       req.on("data", (c) => chunks.push(c));
-      req.on("end", () => {
+      req.on("end", async () => {
         const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
         assert.equal(
           "reasoning_effort" in body,
@@ -96,15 +100,25 @@ function startMockRouter() {
         const userText = Array.isArray(rawUserContent)
           ? rawUserContent.map((p) => (p?.type === "text" ? p.text : "")).join("\n")
           : String(rawUserContent || "");
+        seenUserPrompts.push(userText);
         if (
           Array.isArray(rawUserContent) &&
           rawUserContent.some((p) => p?.type === "image_url" && String(p.image_url?.url || "").startsWith("data:image/"))
         ) {
           sawVisionPayload = true;
         }
+        lastVisionUrls = Array.isArray(rawUserContent) ? rawUserContent.flatMap((p) => p?.image_url?.url ?? []) : [];
 
         let replyJson;
-        if (improveReply && userText.includes("Текущий слайд")) {
+        const batch = importBatch && userText.match(/пакет (\d+)\.\.(\d+)/);
+        if (batch) {
+          replyJson = await importBatch(Number(batch[1]), Number(batch[2]));
+          if (typeof replyJson === "number") {
+            res.writeHead(replyJson);
+            res.end();
+            return;
+          }
+        } else if (improveReply && userText.includes("Текущий слайд")) {
           replyJson = improveReply;
         } else if (generateReply && sysText.includes("создай от 1 до 6")) {
           replyJson = generateReply;
@@ -452,10 +466,30 @@ const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "annual-ai-test-"));
 const dbPath = path.join(tmpDir, "test.sqlite");
 const uploadsDir = path.join(tmpDir, "uploads");
 
+// Two pages over the vision size limit; the small copy of the second one fails. Works without Poppler.
+const fakeBin = path.join(tmpDir, "bin");
+fs.mkdirSync(fakeBin);
+fs.writeFileSync(path.join(fakeBin, "page.png"), Buffer.alloc(2_000_000));
+fs.writeFileSync(path.join(fakeBin, "pdftoppm"), `#!/bin/sh
+for out; do :; done
+case " $* " in
+  *" -v "*) exit 0 ;;
+  *" -f 301 "*) exit 99 ;;
+  *" -jpeg "*" -f 1 "*) printf small > "$out.jpg" ;;
+  *" -jpeg "*) exit 1 ;;
+  *)
+    if [ -e "${fakeBin}/slow" ]; then touch "${fakeBin}/started"; exec sleep 20; fi
+    cp "${fakeBin}/page.png" "$out-1.png"
+    cp "${fakeBin}/page.png" "$out-2.png" ;;
+esac
+`, { mode: 0o755 });
+process.env.PATH = fakeBin + path.delimiter + process.env.PATH;
+
 let mock;
 let forbidden;
 let appSrv;
 let teamSrv;
+let limitSrv;
 
 try {
   mock = await startMockRouter();
@@ -785,6 +819,95 @@ try {
   assert.ok(gifSlide, "Grouped GIF must be preserved in media slide");
   assert.ok(vidSlide, "Embedded MP4 video must be preserved in sandbox video slide");
 
+  // 9d. AI fails partway, or the deck is over the AI limit: every source slide stays, in order
+  const batchReply = (from, to) => ({
+    slides: Array.from({ length: to - from + 1 }, (_, i) => ({
+      sourceIndices: [from + i], layout: "anchor", data: { bigValue: "1", headline: `ИИ ${from + i}` }
+    }))
+  });
+  const importWithAi = (filename, bytes, signal) => {
+    const body = new FormData();
+    const fields = { generateExact: "false", aiProvider: "llm-router", aiBaseUrl: mockBaseUrl,
+      aiModel: "codex/gpt-6.2-sol", aiApiKey: VALID_KEY };
+    for (const [key, value] of Object.entries(fields)) body.append(key, value);
+    body.append("file", new Blob([bytes]), filename);
+    return fetch(`${apiBase}/api/studio/import-pptx/preview`, {
+      method: "POST", headers: { "x-user-login": "verify_user" }, body, signal
+    });
+  };
+  const deckOf = (count) => makeCustomPptx(Array.from({ length: count }, (_, i) => `Исходный ${i}`));
+  for (const [count, done, secondBatch, reason] of [
+    [30, 12, () => 429, /429|лимит/i],
+    [30, 12, () => ({ answer: "x" }), /Не удалось разобрать ответ ИИ/],
+    [30, 12, () => ({ slides: [] }), /Не удалось разобрать ответ ИИ/],
+    [45, 40, batchReply, /^ИИ обработал/]
+  ]) {
+    importBatch = (from, to) => (from === 12 ? secondBatch(from, to) : batchReply(from, to));
+    const res = await importWithAi("long.pptx", await deckOf(count));
+    const json = await res.json();
+    assert.equal(res.status, 200, json.error);
+    assert.deepEqual(json.slides.map((s) => s.index), Array.from({ length: count }, (_, i) => i));
+    assert.deepEqual(json.slides.map((s) => s.sourceIndices), json.slides.map((s) => [s.index]));
+    assert.equal(json.slides[done - 1].transformSlide.data.headline, `ИИ ${done - 1}`);
+    assert.match(json.slides[done].sourceTitle, new RegExp(`Исходный ${done}`));
+    assert.equal(json.aiApplied, true);
+    assert.ok(json.aiWarning.startsWith(`ИИ обработал слайдов: ${done} из ${count}. Остальные разобраны без него.`), json.aiWarning);
+    assert.match(json.aiWarning, reason);
+  }
+  importBatch = () => 429;
+  const noAi = await (await importWithAi("long.pptx", await deckOf(3))).json();
+  assert.equal(noAi.aiApplied, false);
+  assert.equal(noAi.slides.length, 3);
+  assert.match(noAi.aiWarning, /^ИИ не применён/);
+
+  // 9e. A client that leaves stops the AI batches, and its files go away
+  const waitFor = async (what, test) => {
+    for (let i = 0; !test(); i++) {
+      assert.ok(i < 100, what);
+      await new Promise((r) => setTimeout(r, 50));
+    }
+  };
+  const uploads = () => fs.readdirSync(uploadsDir);
+  const uploadsBefore = uploads();
+  let release;
+  const held = new Promise((r) => { release = r; });
+  importBatch = async (from, to) => { await held; return batchReply(from, to); };
+  const hitsBeforeAbort = upstreamChatHits;
+  const leaving = new AbortController();
+  const abandoned = importWithAi("leave.pptx", await makeCustomPptx(Array(30).fill("Слайд"), { withGroupedGifOnSlide0: true }), leaving.signal);
+  await waitFor("the first batch must start", () => upstreamChatHits > hitsBeforeAbort);
+  assert.ok(uploads().length > uploadsBefore.length);
+  leaving.abort();
+  await assert.rejects(abandoned, { name: "AbortError" });
+  await new Promise((r) => setTimeout(r, 200));
+  release();
+  await waitFor("files of an abandoned import must go", () => uploads().length === uploadsBefore.length);
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(upstreamChatHits, hitsBeforeAbort + 1, "No batches after the client left");
+
+  // 9f. PDF: big pages reach AI as small JPEGs, and an abandoned render frees the queue
+  importBatch = batchReply;
+  const pdfImport = await importWithAi("photo.pdf", "%PDF-1.4");
+  const pdfJson = await pdfImport.json();
+  assert.equal(pdfImport.status, 200, pdfJson.error);
+  assert.equal(pdfJson.slides.length, 2);
+  assert.deepEqual(lastVisionUrls, [`data:image/jpeg;base64,${Buffer.from("small").toString("base64")}`]);
+  assert.equal(pdfJson.aiWarning, "Слайдов, картинки которых ИИ не видел: 1. Проверьте их вручную.");
+  const slow = path.join(fakeBin, "slow");
+  const started = path.join(fakeBin, "started");
+  fs.writeFileSync(slow, "");
+  const leavingPdf = new AbortController();
+  const abandonedPdf = importWithAi("slow.pdf", "%PDF-1.4", leavingPdf.signal);
+  await waitFor("the slow render must start", () => fs.existsSync(started));
+  fs.rmSync(slow);
+  const queuedAt = Date.now();
+  const queued = importWithAi("next.pdf", "%PDF-1.4");
+  leavingPdf.abort();
+  await assert.rejects(abandonedPdf, { name: "AbortError" });
+  assert.equal((await queued).status, 200);
+  assert.ok(Date.now() - queuedAt < 5000, "The next import must not wait for an abandoned one");
+  importBatch = undefined;
+
   // 10. Dynamic Design Packs, Semantic Layouts, Originals & Live Team Presets in AI Prompts
   const defaultImportSysPrompt = seenSystemPrompts[2] || "";
   assert.ok(defaultImportSysPrompt.includes("`juicy`") && defaultImportSysPrompt.includes("`brand`") && defaultImportSysPrompt.includes("`bets`"),
@@ -1040,6 +1163,103 @@ try {
     { elements: [{ ...canvas.elements[0], content: "Новый" }, canvas.elements[1]] }
   );
 
+  // A short canvas answer changes only the named texts: no object, position or style is lost
+  const objects = {
+    headline: "Холст",
+    elements: [
+      { id: "a", type: "text", x: 10, y: 20, w: 300, h: 80, content: "Первый", style: { fontSize: 40 } },
+      { id: "b", type: "text", x: 10, y: 120, w: 300, h: 80, content: "Второй" },
+      { id: "p", type: "image", x: 400, y: 20, w: 200, h: 200, imageUrl: "/uploads/a.png" },
+      { id: "r", type: "table", x: 10, y: 300, w: 300, h: 80, rows: [["а", "б"], ["в", "г"]] }
+    ]
+  };
+  const [first, ...rest] = objects.elements;
+  assert.deepEqual(await improve("canvas", objects, { elements: [{ id: "a", content: "Новый" }] }), {
+    ...objects,
+    elements: [{ ...first, content: "Новый" }, ...rest]
+  });
+  for (const content of [{ text: "x" }, ["x"], 5, " "]) {
+    const reply = { elements: [{ id: "a", content }, { id: "zz", type: "text", content: "Лишний" }] };
+    assert.deepEqual(await improve("canvas", objects, reply), objects);
+  }
+  const moved = { id: "p", type: "text", x: 0, imageUrl: "https://evil.example/x.png", content: "Подпись" };
+  const table = (rows) => improve("canvas", objects, { elements: [moved, { id: "r", rows }] });
+  assert.deepEqual((await table([["А", { a: 1 }], ["В", "Г"]])).elements, [
+    ...objects.elements.slice(0, 3),
+    { ...objects.elements[3], rows: [["А", "б"], ["В", "Г"]] }
+  ]);
+  assert.deepEqual(await table([["А", "Б"]]), objects, "A table keeps its size");
+
+  // A quiz keeps its options, answer and ids
+  const quiz = {
+    interactiveType: "quiz",
+    interactiveId: "q1",
+    headline: "Вопрос",
+    subtitle: "",
+    options: ["Да", "Нет", "Не знаю"],
+    correctIndex: 1
+  };
+  assert.deepEqual(await improve("interactive", quiz, { options: [null, { a: 1 }], correctIndex: 7 }), quiz);
+  assert.deepEqual(
+    await improve("interactive", quiz, {
+      interactiveType: "poll",
+      interactiveId: "q2",
+      headline: "Новый вопрос",
+      options: ["Конечно", { a: 1 }, "Позже"],
+      correctIndex: 0,
+      style: { backgroundImageUrl: "https://evil.example/x.png" }
+    }),
+    { ...quiz, headline: "Новый вопрос", options: ["Конечно", "Нет", "Позже"] }
+  );
+
+  // Embedded files stay out of the prompt, and the slide gets its own picture back
+  const inline = `data:image/png;base64,${"iVBORw0KGgo".repeat(30_000)}==`;
+  const withPictures = [
+    ["media", { headline: "Старый", imageUrl: inline }, (url) => ({ imageUrl: url })],
+    [
+      "canvas",
+      { elements: [first, { id: "p", type: "image", x: 1, y: 1, w: 50, h: 50, imageUrl: inline }] },
+      (url) => ({ elements: [{ id: "p", imageUrl: url }] })
+    ],
+    [
+      "bento",
+      { headline: "Сетка", items: [{ tag: "01", title: "А", detail: "Б", imageUrl: inline, imageFit: "cover" }] },
+      (url) => ({ items: [{ tag: "01", title: "А", detail: "Б", imageUrl: url, imageFit: "fill" }] })
+    ],
+    [
+      "gallery",
+      { headline: "Фото", items: [{ url: inline, tag: "01" }] },
+      (url) => ({ items: [{ url, tag: "01" }] })
+    ],
+    ["sandbox", { mode: "html", htmlCode: `<img src="${inline}"><b>мой</b>` }, (url) => ({ htmlCode: url })]
+  ];
+  for (const [layout, data, reply] of withPictures) {
+    for (const url of ["[встроенный файл]", "https://evil.example/x.png", "", undefined]) {
+      assert.deepEqual(await improve(layout, data, reply(url)), data, `${layout} keeps its embedded file`);
+    }
+    const prompt = seenUserPrompts.at(-1);
+    assert.ok(prompt.length < 5000 && !prompt.includes("base64"), `${layout}: ${prompt.length} characters sent`);
+    assert.ok(prompt.includes("[встроенный файл]"));
+  }
+
+  const hitsBeforeLong = upstreamChatHits;
+  for (const extra of [
+    { action: "generate-slides", prompt: "т".repeat(100_001) },
+    {
+      action: "improve-slide",
+      currentSlide: { id: "s1", productId: null, layout: "hero", data: { headline: "т".repeat(100_001) } }
+    }
+  ]) {
+    const res = await fetch(`${apiBase}/api/studio/ai/assist`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ provider: "llm-router", apiKey: VALID_KEY, baseUrl: mockBaseUrl, model: "m", prompt: "Короче", ...extra })
+    });
+    assert.equal(res.status, 400);
+    assert.match((await res.json()).error, /100 000 символов/);
+  }
+  assert.equal(upstreamChatHits, hitsBeforeLong, "An oversized prompt must not reach the provider");
+
   // 14. The model cannot create HTML, embeds or scripts; manual and MCP slides still can
   const htmlSandbox = { mode: "html", htmlCode: "<b>мой</b>", allowScripts: true, caption: "Старая" };
   const evil = { mode: "html", htmlCode: "<script>1</script>", allowScripts: true, embedUrl: "https://evil.example" };
@@ -1163,6 +1383,52 @@ try {
   const classicCaps = JSON.parse((await call(apiBase, "/api/studio/capabilities")).text);
   assert.deepEqual(classicCaps.aiTeamDefault, { available: false });
 
+  // 16. Each member has an hourly limit on the team key; every upstream call counts, own keys do not
+  limitSrv = await startPresentationServer({
+    port: 0,
+    host: "127.0.0.1",
+    dbPath: path.join(tmpDir, "limit.sqlite"),
+    uploadsDir: path.join(tmpDir, "limit-uploads"),
+    teamMode: true,
+    bootstrapToken: "verify-bootstrap-token-0123456789abcdef"
+  });
+  const limitBase = `http://127.0.0.1:${limitSrv.app.server.address().port}`;
+  const member = await call(limitBase, "/api/auth/bootstrap", {
+    login: "limited",
+    displayName: "Участник",
+    token: "verify-bootstrap-token-0123456789abcdef",
+    password: "verify-password-0123456789"
+  });
+  assert.equal(member.status, 200, member.text);
+  const limited = (route, body) => call(limitBase, route, body, { Cookie: member.cookie.split(";")[0] });
+  for (const step of [1, 2, 3]) assert.equal((await limited("/api/onboarding/progress", { step })).status, 200);
+  process.env.AI_TEAM_HOURLY_LIMIT = "2";
+  assert.equal((await limited("/api/studio/ai/assist", ask)).status, 200);
+  const countedImport = await limited("/api/studio/import-pptx/preview", { ...pptxImport, aiUseTeamDefault: true });
+  assert.equal(JSON.parse(countedImport.text).aiApplied, true, countedImport.text);
+  const spent = upstreamChatHits;
+  const refusedCall = await limited("/api/studio/ai/assist", ask);
+  assert.equal(refusedCall.status, 429, refusedCall.text);
+  assert.match(refusedCall.text, /запросов в час: 2\)\. Повторите через 60 мин/);
+  assert.equal((await limited("/api/studio/ai/models", { useTeamDefault: true })).status, 429);
+  const refusedImport = await limited("/api/studio/import-pptx/preview", { ...pptxImport, aiUseTeamDefault: true });
+  assert.equal(refusedImport.status, 200, "The file is still imported without AI");
+  assert.match(JSON.parse(refusedImport.text).aiWarning, /лимит ИИ команды/);
+  assert.equal(upstreamChatHits, spent, "Refused calls must not reach the provider");
+  const ownKey = await limited("/api/studio/ai/assist", { ...ask, apiKey: VALID_KEY, baseUrl: mockBaseUrl, model: "m" });
+  assert.equal(ownKey.status, 200, ownKey.text);
+  // The limit is per member and the window rolls
+  process.env.AI_TEAM_HOURLY_LIMIT = "50";
+  assert.equal((await team("/api/studio/ai/assist", ask)).status, 200);
+  process.env.AI_TEAM_HOURLY_LIMIT = "2";
+  const realNow = Date.now;
+  Date.now = () => realNow() + 3_601_000;
+  try {
+    assert.equal((await limited("/api/studio/ai/assist", ask)).status, 200, "An hour later the member can call again");
+  } finally {
+    Date.now = realNow;
+  }
+
   console.log("AI_ROUTER_VERIFY_OK", {
     upstreamModelsHits,
     upstreamChatHits,
@@ -1178,6 +1444,7 @@ try {
 } finally {
   if (appSrv) await appSrv.close();
   if (teamSrv) await teamSrv.close();
+  if (limitSrv) await limitSrv.close();
   if (mock) mock.server.close();
   if (forbidden) forbidden.close();
   fs.rmSync(tmpDir, { recursive: true, force: true });

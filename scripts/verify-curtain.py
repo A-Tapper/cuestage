@@ -108,12 +108,20 @@ def check(browser, base, public, token):
     if os.getenv('CURTAIN_PREVIEW'):
         stage.add_style_tag(content='.show-toolbar {display:none!important}')
         welcome.screenshot(path=os.environ['CURTAIN_PREVIEW'])
-    stage.emulate_media(reduced_motion='no-preference')
     def depth():
         return welcome.locator('canvas').evaluate('''c => {
           const a = c.getContext('2d').getImageData(0,600,1280,120).data;
           let n=0; for(let i=3;i<a.length;i+=4) if(a[i]===255)n++; return n;
         }''')
+    # Reduced motion paints 120 seconds of snow. Wait for React to redraw
+    # the fresh animated layer before sampling its growth on slower runners.
+    still_depth = depth()
+    stage.emulate_media(reduced_motion='no-preference')
+    stage.wait_for_function('''still => {
+      const a=document.querySelector('.show-welcome canvas').getContext('2d').getImageData(0,600,1280,120).data;
+      let n=0; for(let i=3;i<a.length;i+=4) if(a[i]===255)n++;
+      return n>0 && n<still/2;
+    }''', arg=still_depth, timeout=5000)
     initial = depth()
     def reveal(axis):
         click('Показать')

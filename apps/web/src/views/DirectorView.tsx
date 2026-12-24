@@ -22,6 +22,7 @@ import { Soundboard } from "../interactive/modules/sounds/Soundboard";
 import { renderDirectorInteractiveControls } from "../interactive/registry";
 import { StageCanvas } from "../design-system/StageCanvas";
 import { SlideRenderer } from "../slides/SlideRenderer";
+import { isVideoMediaUrl } from "../slides/layouts/StyledMedia";
 import { DirectorPreflight } from "../preload/Preflight";
 import { Logo } from "../team/Logo";
 import { useTeam } from "../team/api";
@@ -89,8 +90,8 @@ export function DirectorView() {
       ((current.layout === "sandbox" && current.data.mode === "video" && current.data.mediaUrl) ||
         (current.layout === "canvas" &&
           ((current.data.backgroundMode === "video" && current.data.backgroundVideoUrl) ||
-            current.data.elements.some(e => e?.type === "video" && !e.hidden && e.mediaUrl))) ||
-        (current.layout === "media" && current.data.imageUrl && /\.(mp4|webm|mov|m4v)(\?|$)/i.test(current.data.imageUrl)))
+            current.data.elements?.some(e => e?.type === "video" && !e.hidden && e.mediaUrl))) ||
+        (current.layout === "media" && isVideoMediaUrl(current.data.imageUrl)))
   );
 
   useEffect(() => {

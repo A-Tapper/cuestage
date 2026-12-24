@@ -51,8 +51,7 @@ def check(browser, base, entry):
     audio = stage.locator('.show-toolbar audio')
     audio.wait_for(state='attached')
     assert audio.evaluate('a=>a.paused && a.loop && a.volume===0.36')
-    if not stage.locator('.show-welcome').count():
-        checks.click(director, 'Заставка')
+    # A new broadcast starts with the curtain closed. count() does not wait, so never toggle on it.
     stage.locator('.show-welcome').wait_for()
     stage.mouse.move(400, 200)
     checks.click(stage, 'Включить музыку')
@@ -61,12 +60,19 @@ def check(browser, base, entry):
         stage.wait_for_function('on=>{const a=document.querySelector(".show-toolbar audio");return on ? !a.paused && a.currentTime>0 : a.paused}', arg=on)
 
     playing(True)
+
+    def pressed(label, on):
+        # Toggles send the opposite of what this director page shows, so let it catch up first.
+        expect(director.get_by_role('button', name=label, exact=True)).to_have_attribute('aria-pressed', on)
+
     checks.click(director, 'Чёрный экран')
     playing(False)
+    pressed('Чёрный экран', 'true')
     checks.click(director, 'Чёрный экран')
     playing(True)
     checks.click(director, 'Показать')
     playing(False)
+    pressed('Заставка', 'false')
     checks.click(director, 'Заставка')
     playing(True)
     assert not director.locator('audio[loop]').count()

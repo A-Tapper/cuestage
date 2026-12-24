@@ -108,6 +108,57 @@ assert.deepEqual(decks.history(limited.id, "owner").revisions.map(item => item.v
   Array.from({ length: 32 }, (_, i) => 36 - i));
 assert.equal(decks.restore(limited.id, "owner", 4, 37).status, 404);
 assert.equal(decks.restore(limited.id, "owner", 5, 37).version, 38);
+// Older versions are thinned to the last one of each hour (48 hours) and of each UTC day (30 days).
+const HOUR = 3600_000;
+const DAY = 24 * HOUR;
+const thinned = decks.createDeckForUser({ title: "Thinned", ownerLogin: "owner" });
+const now = Date.now();
+const hour = Math.floor(now / HOUR) * HOUR;
+const today = Math.floor(now / DAY) * DAY;
+// Two saves in each period: only the second one may stay.
+const old = [];
+for (let d = 40; d >= 3; d--) old.push(today - d * DAY + HOUR, today - d * DAY + 2 * HOUR);
+for (let h = 47; h >= 3; h--) old.push(hour - h * HOUR + 1000, hour - h * HOUR + 2000);
+db.prepare("UPDATE decks SET version = ? WHERE id = ?").run(old.length + 1, thinned.id);
+db.prepare("DELETE FROM deck_history WHERE deck_id = ?").run(thinned.id);
+const insertOld = db.prepare("INSERT INTO deck_history VALUES (?, ?, 'Old', ?, 1, '{}')");
+old.forEach((savedAt, i) => insertOld.run(thinned.id, i + 1, savedAt));
+for (let i = 0; i < 40; i++) assert.ok(decks.patchMeta(thinned.id, { title: "New " + i }).ok);
+const kept = decks.history(thinned.id, "owner").revisions;
+const newest = old.length + 41;
+assert.deepEqual(kept.slice(0, 32).map(r => r.version), Array.from({ length: 32 }, (_, i) => newest - 1 - i));
+const keptTimes = new Set(kept.map(r => r.savedAt));
+for (let h = 47; h >= 3; h--) {
+  assert.ok(keptTimes.has(hour - h * HOUR + 2000), `The last version ${h} hours ago must stay`);
+  assert.ok(!keptTimes.has(hour - h * HOUR + 1000));
+}
+for (let d = 40; d >= 3; d--) {
+  assert.equal(keptTimes.has(today - d * DAY + 2 * HOUR), d < 30, `Daily version, ${d} days ago`);
+  assert.ok(!keptTimes.has(today - d * DAY + HOUR));
+}
+assert.ok(kept.length <= 110);
+
+// The list shows exactly the decks a member may open, and follows edits.
+const listed = login => decks.listDecksForUser(login).filter(d => !d.isPublic).map(d => d.id);
+const own = decks.createDeckForUser({ title: "Own", ownerLogin: "lister" });
+const shared = decks.createDeckForUser({ title: "Shared", ownerLogin: "sharer" });
+const closed = decks.createDeckForUser({ title: "Closed", ownerLogin: "sharer" });
+assert.deepEqual(listed("lister"), [own.id]);
+assert.ok(decks.updateDeckSharing(shared.id, "sharer", { sharedWith: ["lister"] }).ok);
+assert.deepEqual(new Set(listed("lister")), new Set([own.id, shared.id]));
+assert.equal(decks.countDecks("lister", false), decks.listDecksForUser("lister").length);
+assert.ok(decks.patchMeta(shared.id, { title: "Renamed" }).ok);
+const renamed = decks.listDecksForUser("lister").find(d => d.id === shared.id);
+assert.equal(renamed.title, "Renamed");
+assert.equal(renamed.role, "editor");
+assert.deepEqual(renamed, decks.getDeckForStudio(shared.id, "lister").payload.meta);
+const parse = JSON.parse;
+let parsed = 0;
+JSON.parse = (text, ...rest) => { if (text.length > 100) parsed++; return parse(text, ...rest); };
+decks.listDecksForUser("lister");
+JSON.parse = parse;
+assert.equal(parsed, 0, "An unchanged list must not parse decks again");
+assert.ok(decks.deleteDeck(closed.id).ok);
 // Legacy deck: seven folders in the outline, first section appended at the end,
 // and sections two and three reversed in the stored slide array.
 const sizes = [5, 8, 20, 17, 5, 15, 6];

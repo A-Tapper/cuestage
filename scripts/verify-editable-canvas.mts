@@ -150,6 +150,28 @@ try {
   assert.ok(!currentCanvas(remapped).pptxRender?.referenceUrl);
   assert.ok(isMovingMedia({ ...pic, imageUrl: "/uploads/demo.gif" }));
   assert.ok(isMovingMedia({ ...pic, type: "video" }));
+  const run = (value: string) => `<a:r><a:t>${value}</a:t></a:r>`;
+  zip.file(
+    "ppt/slides/slide2.xml",
+    `<p:sld><p:cSld><p:spTree>
+    <p:sp>${placeholder}<p:txBody><a:p>${run("Итоги")}<a:br/>${run("квартала")}</a:p></p:txBody></p:sp>
+    <p:sp><p:spPr>${xf}</p:spPr><p:txBody><a:p>${run("План ")}<a:fld type="datetime"><a:t>2026</a:t></a:fld></a:p>
+      <a:p>${run("&#1042;&#xA0;год &#x1F600;&#xD800;")}</a:p><a:p>${run("Третий")}</a:p></p:txBody></p:sp>
+    <p:graphicFrame>${xf}<a:graphic><a:graphicData><a:tbl><a:tr><a:tc><a:txBody><a:p>${run("А")}<a:br/>${run("Б")}</a:p></a:txBody></a:tc>
+      <a:tc/><a:tc/></a:tr><a:tr><a:tc/><a:tc/><a:tc/></a:tr></a:tbl></a:graphicData></a:graphic></p:graphicFrame>
+    </p:spTree></p:cSld></p:sld>`
+  );
+  const [mixed] = (await read()).slides;
+  assert.equal(mixed.sourceTitle, "Итоги квартала");
+  assert.equal((mixed.transformSlide.data as { headline: string }).headline, "Итоги квартала");
+  assert.equal((mixed.transformSlide.data as { beforeTitle: string }).beforeTitle, "Было");
+  const mixedText = mixed.canvasSlide.data.elements.map((e) => e.content);
+  assert.ok(mixedText.includes("Итоги\nквартала"));
+  assert.ok(mixedText.includes("План 2026\nВ\u00a0год 😀\nТретий"));
+  const withoutTable = (await zip.file("ppt/slides/slide2.xml")!.async("string")).replace(/<p:graphicFrame>[^]*<\/p:graphicFrame>/, "");
+  zip.file("ppt/slides/slide2.xml", withoutTable);
+  const relaid = JSON.stringify((await read()).slides[0].transformSlide.data);
+  assert.ok(relaid.includes("План 2026") && relaid.includes("В\u00a0год 😀"), relaid);
   zip.remove("ppt/slides/slide2.xml");
   await assert.rejects(read, /не хватает файлов слайдов/);
   console.log("VERIFY_EDITABLE_CANVAS_OK");

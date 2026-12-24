@@ -701,11 +701,6 @@ body:has(.le-dialog[open]) {overflow:hidden}
 .le-studio-menu > button span {display:grid; gap:1px; flex:1; min-width:0}
 .le-studio-menu > button strong {font-weight:600; font-size:13px; line-height:1.25; color:inherit}
 .le-studio-menu > button small {font-size:11.5px; line-height:1.3; color:#6c667d; font-weight:400}
-.le-menu-pill {
-  font-size:11px; font-weight:600; padding:2px 7px; border-radius:999px;
-  background:#eeedf5; color:#5f5972; align-self:center; flex:none;
-}
-.le-menu-pill[data-on=true] {background:#e7f8ee; color:#157042}
 .le-studio-actions > button svg, .le-studio-extra svg {width:16px; height:16px; color:inherit}
 .le-studio-actions > button:hover,.le-studio-extra > button:hover,.le-studio-nav button:hover {background:#f5f2ff}
 .le-studio-actions > button.le-broadcast, .le-studio-actions > button.reflect-btn-primary {color:white; background:#5b36df; border-color:#5b36df}
@@ -783,9 +778,6 @@ body:has(.le-dialog[open]) {overflow:hidden}
 .le-editor-tabs button:hover {color:#4a2abe; background:#ffffffaa}
 .le-editor-tabs button[aria-selected=true] {background:white; color:#4b27c7; box-shadow:0 1px 3px #23165418}
 .le-editor-tabs button i {width:6px; height:6px; border-radius:50%; background:#5b36df; display:inline-block}
-.le-screen-details {border:1px solid #e6e3ef; border-radius:12px; padding:8px 10px; background:#faf9fd}
-.le-screen-details > summary {cursor:pointer; font-size:12px; font-weight:500; color:#4e4862; user-select:none}
-.le-screen-details[open] > summary {margin-bottom:8px}
 .le-studio-grid > aside button[aria-label] {padding:6px}
 .le-studio-grid > aside button[aria-label] svg {width:14px;height:14px}
 .le-studio-actions > button.reflect-btn-primary {color:#4a27bf; background:#efebff; border-color:#dcd1f8}
@@ -1073,57 +1065,24 @@ body:has(.le-dialog[open]) {overflow:hidden}
 }
 
 /* Studio: keep the current slide visible while changing its properties. */
-.cs-preview-head,.cs-tint,.cs-tint label,.cs-segments,.cs-fields .cs-check {
+.cs-preview-head,.cs-segments {
   display:flex;align-items:center;gap:8px;
 }
 .cs-preview-head {justify-content:space-between;flex-wrap:wrap;font-size:13px;color:#625b78;padding:4px 0 8px}
 .cs-fields {display:grid;min-width:0;gap:12px;font-size:13px;color:#403956;margin-top:12px}
 .cs-fields details {border-top:1px solid #e7e5ef;padding:10px 0 0;min-width:0}
 .cs-fields summary,.cs-fields legend {font-weight:600;cursor:pointer;color:#29233b}
-.cs-fields label:not(.cs-check) {display:grid;gap:5px}
+.cs-fields label {display:grid;gap:5px}
 .cs-fields details[open]>*:not(summary) {margin-top:12px}
 .cs-fields select {padding:7px 10px;border-radius:9px;width:100%}
 .cs-fields input[type=range] {width:100%;accent-color:#6241de}
 .cs-fields input[type=color] {width:40px;height:34px;background:white;padding:2px;border-radius:8px;border:1px solid #dedbe8;cursor:pointer}
-.cs-fields .cs-check {line-height:1.45;cursor:pointer;overflow-wrap:anywhere}
-.cs-fields .cs-picture {margin-top:0}
-.cs-font {font-size:12px;min-width:0;color:#433b65}
-.cs-font summary {cursor:pointer;font-weight:600;padding:5px 0}
-.cs-font-tools {display:grid;grid-template-columns:minmax(0,1fr) 86px;gap:8px;align-items:end;margin:5px 0}
-.cs-font-tools>select,.cs-font-tools>div {grid-column:1/-1}
-.cs-font-tools label {min-width:0;display:grid;gap:4px}
-.cs-font-tools :is(input,select) {border:1px solid #dedbe8;border-radius:8px;background:white;width:100%;padding:5px 7px}
-.cs-font-tools>div {display:flex;align-items:center;gap:5px;flex-wrap:wrap}
-.cs-font-tools button,.cs-font-tools input[type=color] {display:grid;place-items:center;min-height:31px;padding:5px 8px;border:1px solid #dfdbeb;border-radius:8px;background:white}
-.cs-font-tools input[type=color] {width:35px;padding:3px;cursor:pointer}
-.cs-font-tools button[aria-pressed=true] {color:#5532cf;background:#ede9ff;border-color:#967add}
-.cs-font-tools button:disabled {opacity:.55}
-.cs-card-head {display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-.cs-card-head>strong {margin-right:auto;font-size:12px;color:#433b65}
-.cs-card-head>textarea {order:1;flex:1 1 43%;width:0}
-.cs-card-head>button {flex:none}
-.cs-transition {gap:8px}
-.cs-transition select {background:white;border:1px solid #dedbe8;min-width:0;color:#29233b}
-.cs-transition label {min-width:0}
-.cs-transition label>span {display:flex;align-items:center;justify-content:space-between;font-size:12px}
-.cs-transition strong {color:#5532cf;font-variant-numeric:tabular-nums}
-.cs-transition small {font-size:inherit}
-.cs-transition input[type=range] {min-height:20px!important;padding:0!important;cursor:pointer}
-.cs-picture [role=button] {flex-wrap:wrap}
-.cs-picture [role=button]>div:last-child {flex-basis:130px}
-.cs-picture [role=button]+div>div {flex-wrap:wrap;max-width:100%}
-.cs-picture input[type=range] {min-height:20px!important;padding:0!important}
 .cs-fields .cs-segments button {flex:1 0 auto;padding-inline:7px}
-.cs-check input {accent-color:#5b36df;flex:none}
-.cs-fields .cs-tint label {display:flex;flex:1;justify-content:space-between}
-.cs-tint button {font-size:12px;color:#5432ca}
 .cs-segments {padding:4px;gap:2px;background:#eeedf6;border-radius:11px}
 .cs-segments button {flex:1;padding:7px 10px;border-radius:8px;color:#504965;font-size:13px;font-weight:500;white-space:nowrap}
 .cs-preview-head .cs-segments button {flex:1 0 auto}
 .cs-segments button[aria-pressed=true] {color:#512ac8;background:white;box-shadow:0 1px 5px #2717561a}
 .cs-tip {padding:11px 12px;color:#4c3a84;background:#f4f1ff;border-radius:10px;font-size:13px;line-height:1.45}
-.cs-action {display:block;width:100%;padding:9px 10px;color:#512ac8;border:1px solid #dcd5fa;border-radius:9px;background:white;font-size:13px;font-weight:500}
-.cs-tip .cs-action {margin-top:8px}
 .cs-properties [role=tabpanel] input[type=radio] {accent-color:#6040da;flex:none;width:17px;height:17px}
 .cs-properties input,.cs-properties textarea {max-width:100%}
 .cs-properties .le-editor-tabs {max-width:100%;flex-wrap:wrap}
@@ -1279,7 +1238,7 @@ button.le-outline-empty {min-height:var(--ui-h-sm); color:#5435c6}
 
 /* Text edited on the slide itself */
 .le-studio-preview [data-le-edit] {cursor:text; outline:3px solid #7c5cffa6; outline-offset:6px; border-radius:6px}
-.le-studio-preview [data-le-edit=on] {outline-color:#7c5cff; background:#7c5cff14; user-select:text; -webkit-user-select:text; overflow:visible; text-overflow:clip}
+.le-studio-preview [data-le-edit=on] {min-width:.5em; min-height:1em; outline-color:#7c5cff; background:#7c5cff14; user-select:text; -webkit-user-select:text; overflow:visible; text-overflow:clip}
 
 /* === CueStage UI system: the Studio shell (DESIGN.md) ===
    Rules above set sizes screen by screen. This block is the one place that decides them:
@@ -1345,7 +1304,7 @@ button.le-outline-empty {min-height:var(--ui-h-sm); color:#5435c6}
 .le-studio-extra > details > summary > small {
   flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; font-weight:500; color:var(--ui-muted);
 }
-.le-studio-extra .le-field, .le-studio-extra .cs-fields label:not(.cs-check) {display:grid; gap:5px; font-size:13px; font-weight:500; color:#403956}
+.le-studio-extra .le-field, .le-studio-extra .cs-fields label {display:grid; gap:5px; font-size:13px; font-weight:500; color:#403956}
 .le-studio-extra .cs-fields {margin-top:0}
 .le-studio-extra .le-check {display:flex; align-items:center; gap:8px; min-height:var(--ui-h-sm); font-size:13px; color:var(--ui-ink); cursor:pointer}
 .le-studio-extra .le-check input {width:16px; height:16px; flex:none; accent-color:var(--ui-accent)}

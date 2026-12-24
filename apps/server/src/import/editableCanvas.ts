@@ -21,6 +21,8 @@ const ordered = new XMLParser({
   attributeNamePrefix: "",
   trimValues: false,
   parseTagValue: false,
+  // Numeric character references are decoded only with this option.
+  htmlEntities: true,
   ignoreDeclaration: true,
   ignorePiTags: true
 });
@@ -85,19 +87,37 @@ function color(fill: Xml | undefined, palette: Palette) {
   );
 }
 
+const paragraphTexts = (body?: Xml) =>
+  all(body, "p").map((p) =>
+    p.children.map((run) => (run.tag === "br" ? "\n" : (child(run, "t")?.value ?? ""))).join("")
+  );
+
 export function readSpeakerNotes(xml: string) {
   const shapeTree = child(child(parse(xml), "cSld"), "spTree");
   return all(shapeTree, "sp")
     .filter((sp) => !["sldImg", "sldNum"].includes(placeholder(sp)?.attr.type ?? ""))
-    .map((sp) =>
-      all(child(sp, "txBody"), "p")
-        .map((p) =>
-          p.children.map((run) => (run.tag === "br" ? "\n" : (child(run, "t")?.value ?? ""))).join("")
-        )
-        .join("\n")
-    )
+    .map((sp) => paragraphTexts(child(sp, "txBody")).join("\n"))
     .filter((text) => text.trim())
     .join("\n");
+}
+
+type SlideText = { shapes: { type?: string; paragraphs: string[] }[]; tables: string[][][] };
+
+/** Plain text for the re-layout mode, one line per paragraph. */
+function readSlideText(container?: Xml, out: SlideText = { shapes: [], tables: [] }): SlideText {
+  const lines = (body?: Xml) =>
+    paragraphTexts(body).map((text) => text.replace(/\s*\n\s*/g, " ").trim()).filter(Boolean);
+  for (const node of container?.children ?? []) {
+    if (node.tag === "grpSp") readSlideText(node, out);
+    else if (node.tag === "sp")
+      out.shapes.push({ type: placeholder(node)?.attr.type, paragraphs: lines(child(node, "txBody")) });
+    else if (node.tag === "graphicFrame") {
+      const rows = all(find(node, "tbl"), "tr");
+      if (rows.length)
+        out.tables.push(rows.map((tr) => all(tr, "tc").map((tc) => lines(child(tc, "txBody")).join("\n"))));
+    }
+  }
+  return out;
 }
 
 function readText(
@@ -233,7 +253,7 @@ function group(xf: Xml | undefined, frame: Frame): Frame {
   };
 }
 
-function chartData(xml: string, palette: Palette) {
+function chartData(xml: string, palette: Palette, spendCells: (count: number) => void) {
   const root = parse(xml);
   const plot = find(root, "plotArea");
   const charts = plot?.children.filter((n) => n.tag.endsWith("Chart")) ?? [];
@@ -254,9 +274,8 @@ function chartData(xml: string, palette: Palette) {
   const labels = values(child(series[0], "cat") ?? child(series[0], "xVal"));
   const columns = series.map((s) => values(child(s, "val") ?? child(s, "yVal")));
   const length = columns.reduce((n, c) => Math.max(n, c.length), labels.length);
-  if (length * series.length > 500000)
-    throw new Error("Слишком большая диаграмма. Разделите данные на несколько диаграмм и повторите импорт.");
   if (!length) return;
+  spendCells(length * (series.length + 1));
   const title = find(find(root, "title"), "t")?.value ?? find(find(root, "title"), "v")?.value ?? "";
   const names = series.map(
     (s, i) => values(child(s, "tx"))[0] ?? child(child(s, "tx"), "v")?.value ?? "Ряд " + (i + 1)
@@ -278,6 +297,18 @@ function chartData(xml: string, palette: Palette) {
   return { rows, chartKind: charts.length === 1 ? chartKind : undefined, chartColors };
 }
 
+// Built objects take far more memory than their XML, and one layout or chart can be used many times.
+const MAX_ELEMENTS = 40_000;
+const MAX_CELLS = 400_000;
+/** Characters in all finished slides: a long text or name in a layout is repeated on every slide that uses it. */
+const MAX_CHARS = 20_000_000;
+/** Tags in all layouts, masters and themes: their parsed trees stay in memory until the import ends. */
+const MAX_CACHED_TAGS = 500_000;
+const MAX_SLIDE_TAGS = 300_000;
+const textSize = (value: unknown): number => typeof value === "string" ? value.length
+  : value && typeof value === "object" ? Object.values(value).reduce((n: number, v) => n + textSize(v), 0) : 0;
+const tooManyObjects = "В презентации слишком много объектов. Разделите её на несколько файлов и повторите импорт.";
+
 export function createCanvasReader(
   archive: { readText(name: string): Promise<string | undefined>; listPaths(): string[] },
   saveMedia: (name: string) => Promise<Media | undefined>,
@@ -286,6 +317,19 @@ export function createCanvasReader(
   firstNumber: number
 ) {
   const cache = new Map<string, Part>();
+  let elementCount = 0;
+  let cellCount = 0;
+  let cachedTags = 0;
+  let charCount = 0;
+  const tooMuchText = "В презентации слишком много текста и данных. Разделите её на несколько файлов и повторите импорт.";
+  /** Table and chart cells and text paragraphs; a run keeps its own style, so it weighs three. */
+  const spendCells = (count: number) => {
+    cellCount += count;
+    if (cellCount > MAX_CELLS)
+      throw new Error(tooMuchText);
+  };
+  const spendText = (body: Xml) => spendCells(all(body, "p")
+    .reduce((n, p) => n + 1 + 3 * p.children.filter(c => ["r", "br", "fld"].includes(c.tag)).length, 0));
   // Only accept the helper's numeric slide/shape IDs. Never use document
   // content as a path or a command, and never invoke Office on the server.
   const inkFiles = new Map<string, { path: string; x: number; y: number; w: number; h: number }>();
@@ -300,6 +344,8 @@ export function createCanvasReader(
     if (cache.has(name)) return cache.get(name);
     const xml = source ?? (await archive.readText(name));
     if (!xml) return;
+    const tags = xml.split("<").length;
+    if (source ? tags > MAX_SLIDE_TAGS : (cachedTags += tags) > MAX_CACHED_TAGS) throw new Error(tooManyObjects);
     const part: Part = { root: parse(xml), rels: new Map(), parts: new Map() };
     const dir = path.posix.dirname(name);
     const rels = await archive.readText(path.posix.join(dir, "_rels", path.posix.basename(name) + ".rels"));
@@ -360,10 +406,26 @@ export function createCanvasReader(
     const elements: CanvasElement[] = [];
     const sourceKeys = new Map<string, string>();
     const issues: Issues = [];
+    const warned = new Set<string>();
     function warn(message: string, elementId?: string, media?: "image" | "video") {
-      if (elementId || !issues.some((issue) => issue.message === message))
-        issues.push({ message, elementId, media });
+      if (elementId || !warned.has(message)) issues.push({ message, elementId, media });
+      warned.add(message);
     }
+    // A slide can hold thousands of placeholders, so each lookup in the layout and the master is done once.
+    const layoutPlaceholders = new Map<string, Xml>();
+    for (const s of tree(layout)?.children ?? []) {
+      const p = placeholder(s);
+      if (p && !layoutPlaceholders.has(p.attr.idx ?? "0")) layoutPlaceholders.set(p.attr.idx ?? "0", s);
+    }
+    const masterPlaceholders = new Map<string, Xml | undefined>();
+    const masterPlaceholder = (type: string) => {
+      if (!masterPlaceholders.has(type)) masterPlaceholders.set(type, tree(master)?.children.find((s) => {
+        const p = placeholder(s);
+        return p && (p.attr.type === type || (type === "ctrTitle" && p.attr.type === "title") ||
+          (["obj", "subTitle"].includes(type) && p.attr.type === "body"));
+      }));
+      return masterPlaceholders.get(type);
+    };
     if (Math.abs(width / height - 16 / 9) > 0.001)
       warn("Пропорции исходного слайда отличаются от 16:9. Проверьте поля и фон.");
     if (slide.parts.has("slideLayout") && !layout)
@@ -418,24 +480,11 @@ export function createCanvasReader(
         }
         const ph = placeholder(sp);
         if (part !== slide && ph) continue;
-        const parent =
-          ph &&
-          tree(layout)?.children.find((s) => {
-            const p = placeholder(s);
-            return p && (p.attr.idx ?? "0") === (ph.attr.idx ?? "0");
-          });
+        if (++elementCount > MAX_ELEMENTS)
+          throw new Error(tooManyObjects);
+        const parent = ph && layoutPlaceholders.get(ph.attr.idx ?? "0");
         const phType = ph?.attr.type ?? placeholder(parent)?.attr.type ?? "obj";
-        const base =
-          ph &&
-          tree(master)?.children.find((s) => {
-            const p = placeholder(s);
-            return (
-              p &&
-              (p.attr.type === phType ||
-                (phType === "ctrTitle" && p.attr.type === "title") ||
-                (["obj", "subTitle"].includes(phType) && p.attr.type === "body"))
-            );
-          });
+        const base = ph && masterPlaceholder(phType);
         const xf = transform(sp) ?? transform(parent) ?? transform(base);
         const nv = child(sp.children[0], "cNvPr");
         const label = nv?.attr.name || "Объект " + (elements.length + 1);
@@ -552,6 +601,8 @@ export function createCanvasReader(
             const cells = trs.map((tr) =>
               all(tr, "tc").map((tc) => {
                 const tb = child(tc, "txBody");
+                spendCells(1);
+                if (tb) spendText(tb);
                 const txt = tb && readText(tb, merge(), palette, scale, index + firstNumber, 0);
                 if (tc.attr.rowSpan || tc.attr.gridSpan) warn(label + " — проверьте объединённые ячейки.");
                 return {
@@ -571,7 +622,7 @@ export function createCanvasReader(
           } else if (ref) {
             const target = part.rels.get(ref);
             const chart = target && (await archive.readText(target));
-            const values = chart && chartData(chart, palette);
+            const values = chart && chartData(chart, palette, spendCells);
             if (values) {
               Object.assign(el, values, { type: "table" });
               warn(
@@ -618,6 +669,7 @@ export function createCanvasReader(
         }
         const body = child(sp, "txBody");
         if (body) {
+          spendText(body);
           const styles = child(master?.root, "txStyles");
           const masterStyle = child(
             styles,
@@ -684,8 +736,10 @@ export function createCanvasReader(
         continue;
       await walk(part, tree(part), frame);
     }
+    if ((charCount += textSize([elements, issues])) > MAX_CHARS) throw new Error(tooMuchText);
     if (!elements.length && !data.backgroundImageUrl)
       warn("На слайде не найдены объекты. Проверьте оригинал.");
+    const text = readSlideText(tree(slide));
     const prefix = "cuestage/v1/" + (index + 1) + "/";
     const reference = await saveMedia(prefix + "reference.png");
     if (reference) {
@@ -713,8 +767,8 @@ export function createCanvasReader(
             missing.map((e) => e.name).join(", ") +
             ". После правки слайда проверьте эти объекты."
         );
-      return { data: attachReference(data, "PowerPoint", reference.url, background?.url), issues };
+      return { data: attachReference(data, "PowerPoint", reference.url, background?.url), issues, text };
     }
-    return { data, issues };
+    return { data, issues, text };
   };
 }

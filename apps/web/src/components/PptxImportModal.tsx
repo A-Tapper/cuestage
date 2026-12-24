@@ -1033,7 +1033,7 @@ export function PptxImportModal({
               </div>
             )}
             {aiWarning && <p className={notice}>{aiWarning}</p>}
-            {aiAppliedInfo && (
+            {aiAppliedInfo && !aiWarning && (
               <p className="text-xs text-slate-300">
                 {aiAppliedInfo.sourceCount && aiAppliedInfo.sourceCount !== aiAppliedInfo.count
                   ? `ИИ переверстал презентацию. Было слайдов: ${aiAppliedInfo.sourceCount}, стало: ${aiAppliedInfo.count}.`
