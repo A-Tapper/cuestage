@@ -208,9 +208,15 @@ def report(rows):
     for name, width, data, error in rows:
         if error:
             print(f"{name:<22} {width:>5} NOT LOADED: {error}")
+            if os.getenv('GITHUB_ACTIONS'):
+                print(f'::error::{name}@{width} not loaded: {error}')
             failures.append(f"{name}@{width} not loaded")
             continue
         counts = [len(data["out"][rule]) for rule in RULES]
+        if os.getenv('GITHUB_ACTIONS'):
+            for rule, count in zip(RULES, counts):
+                if count > BUDGET[rule]:
+                    print(f"::error::{name}@{width} {rule}: {data['out'][rule][:3]}")
         print(line.format(name, width, data["controls"], len(data["heights"]), len(data["radii"]), *counts))
         failures += [f"{name}@{width} {rule}={count}" for rule, count in zip(RULES, counts) if count > BUDGET[rule]]
     if os.getenv("CUESTAGE_UI_VERBOSE") == "1":

@@ -1985,8 +1985,10 @@ export function DeckStudioView() {
                     setShowSectionImportModal(true);
                   }}
                   className="le-side-btn"
+                  aria-label="Импорт презентации в раздел"
+                  title="Импорт презентации в раздел"
                 >
-                  <FolderInput className="w-3.5 h-3.5" /> Импорт презентации в раздел
+                  <FolderInput className="w-3.5 h-3.5" /> Импорт в раздел
                 </button>
               </>
             )}
