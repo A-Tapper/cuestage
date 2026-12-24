@@ -116,7 +116,8 @@ export function StageView() {
   }
   const time = Math.abs(remaining);
   const message = !ready ? "Связь прервалась. Восстанавливаем показ…" : alert || notice?.message;
-  return <div ref={container} className="show-page" data-idle={hidden || (idle && !message)}>
+  return <div ref={container} className="show-page" data-idle={hidden || (idle && !message)}
+    onPointerMove={clean && hidden ? e => { if (e.clientY >= window.innerHeight - 12) setPanel(true); } : undefined}>
     <div className="show-window">
       <ShowScreen deck={deck} snapshot={snapshot} safe={safe}/>
     </div>
@@ -133,8 +134,8 @@ export function StageView() {
       {clean && <button onClick={()=>setPanel(false)}>Скрыть панель <kbd>H</kbd></button>}
       <button aria-pressed={safe} title="Зона Zoom (Z)" onClick={()=>setSafe(v=>!v)}><Scan/>Зона Zoom <kbd>Z</kbd></button>
       <button aria-pressed={timer} title="Таймер (T)" onClick={()=>setTimer(v=>!v)}><Clock/>Таймер <kbd>T</kbd></button>
-      <StageSound key={deckId} connected={ready} live={!!snapshot.broadcastLive}/>
-      {deck.curtain.musicUrl && <CurtainMusic key={`music:${deckId}`} url={deck.curtain.musicUrl}
+      <StageSound key={deckId} popup={clean ? deckId : undefined} connected={ready} live={!!snapshot.broadcastLive}/>
+      {deck.curtain.musicUrl && <CurtainMusic key={`music:${deckId}`} popup={clean ? deckId : undefined} url={deck.curtain.musicUrl}
         volume={deck.curtain.musicVolume ?? 35} active={ready && intro && !snapshot.blackout}/>}
       {(permitted || canUnlock) && <button disabled={!ready} aria-pressed={keys && permitted}
         title="Листать стрелками или пробелом" onClick={() => {

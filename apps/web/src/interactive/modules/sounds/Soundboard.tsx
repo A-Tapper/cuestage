@@ -4,8 +4,9 @@ import { SOUND_IDS, type SoundId, type SoundCommand } from "@annual/shared";
 import { getSocket } from "../../../app/socketClient";
 import { clips, SoundPlayer } from "./player";
 import "./soundboard.css";
+import { PopupAudio } from "./PopupAudio";
 
-export function Soundboard({ active, connected, live, stagePath }: {active:boolean; connected:boolean; live:boolean; stagePath:string}) {
+export function Soundboard({ active, connected, live, deckId }: {active:boolean; connected:boolean; live:boolean; deckId:string}) {
   const local = useRef<SoundPlayer | null>(null);
   const [preview,setPreview] = useState<SoundId | null>(null);
   const [playing,setPlaying] = useState<SoundId | null>(null);
@@ -80,6 +81,7 @@ export function Soundboard({ active, connected, live, stagePath }: {active:boole
           if (playing) send({action:"stop"});
         }}><Square size={14} fill="currentColor"/>Стоп</button>
       </div>
+      <PopupAudio deckId={deckId} connected={connected}/>
       <label><Volume2 size={18}/><input aria-label="Громкость звуков" type="range"
         min={0} max={100} value={Math.round(volume*100)} onChange={event=>{
           const level = Number(event.target.value)/100;
@@ -91,8 +93,7 @@ export function Soundboard({ active, connected, live, stagePath }: {active:boole
       <div className="dc-sound-status" role="status" data-on={outputs>0}>
         {preview ? <><Headphones/>У вас · {clips[preview].label}</> :
          error ? "Не удалось включить звук. Попробуйте ещё раз." :
-         !outputs ? <span>Звуки играют на экране показа. Откройте его, подвигайте мышью и нажмите «Включить звуки».{" "}
-           <a href={stagePath} target="_blank" rel="noreferrer">Открыть экран</a></span> :
+         !outputs ? <span>Нажмите «Открыть экран» вверху пульта и включите звуки здесь или на панели окна показа (H).</span> :
          <><Radio/>{playing ? "В зале · "+clips[playing].label : outputs===1 ? "Экран готов" : "Экранов со звуком · "+outputs}</>}
       </div>
     </div>

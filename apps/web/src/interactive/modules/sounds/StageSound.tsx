@@ -3,10 +3,12 @@ import { Volume2, VolumeX } from "lucide-react";
 import type { SoundCommand } from "@annual/shared";
 import { getSocket } from "../../../app/socketClient";
 import { SoundPlayer } from "./player";
+import { usePopupAudio } from "./PopupAudio";
 
-export function StageSound({ connected, live }: { connected:boolean; live:boolean }) {
+export function StageSound({ connected, live, popup }: { connected:boolean; live:boolean; popup?:string }) {
   const player = useRef<SoundPlayer | null>(null);
-  const [status,setStatus] = useState<"off"|"loading"|"ready"|"failed">("off");
+  const [status,setStatus] = useState<"off"|"loading"|"ready"|"failed"|"blocked">("off");
+  usePopupAudio(popup, "sound", status, () => { if (connected) void toggle(); });
   const enabled = status === "ready";
   useEffect(() => () => {
     player.current?.close();
@@ -38,6 +40,7 @@ export function StageSound({ connected, live }: { connected:boolean; live:boolea
     }
     setStatus("loading");
     let output: SoundPlayer | null = null;
+    let timeout: number | undefined;
     try {
       output = new SoundPlayer(() => {
         if (output && player.current === output && !output.ready) {
@@ -45,15 +48,25 @@ export function StageSound({ connected, live }: { connected:boolean; live:boolea
         }
       });
       player.current = output;
+      // Some browsers leave resume() pending instead of rejecting without a local gesture.
+      if (popup) timeout = window.setTimeout(() => {
+        if (output && player.current === output && output.suspended) {
+          player.current = null;
+          output.close();
+          setStatus("blocked");
+        }
+      }, 1500);
       await output.prepare();
       if (player.current !== output) return;
       if (!output.ready) throw new Error("Audio unavailable");
       setStatus("ready");
-    } catch {
+    } catch (error) {
       if (player.current !== output) return;
       output?.close();
       player.current = null;
-      setStatus("failed");
+      setStatus(error instanceof DOMException && error.name === "NotAllowedError" ? "blocked" : "failed");
+    } finally {
+      window.clearTimeout(timeout);
     }
   }
   return <button disabled={!connected} aria-pressed={enabled} onClick={toggle}

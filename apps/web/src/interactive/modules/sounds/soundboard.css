@@ -1,6 +1,11 @@
 .dc-aside .dc-sounds {padding-top:0}
 .dc-sound-mixer {position:sticky; top:0; z-index:2; background:white; padding:0 0 10px}
 .dc-sound-mixer .dc-btn {color:var(--ui-danger)}
+.dc-popup-audio {font-size:13px; margin-top:8px}
+.dc-popup-audio>div {display:flex; flex-wrap:wrap; gap:5px; margin-top:6px}
+.dc-popup-audio .dc-btn {flex:1; font-size:13px; color:#392680; background:#f1edff; white-space:normal; padding:6px; height:auto}
+.dc-popup-audio .dc-btn[aria-pressed=true] {background:#dcf7ed; color:#125944}
+.dc-popup-audio p {margin-top:5px; line-height:1.35; color:#735018}
 .dc-sound-mixer label,.dc-sound-status {display:flex; align-items:center; gap:9px; font-size:13px; font-weight:500}
 .dc-sound-mixer label {padding:10px 0 6px}
 .dc-sound-mixer label span {min-width:36px; text-align:right}
