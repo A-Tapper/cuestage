@@ -570,6 +570,8 @@ export function attachSocketGateway(
         socket.join([`live:${deckId}:paged`, `live:${deckId}:qa:-1`]);
         socket.emit("session:snapshot", phoneSnapshot(visible, socket.data.qaPage));
       } else socket.emit("session:snapshot", visible);
+      const lit = store.litRound(socket.data.audienceId!);
+      if (lit !== undefined) socket.emit("winter:lit", { round: lit });
       if (entered.phoneFollowEnabled) {
         socket.emit("stage:mirrorSlide", {
           slideIndex: entered.currentSlideIndex,
@@ -662,13 +664,44 @@ export function attachSocketGateway(
         reject(socket, "POLL_ERROR", res.message);
         return;
       }
-      if (phase==="open") interactive.lockOthers({kind:"poll",id:pollId});
+      if (phase==="open") {
+        store.dismissWinter();
+        interactive.lockOthers({kind:"poll",id:pollId});
+      }
       if (phase==="idle") clearRound();
       interactive.setActivePoll(pollId);
       broadcastSnapshotNow(deckId);
     });
 
     const participant=socket.data.audienceId || "";
+    socket.on("winter:set", payload => {
+      if (role !== "director" || !room.isLive || !payload || typeof payload !== "object") return;
+      const { scene, snow, reset } = payload;
+      if ((scene !== undefined && !["off", "gift", "thanks", "tree", "celebrate"].includes(scene)) ||
+          (snow !== undefined && typeof snow !== "boolean") || (reset !== undefined && typeof reset !== "boolean") ||
+          (scene === undefined && snow === undefined && !reset)) return;
+      if (scene && scene !== "off") {
+        interactive.quiz.expireDue();
+        if (Object.values(interactive.poll.getStates()).some(p => p.phase === "open") ||
+            Object.values(interactive.quiz.getStates()).some(q => q.phase === "open")) {
+          reject(socket, "WINTER_BUSY", "Сначала завершите открытый опрос или викторину");
+          return;
+        }
+        leaveQuestions(false);
+      }
+      store.setWinter({ scene, snow, reset });
+      broadcastSnapshotNow(deckId);
+    });
+    socket.on("winter:light", payload => {
+      if (role !== "audience" || !participant || !room.isLive || !Number.isSafeInteger(payload?.round)) return;
+      const { round } = payload;
+      if (store.lightWinter(participant, round)) {
+        io.to(participantRoom(participant)).emit("winter:lit", { round });
+        scheduleBroadcastSnapshot(deckId);
+      } else if (store.litRound(participant) === round) {
+        socket.emit("winter:lit", { round });
+      }
+    });
     const viewerName=socket.data.audienceName || "";
     const replyToActivity=(result:{ok:true}|{ok:false;message:string},code:string,ack?:ActivityAck,choices=false)=>{
       if (choices && participant) {
@@ -741,6 +774,7 @@ export function attachSocketGateway(
     socket.on("qa:screen", ({ open }) => {
       if (role !== "director" || typeof open !== "boolean") return;
       if (!open) { leaveQuestions(); return; }
+      store.dismissWinter();
       store.setCurtainOpen(true);
       interactive.qa.screenOpen = true;
       broadcastSnapshotNow(deckId);
@@ -808,7 +842,10 @@ export function attachSocketGateway(
         reject(socket, "QUIZ_ERROR", res.message);
         return;
       }
-      if (phase==="open") interactive.lockOthers({kind:"quiz",id:quizId});
+      if (phase==="open") {
+        store.dismissWinter();
+        interactive.lockOthers({kind:"quiz",id:quizId});
+      }
       if (phase==="idle") clearRound();
       interactive.setActiveQuiz(quizId);
       broadcastSnapshotNow(deckId);

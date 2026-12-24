@@ -7,7 +7,7 @@ import { checkPresentation, getSlideMaxStep } from "@annual/shared";
 import {
   AArrowUp, AudioLines, BarChart3, ChevronLeft, ChevronRight, Copy, ExternalLink, Image, MessageCircle,
   Monitor, MonitorOff, MousePointer2, Pause, Pencil, Play, QrCode,
-  Radio, RefreshCw, RotateCcw, Settings2, Square, StickyNote, Users, X
+  Radio, RefreshCw, RotateCcw, Settings2, Square, StickyNote, Users, X, TreePine
 } from "lucide-react";
 import { getSocket } from "../app/socketClient";
 import { Diagnostics } from "../diagnostics/Diagnostics";
@@ -15,6 +15,7 @@ import { DirectorDialog } from "../interactive/DirectorDialog";
 import { DirectorSettings } from "../interactive/DirectorSettings";
 import { Filmstrip, slideTitle } from "../interactive/Filmstrip";
 import { ShowScreen } from "../interactive/ShowScreen";
+import { WinterPanel } from "../winter/Winter";
 import { audienceLink, needsLocalViewer } from "../interactive/audienceLink";
 import { readPin, savePin, useRoom } from "../interactive/useRoom";
 import { QaDirectorControls } from "../interactive/modules/qa/QaDirectorControls";
@@ -54,7 +55,7 @@ export function DirectorView() {
   const [pin,setPin] = useState(()=>teamMode?"":readPin());
   const credentials = Boolean(login || directorKey || pin);
   const {deck,snapshot,ready,retry,phase,error,notice,recovery} = useRoom({role:"director",deckId,login,directorKey,pin},credentials);
-  const [tab,setTab] = useState<"notes"|"qa"|"sounds"|"settings">("notes");
+  const [tab,setTab] = useState<"notes"|"qa"|"sounds"|"settings"|"winter">("notes");
   const [large,setLarge] = useState(false);
   const [safe,setSafe] = useState(false);
   const [laserMode,setLaserMode] = useState(false);
@@ -75,7 +76,8 @@ export function DirectorView() {
   const current = deck?.slides[index];
   const max = getSlideMaxStep(current);
   const step = snapshot?.currentStepIndex ?? 0;
-  const questionsOpen = !!snapshot?.interactive.qaScreenOpen && snapshot.curtainOpen;
+  const winterOpen = !!snapshot?.winter && snapshot.winter.scene !== "off";
+  const questionsOpen = winterOpen || (!!snapshot?.interactive.qaScreenOpen && snapshot.curtainOpen);
   const first = !questionsOpen && index===0 && step===0;
   const last = !questionsOpen && index+1===(deck?.slides.length ?? 0) && step>=max;
   const live = snapshot?.broadcastLive === true;
@@ -265,7 +267,7 @@ export function DirectorView() {
             {intro ? <button className="dc-btn" aria-label="Настроить заставку" title="Настроить заставку" onClick={()=>setTab("settings")}><Settings2/>Настроить</button>
               : interactive.featuredQaId && <button className="dc-btn" title="Убрать вопрос"
                 onClick={()=>getSocket()?.emit("qa:feature",{questionId:null})}><X/>Убрать вопрос</button>}
-            {slideHasVideo && <div className="dc-stage-tools" role="toolbar" aria-label="Видео на слайде">
+            {slideHasVideo && !winterOpen && <div className="dc-stage-tools" role="toolbar" aria-label="Видео на слайде">
               <span aria-hidden="true">Видео</span>
               {([["play","Пуск видео",Play],["pause","Пауза видео",Pause],["restart","Видео с начала",RotateCcw]] as const).map(([action,label,Icon])=>
                 <button key={action} className="dc-btn dc-icon" aria-label={label} title={label}
@@ -345,8 +347,10 @@ export function DirectorView() {
           <button aria-pressed={tab==="notes"} onClick={()=>setTab("notes")}><StickyNote/>Заметки</button>
           <button aria-pressed={tab==="qa"} onClick={()=>setTab("qa")}><MessageCircle/>Вопросы{waiting>0 && <b>{waiting}</b>}</button>
           <button aria-pressed={tab==="sounds"} onClick={()=>setTab("sounds")}><AudioLines/>Звуки</button>
+          <button aria-label="Новый год" title="Новый год" aria-pressed={tab==="winter"} onClick={()=>setTab("winter")}><TreePine/></button>
           <button aria-label="Настройки" title="Настройки" aria-pressed={tab==="settings"} onClick={()=>setTab("settings")}><Settings2/></button>
         </nav>
+        {tab==="winter" && <WinterPanel snapshot={snapshot}/>}
         <section key={current.id} className="dc-pane dc-notes" hidden={tab!=="notes"}>
           <div className="dc-row">
             <span>{product?.name}</span>

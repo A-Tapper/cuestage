@@ -1,0 +1,94 @@
+// Run after building shared and server: node apps/server/test/winter.mjs
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { io } from 'socket.io-client';
+import { startPresentationServer } from '../dist/index.js';
+
+const dir = mkdtempSync(join(tmpdir(), 'winter-test-'));
+const start = () => startPresentationServer({ port:0, host:'127.0.0.1', directorPin:'9981', teamMode:false,
+  dbPath:join(dir, 'test.sqlite'), uploadsDir:join(dir, 'uploads') });
+let server = await start();
+const base = () => `http://127.0.0.1:${server.app.server.address().port}`;
+const sockets = [];
+async function post(route, data = {}) {
+  const res = await fetch(base() + '/api/studio/decks' + route, {method:'POST',
+    headers:{'content-type':'application/json','x-user-login':'alice'}, body:JSON.stringify(data)});
+  const body = await res.json();
+  assert.ok(res.ok, JSON.stringify(body));
+  return body;
+}
+function until(socket, check, event='session:snapshot') {
+  return new Promise((resolve,reject) => {
+    const timer=setTimeout(()=>reject(new Error(`Missing ${event}: ${check}`)),4000);
+    function listen(data) {
+      if (!check(data)) return;
+      clearTimeout(timer);
+      socket.off(event,listen);
+      resolve(data);
+    }
+    socket.on(event,listen);
+  });
+}
+try {
+  const deckId = (await post('', {title:'Winter', isPublic:true})).deck.id;
+  const broadcast = action => post(`/${deckId}/broadcast/${action}`);
+  await broadcast('start');
+  function open(role='audience',audienceId='one') {
+    const socket=io(base(), {transports:['websocket'],reconnection:false,
+      auth:{role,audienceId,deckId,qaPaging:true,pin:role==='director'?'9981':undefined,name:'Tester'}});
+    sockets.push(socket);
+    return socket;
+  }
+  let director=open('director');
+  const a=open(), twin=open(), b=open('audience','two');
+  await Promise.all(sockets.map(socket=>until(socket,s=>s.winter.scene==='off' && !s.winter.snow)));
+  function update(event, params, check) {
+    const next=until(director,check);
+    director.emit(event,params);
+    return next;
+  }
+  const tree = await update('winter:set',{scene:'tree',snow:true},s=>s.winter.scene==='tree');
+  const {round}=tree.winter;
+  assert.ok(tree.curtainOpen);
+  const confirmed=Promise.all([a,twin].map(s=>until(s,m=>m.round===round,'winter:lit')));
+  a.emit('winter:light',{round});
+  await confirmed;
+  const phone=await until(b,s=>s.winter.count===1);
+  assert.equal(phone.winter.round,round);
+  twin.emit('winter:light',{round});
+  await until(twin,m=>m.round===round,'winter:lit');
+  const closed=await update('step:next',undefined,s=>s.winter.scene==='off');
+  assert.equal(closed.currentSlideIndex,tree.currentSlideIndex);
+  assert.equal(closed.winter.count,1);
+  await update('qa:screen',{open:true},s=>s.interactive.qaScreenOpen);
+  await update('winter:set',{scene:'tree'},s=>s.winter.scene==='tree' && !s.interactive.qaScreenOpen);
+  await update('stage:setBlackout',{enabled:true},s=>s.blackout);
+  b.emit('winter:light',{round});
+  b.emit('winter:set',{reset:true});
+  b.emit('qa:page',{page:0});
+  await until(b,s=>s.blackout && s.winter.round===round && s.winter.count===1 && s.interactive.qaPage===0);
+  await update('stage:setBlackout',{enabled:false},s=>!s.blackout);
+  b.emit('winter:light',{round});
+  await until(director,s=>s.winter.count===2);
+  for(const socket of sockets) socket.disconnect();
+  await server.close();
+  server=await start();
+  director=open('director');
+  const again=open();
+  await Promise.all([until(director,s=>s.winter.count===2 && s.winter.scene==='tree'),until(again,m=>m.round===round,'winter:lit')]);
+  const reset=await update('winter:set',{reset:true},s=>s.winter.round!==round);
+  assert.equal(reset.winter.count,0);
+  again.emit('winter:light',{round});
+  const finished=await update('curtain:setOpen',{open:false},s=>!s.curtainOpen && s.winter.scene==='off');
+  assert.equal(finished.winter.count,0);
+  const stopping=until(director,s=>!s.broadcastLive && !s.winter.snow && !s.winter.count);
+  await broadcast('stop');
+  await stopping;
+  console.log('PASS winter: paged phones, shared identity, navigation, QA, blackout, live recovery, reset, curtain and stop');
+} finally {
+  for(const socket of sockets) socket.disconnect();
+  await server.close();
+  rmSync(dir,{recursive:true,force:true});
+}

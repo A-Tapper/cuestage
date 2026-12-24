@@ -18,7 +18,15 @@ export interface VideoPlaybackCommand {
   restart?: boolean;
 }
 
+export interface WinterState {
+  snow: boolean;
+  scene: "off" | "gift" | "thanks" | "tree" | "celebrate";
+  count: number;
+  round: number;
+}
+
 export interface PresentationSnapshot {
+  winter?: WinterState;
   broadcastLive?: boolean;
   broadcastStartedAt?: number | null;
   activeDeckId: string;

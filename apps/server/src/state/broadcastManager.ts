@@ -139,6 +139,7 @@ export class BroadcastManager {
     const room = this.getOrCreateRoom(deckId);
     if (!room) return null;
     room.interactive.lockOthers();
+    room.store.resetWinter();
     if (room.interactive.qa.screenOpen) room.interactive.qa.setFeatured(null);
     room.interactive.qa.screenOpen = false;
     endReport(room);

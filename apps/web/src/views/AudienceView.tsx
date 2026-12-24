@@ -1,5 +1,6 @@
 import { artworkUrl } from "../handoff/artwork";
 import { getSocket } from "../app/socketClient";
+import { WinterPhone } from "../winter/Winter";
 import { useEffect, useState, type CSSProperties } from "react";
 import { backgroundHex, inkOn, uploadedMedia } from "../design-system/stageAppearance";
 import { Navigate, useParams } from "react-router-dom";
@@ -39,6 +40,10 @@ export function AudienceView() {
   }, [ready, joining, deckId]);
 
   const interactive = snapshot?.interactive;
+  const winter = snapshot?.curtainOpen && !snapshot.blackout && snapshot.winter?.scene !== "off" ? snapshot.winter : undefined;
+  useEffect(()=>{
+    if (winter?.scene) { setTab("interactive"); window.scrollTo(0,0); }
+  }, [winter?.scene]);
   useEffect(() => {
     if (ready) getSocket()?.emit("qa:page", { page: tab === "qa" ? 0 : -1 });
   }, [ready, tab, deckId]);
@@ -127,7 +132,7 @@ export function AudienceView() {
       </header>
       <nav aria-label="Участие в эфире">
         <button aria-pressed={tab === "interactive"} onClick={() => selectTab("interactive")}>
-          <BarChart3 size={18} />{hasOpen ? "Голосование" : results ? "Итоги" : "Участие"}{hasOpen && <i aria-label="Идёт голосование" />}
+          <BarChart3 size={18} />{winter ? "Новый год" : hasOpen ? "Голосование" : results ? "Итоги" : "Участие"}{hasOpen && <i aria-label="Идёт голосование" />}
         </button>
         <button aria-pressed={tab === "qa"} onClick={() => selectTab("qa")}>
           <MessageCircle size={18} />Вопросы {live.qaTotal ?? live.qa.length}
@@ -138,13 +143,13 @@ export function AudienceView() {
           </button>
         )}
       </nav>
-      {tab === "qa" && (hasOpen || results) && <button className="aud-now" onClick={() => selectTab("interactive")}>
+      {!winter && tab === "qa" && (hasOpen || results) && <button className="aud-now" onClick={() => selectTab("interactive")}>
         {hasOpen ? "К голосованию" : "Посмотреть итоги"} <ArrowRight size={17}/>
       </button>}
       {lastNotice && <div className="aud-error" role="alert">{lastNotice.message}</div>}
       {/* Keep selections and unfinished questions when switching tabs. */}
       <div hidden={tab !== "interactive"}>
-        {widget ?? <section className="aud-card aud-standby">
+        {winter ? <WinterPhone winter={winter}/> : widget ?? <section className="aud-card aud-standby">
           <img src={artworkUrl("illus/skill")} alt="" />
           <h2>Вы в зале</h2>
           <p className="aud-wait" role="status">Ждём следующий вопрос</p>
@@ -164,7 +169,7 @@ export function AudienceView() {
                 deck={deck}
                 snapshot={snapshot}
                 overrideSlide={mirrorSlide.slide}
-                videoMode={tab === "slide" && snapshot.curtainOpen && !snapshot.blackout ? "monitor" : "still"}
+                videoMode={!winter && tab === "slide" && snapshot.curtainOpen && !snapshot.blackout ? "monitor" : "still"}
                 overrideStepIndex={mirrorSlide.stepIndex}
                 enableCurtain={false}
               >

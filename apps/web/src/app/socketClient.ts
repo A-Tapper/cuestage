@@ -54,11 +54,14 @@ export function connectPresentationSocket(opts: ConnectSocketOptions): () => voi
   activeSocket = socket;
   usePresentationStore.setState({
     choices: null, snapshot: null, reactions: [], participantId: "", stageCanControl: false, stageCanUnlock:false,
-    laser: null, mirrorSlide: null,
+    laser: null, mirrorSlide: null, winterLit: null,
     deck: store.deck?.id === opts.deckId ? store.deck : null, lastNotice: null, connectionError: null
   });
   socket.on("session:access", access => {
     if (activeSocket === socket) usePresentationStore.setState(access);
+  });
+  socket.on("winter:lit", ({round}) => {
+    if (activeSocket === socket) usePresentationStore.setState({winterLit:round});
   });
   socket.on("audience:choices", choices => {
     if (activeSocket === socket) usePresentationStore.setState({ choices });

@@ -1,0 +1,32 @@
+.wa-art {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  pointer-events: none;
+  font-family: Arial, sans-serif;
+  text-align: left;
+  text-anchor: start;
+  user-select: none;
+}
+.wa-full { background: #21165e; }
+@media (prefers-reduced-motion: no-preference) {
+  .wa-drift { animation: wa-drift 8s linear infinite; }
+  .wa-shine { animation: wa-shine 2.4s ease-in-out infinite alternate; }
+  .wa-hover { animation: wa-hover 3.8s ease-in-out infinite alternate; }
+  .wa-burst { animation: wa-burst 3.6s ease-out infinite; }
+}
+@keyframes wa-drift {
+  0% { opacity: 0; transform: translate(-5px, -38px); }
+  28%, 69% { opacity: .84; }
+  100% { opacity: 0; transform: translate(6px, 38px); }
+}
+@keyframes wa-shine { from { opacity: .55; } to { opacity: 1; } }
+@keyframes wa-hover { to { transform: translateY(-13px); } }
+@keyframes wa-burst {
+  0%, 15% { opacity: 0; transform: scale(.08); }
+  30% { opacity: 1; }
+  72%, 100% { opacity: 0; transform: scale(1.05); }
+}

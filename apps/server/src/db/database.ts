@@ -36,6 +36,13 @@ export function createDatabase(dbFilePath: string): AppDatabase {
       updated_at INTEGER NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS winter_lights (
+      deck_id TEXT NOT NULL REFERENCES decks(id) ON DELETE CASCADE,
+      round INTEGER NOT NULL,
+      audience_id TEXT NOT NULL,
+      PRIMARY KEY (deck_id, round, audience_id)
+    );
+
     CREATE TABLE IF NOT EXISTS poll_votes (
       poll_id TEXT NOT NULL,
       audience_id TEXT NOT NULL,

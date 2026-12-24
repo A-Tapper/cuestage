@@ -1,0 +1,21 @@
+.winter-panel:not([hidden]) {display:grid;align-content:start;gap:12px}
+.winter-panel p,.winter-cue small {font-size:13px;line-height:1.4;color:var(--muted)}
+.winter-cue {display:flex;align-items:center;text-align:left;gap:12px;padding:12px;border-radius:16px;border:1px solid var(--line);background:white}
+.winter-cue svg {flex:none;color:#6032d6;width:26px;height:26px}
+.winter-cue b,.winter-cue small {display:block}
+.winter-cue b {font-weight:650;font-size:16px;margin-bottom:3px}
+.winter-cue:disabled {opacity:.55}
+.winter-cue:hover:not(:disabled) {border-color:#6a40da}
+.winter-cue[aria-pressed=true] {background:#361b88;color:white}
+.winter-cue[aria-pressed=true] small {color:#eee7ff}
+.winter-cue[aria-pressed=true] svg {color:#ffdc48}
+.winter-phone {text-align:center;isolation:isolate;position:relative;overflow:hidden;padding:32px 22px 38px;border-radius:28px;color:white;background:radial-gradient(ellipse at 50% 20%,#7540e5,transparent 65%),linear-gradient(145deg,#43229f,#21165e);box-shadow:0 12px 30px #27156824}
+.winter-phone:before,.winter-phone:after {position:absolute;content:'✦';color:#ffdd48;left:12%;top:24%;font-size:28px;text-shadow:32px -60px 0 white, -12px 95px 0 #af8aff;z-index:-1}
+.winter-phone:after {left:auto;right:13%;top:13%;transform:rotate(150deg) scale(.8)}
+.winter-phone strong {font-size:12px;letter-spacing:.18em;color:#ffdf57}
+.winter-phone h2 {font-size:clamp(25px,7vw,34px);line-height:1.08;letter-spacing:-.04em;margin:10px auto 0;color:white;text-wrap:balance;font-weight:700}
+.winter-phone p {color:#f5f2ff;font-size:19px;line-height:1.35;margin-top:18px;text-wrap:pretty}
+.winter-phone button {display:block;width:100%;margin-top:24px;border-radius:18px;padding:16px 8px;background:#ffdd48;color:#241653;font-weight:700;font-size:18px;box-shadow:0 4px 0 #dc9320}
+.winter-seal {margin:0 auto 20px;display:grid;place-items:center;background:#ffde47;color:#381884;border-radius:50%;width:112px;height:112px;transform:rotate(-9deg);box-shadow:0 0 0 8px #ffffff18}
+.winter-phone[data-bright=true] .winter-seal {box-shadow:0 0 56px #ffcf38a8}
+@media(prefers-reduced-motion:no-preference){.winter-seal{animation:winter-pop .55s ease-out} @keyframes winter-pop{0%{transform:scale(.5) rotate(-35deg)}65%{transform:scale(1.1) rotate(5deg)}}}

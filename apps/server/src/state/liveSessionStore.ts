@@ -7,12 +7,14 @@ import {
   type PresentationConfig,
   type PresentationSnapshot,
   type Slide,
-  type VideoPlaybackCommand
+  type VideoPlaybackCommand,
+  type WinterState
 } from "@annual/shared";
 import type { AppDatabase } from "../db/database.js";
 import type { InteractiveEngine } from "../interactive/engine.js";
 
 interface PersistedSessionNav {
+  winter?: Omit<WinterState, "count">;
   slideId?: string;
   blackout?: boolean;
   currentSlideIndex: number;
@@ -37,6 +39,8 @@ export class LiveSessionStore {
   private phoneFollowEnabled = false;
   private videoPlayback: VideoPlaybackCommand | null = null;
   private videoNonce = 0;
+  private winter: Omit<WinterState, "count"> = { scene: "off", snow: false, round: Date.now() };
+  private readonly lights = new Set<string>();
 
   private speakerSockets = new Map<string, { speakerId: string; name: string; connectedAt: number }>();
   private audienceSockets = new Map<string, string>();
@@ -64,6 +68,12 @@ export class LiveSessionStore {
     this.floorMode = saved.floorMode ?? "auto";
     this.qrOverlayOpen = Boolean(saved.qrOverlayOpen);
     this.phoneFollowEnabled = Boolean(saved.phoneFollowEnabled);
+    if (recoveringLive && saved.winter) {
+      this.winter = saved.winter;
+      const rows = this.db.db.prepare("SELECT audience_id FROM winter_lights WHERE deck_id=? AND round=?")
+        .all(deckId, this.winter.round);
+      for (const row of rows) this.lights.add(String(row.audience_id));
+    }
     this.manualSpeakerId =
       saved.manualSpeakerId && cfg.speakers.some((s) => s.id === saved.manualSpeakerId)
         ? saved.manualSpeakerId
@@ -90,6 +100,7 @@ export class LiveSessionStore {
 
   private persistNav(): void {
     this.db.setKv(this.kvKey, {
+      winter: this.winter,
       slideId: this.getCurrentSlide()?.id,
       blackout: this.blackout,
       currentSlideIndex: this.currentSlideIndex,
@@ -127,6 +138,7 @@ export class LiveSessionStore {
   }
 
   resetForDeckSwitch(): void {
+    this.resetWinter();
     this.currentSlideIndex = 0;
     this.currentStepIndex = 0;
     this.curtainOpen = false;
@@ -164,8 +176,9 @@ export class LiveSessionStore {
   }
 
   gotoSlide(index: number): boolean {
+    const dismissed = this.dismissWinter();
     const nextIdx = this.clampSlideIndex(index);
-    if (nextIdx === this.currentSlideIndex && this.currentStepIndex === 0) return false;
+    if (nextIdx === this.currentSlideIndex && this.currentStepIndex === 0) return dismissed;
     this.currentSlideIndex = nextIdx;
     this.currentStepIndex = 0;
     this.videoPlayback = null;
@@ -179,6 +192,7 @@ export class LiveSessionStore {
   }
 
   nextStep(): boolean {
+    if (this.dismissWinter()) return true;
     const maxStep = getSlideMaxStep(this.getCurrentSlide());
     if (this.currentStepIndex < maxStep) {
       this.currentStepIndex += 1;
@@ -194,6 +208,7 @@ export class LiveSessionStore {
   }
 
   prevStep(): boolean {
+    if (this.dismissWinter()) return true;
     if (this.currentStepIndex > 0) {
       this.currentStepIndex -= 1;
       this.persistNav();
@@ -211,6 +226,7 @@ export class LiveSessionStore {
   }
 
   setCurtainOpen(open: boolean): void {
+    if (!open) this.winter.scene = "off";
     this.curtainOpen = open;
     this.persistNav();
   }
@@ -244,6 +260,42 @@ export class LiveSessionStore {
       restart: action === "restart",
       nonce: this.videoNonce
     };
+  }
+
+  resetWinter(): void {
+    this.setWinter({ scene: "off", snow: false, reset: true });
+  }
+
+  dismissWinter(): boolean {
+    if (this.winter.scene === "off") return false;
+    this.winter.scene = "off";
+    this.persistNav();
+    return true;
+  }
+
+  setWinter({ scene, snow, reset }: { scene?: WinterState["scene"]; snow?: boolean; reset?: boolean }): void {
+    if (reset) {
+      this.db.db.prepare("DELETE FROM winter_lights WHERE deck_id=?").run(this.deckId);
+      this.lights.clear();
+      this.winter.round = Math.max(Date.now(), this.winter.round + 1);
+    }
+    if (snow !== undefined) this.winter.snow = snow;
+    if (scene !== undefined) {
+      this.winter.scene = scene;
+      if (scene !== "off") this.curtainOpen = true;
+    }
+    this.persistNav();
+  }
+
+  litRound(id: string): number | undefined {
+    return this.lights.has(id) ? this.winter.round : undefined;
+  }
+
+  lightWinter(id: string, round: number): boolean {
+    if (this.winter.scene !== "tree" || this.winter.round !== round || this.blackout || !this.curtainOpen || this.lights.has(id)) return false;
+    this.db.db.prepare("INSERT INTO winter_lights(deck_id,round,audience_id) VALUES(?,?,?)").run(this.deckId, round, id);
+    this.lights.add(id);
+    return true;
   }
 
   setFloorMode(mode: FloorControlMode): void {
@@ -314,6 +366,7 @@ export class LiveSessionStore {
       qrOverlayOpen: this.qrOverlayOpen,
       phoneFollowEnabled: this.phoneFollowEnabled,
       videoPlayback: this.videoPlayback,
+      winter: { ...this.winter, count: this.lights.size },
       floorMode: this.floorMode,
       manualSpeakerId: this.manualSpeakerId,
       activeSpeakerIds: this.getActiveSpeakerIds(),

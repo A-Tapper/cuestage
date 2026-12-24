@@ -86,7 +86,8 @@
 .dc-aside {border:1px solid var(--line); background:white; border-radius:var(--ui-r-dialog); overflow:clip; box-shadow:0 3px 10px #28134403}
 .dc-aside {container-type:inline-size}
 .dc-aside>nav {display:grid; grid-template-columns:1fr 1.3fr 1fr var(--ui-h); gap:2px; margin:16px 16px 12px; padding:3px; border:1px solid var(--line); border-radius:var(--ui-r-pop); background:#f4f3f8; flex:none}
-.dc-aside>nav button {display:flex; align-items:center; justify-content:center; border-radius:var(--ui-r-sm); min-height:var(--ui-h-sm); gap:7px; font-size:13px; font-weight:600; color:var(--muted)}
+.dc-aside>nav {grid-template-columns:1fr 1.3fr 1fr 32px 32px}
+.dc-aside>nav button {display:flex; align-items:center; justify-content:center; border-radius:var(--ui-r-sm); min-height:var(--ui-h-sm); gap:5px; font-size:13px; font-weight:600; color:var(--muted)}
 .dc-aside>nav [aria-pressed=true] {color:var(--ui-accent-ink); background:white; box-shadow:0 1px 4px #25213013}
 .dc-aside>nav b {background:var(--violet); color:white; font-size:12px; border-radius:14px; min-width:20px; padding:2px 5px}
 .dc-pane {padding:4px 16px 16px; min-height:0; overflow-y:auto; scrollbar-width:thin; flex:1}

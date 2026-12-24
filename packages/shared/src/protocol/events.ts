@@ -5,7 +5,7 @@ import type {
   StudioCollaborator
 } from "../types/deck.js";
 import type { InteractivePhase, ReactionEmoji } from "../types/interactive.js";
-import type { FloorControlMode, PresentationSnapshot } from "../types/session.js";
+import type { FloorControlMode, PresentationSnapshot, WinterState } from "../types/session.js";
 
 export type OriginalNode = string | {
   tag: string;
@@ -71,6 +71,8 @@ export interface ClientToServerEvents {
   "stage:setQrOverlay": (payload: { open: boolean }) => void;
   "stage:setPhoneFollow": (payload: { enabled: boolean }) => void;
   "stage:videoCommand": (payload: { slideId: string; action: "play" | "pause" | "restart" }) => void;
+  "winter:set": (payload: { scene?: WinterState["scene"]; snow?: boolean; reset?: boolean }) => void;
+  "winter:light": (payload: { round: number }) => void;
 
   "qa:submit": (payload: { productId: string | null; author: string; text: string; audienceId: string }, ack?: ActivityAck) => void;
   "qa:upvote": (payload: { questionId: string; audienceId: string }, ack?: ActivityAck) => void;
@@ -114,6 +116,7 @@ export interface ServerToClientEvents {
   "session:access": (access: { stageCanControl: boolean; stageCanUnlock:boolean; participantId: string }) => void;
   "audience:choices": (choices: AudienceChoices) => void;
   "participation:reset": () => void;
+  "winter:lit": (payload: { round: number }) => void;
   "session:snapshot": (snapshot: PresentationSnapshot) => void;
   "stage:originals": (catalog: OriginalCatalog, icons: Record<string, string>) => void;
   "deck:updated": (deck: PublicPresentationConfig) => void;

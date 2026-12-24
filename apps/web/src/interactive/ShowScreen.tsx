@@ -1,6 +1,7 @@
 import type { PresentationSnapshot, PublicPresentationConfig } from "@annual/shared";
 import { QRCodeSVG } from "qrcode.react";
 import { PlaybackStage } from "../design-system/PlaybackStage";
+import { WinterArt } from "../winter/WinterArt";
 import { StageCurtain } from "../design-system/StageCurtain";
 import { SlideRenderer } from "../slides/SlideRenderer";
 import { usePresentationStore } from "../store/presentationStore";
@@ -20,11 +21,16 @@ export function ShowScreen({deck,snapshot,safe,videoAudio = true}: {
   const laser = usePresentationStore(s => s.laser);
   const featured = interactive.qa.find(q => q.id === interactive.featuredQaId && !q.hidden);
   const board = curtainOpen && interactive.qaScreenOpen && !blackout;
+  const winter = curtainOpen && !blackout && !board ? snapshot.winter : undefined;
+  const scene = winter && winter.scene !== "off" ? winter.scene : null;
   const url = audienceLink(deck);
   const title = deck.curtain.title || deck.title;
   const slide = <PlaybackStage deck={deck} snapshot={snapshot} enableCurtain={false} showZoomSafe={safe}
-    videoMode={!curtainOpen || blackout ? "still" : videoAudio ? "output" : "monitor"}
+    videoMode={!curtainOpen || blackout || scene ? "still" : videoAudio ? "output" : "monitor"}
     qaOverlay={<>
+      {(scene || winter?.snow) && <div style={{position:"absolute",inset:0,zIndex:25,pointerEvents:scene?"auto":"none"}}>
+        <WinterArt key={scene} scene={scene ?? "snow"} count={winter?.count ?? 0}/>
+      </div>}
       <StageCurtain curtain={{...deck.curtain, title}} open={curtainOpen} effect={curtainEffect}>
         {needsLocalViewer(url) ? <img className="show-demo-art" alt="" src={artworkUrl("illus/rehearsal")}/> :
         <aside>
@@ -40,7 +46,7 @@ export function ShowScreen({deck,snapshot,safe,videoAudio = true}: {
           <small>{url.replace(/^https?:\/\//, "")}</small>
         </aside>
       )}
-      {laser?.active && !blackout && (
+      {laser?.active && !blackout && !scene && (
         <div
           className="show-laser"
           aria-hidden="true"
@@ -58,11 +64,11 @@ export function ShowScreen({deck,snapshot,safe,videoAudio = true}: {
   return <>
     <div className="show-slide"><div className="show-frame">
       {board ? <QuestionScreen questions={interactive.qa} selected={featured}/> : slide}
-      {!blackout && interactive.reactionsEnabled &&
+      {!scene && !blackout && interactive.reactionsEnabled &&
         <ReactionsOverlay qr={!board && !!qrOverlayOpen && !needsLocalViewer(url)}/>}
       <QuestionTicker key={snapshot.activeDeckId} questions={interactive.qa}
-        enabled={curtainOpen && !blackout && interactive.qaTickerEnabled !== false}/>
+        enabled={!scene && curtainOpen && !blackout && interactive.qaTickerEnabled !== false}/>
     </div></div>
-    {!board && !blackout && curtainOpen && <QaStageOverlay question={featured} products={deck.products}/>}
+    {!scene && !board && !blackout && curtainOpen && <QaStageOverlay question={featured} products={deck.products}/>}
   </>;
 }

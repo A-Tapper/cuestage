@@ -2002,6 +2002,7 @@ export async function startPresentationServer(options: ServerOptions = {}) {
     const room = broadcastManager.getOrCreateRoom(deckId);
     if (!room) return reply.code(404).send({ error: "Презентация не найдена" });
     room.interactive.resetParticipation();
+    room.store.resetWinter();
     resetReport(room);
     broadcastParticipationReset(deckId);
     return { ok: true };
