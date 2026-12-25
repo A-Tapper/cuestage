@@ -451,7 +451,7 @@ function extractJsonPayload(rawText: string): string {
   return withoutFences;
 }
 
-export async function requestAiJson(opts: {
+interface AiJsonOptions {
   provider: AiProviderType;
   apiKey: string;
   baseUrl?: string;
@@ -460,7 +460,25 @@ export async function requestAiJson(opts: {
   userPrompt: string;
   images?: AiVisionImage[];
   timeoutMs?: number;
-}, signal?: AbortSignal): Promise<string> {
+}
+
+export async function requestAiJson(opts: AiJsonOptions, signal?: AbortSignal): Promise<string> {
+  const ms = opts.timeoutMs ?? 60_000;
+  const timeout = AbortSignal.timeout(ms);
+  const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
+  try {
+    return await fetchAiJson(opts, requestSignal);
+  } catch (err) {
+    // Both fetch and reading a partially received body can hit the deadline.
+    if (timeout.aborted && requestSignal.reason === timeout.reason) {
+      throw new AiRequestError(504,
+        `ИИ не успел ответить за ${Math.ceil(ms / 1000)} с. Попробуйте сократить задачу или выбрать более быструю модель.`);
+    }
+    throw err;
+  }
+}
+
+async function fetchAiJson(opts: AiJsonOptions, requestSignal: AbortSignal): Promise<string> {
   const key = upstreamKey(opts.apiKey);
   if (key.length < 6) {
     throw new AiRequestError(400, "Вставьте API-ключ (минимум 6 символов)");
@@ -471,8 +489,6 @@ export async function requestAiJson(opts: {
   }
 
   const baseUrl = resolveAiBaseUrl(opts.provider, opts.baseUrl);
-  const timeout = AbortSignal.timeout(opts.timeoutMs ?? 60_000);
-  const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
   const images = (opts.images || []).filter((img) => img && img.dataUrl);
 
   if (opts.provider === "gemini") {
@@ -1503,7 +1519,9 @@ ${hideInlineFiles(JSON.stringify({
       baseUrl: opts.baseUrl,
       model: opts.model,
       systemPrompt,
-      userPrompt
+      userPrompt,
+      // Editing a full canvas can take longer than a minute. Stay below nginx's 180s deadline.
+      timeoutMs: 150_000
     });
 
     let parsed: { data?: Record<string, unknown>; speakerNotes?: string; summary?: string };
